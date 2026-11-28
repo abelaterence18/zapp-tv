@@ -61,7 +61,7 @@ object Football {
     )
 
     data class Hit(val ch: LiveChannel, val kind: Int, val label: String) {
-        companion object { const val PINNED = 0; const val EPG_BOTH = 1; const val EPG_ONE = 2; const val RIGHTS = 3; const val FEED = 4 }
+        companion object { const val PINNED = 0; const val EPG_BOTH = 1; const val LSTV = 2; const val EPG_ONE = 3; const val RIGHTS = 4; const val FEED = 5 }
     }
 
     private var cache: Pair<Long, List<Match>>? = null
@@ -243,6 +243,8 @@ object Football {
         val rightsObj = r.optJSONObject("rights")
         val epgByKickoff = HashMap<Long, List<com.zapptv.data.EpgProgramme>>()
         val chCache = HashMap<String, List<LiveChannel>>()
+        val lstv: Map<String, List<LiveSoccerTv.Listing>> = if (Prefs.useLstv) try { LiveSoccerTv.listings(ctx, matches) } catch (_: Exception) { emptyMap() } else emptyMap()
+        val keyIdx = if (lstv.values.any { it.isNotEmpty() }) keyIndex(pl, catNames) else HashMap()
         val patternCache = HashMap<String, List<LiveChannel>>()
 
         for (m in matches) {
@@ -276,8 +278,20 @@ object Football {
                 sortByCountry(chans, catNames, countries).take(4).forEach { add(it, Hit.EPG_ONE, "TV guide") }
             }
 
-            // --- rights holders
-            if (rightsObj != null && hits.size < 8) {
+            // --- LiveSoccerTV listings (per country, in language order)
+            var lstvFound = false
+            lstv[m.id]?.let { ls ->
+                for (cc in countries) {
+                    for (l in ls) {
+                        if (l.country != cc) continue
+                        val cands = keyIdx[l.key]?.filter { it.second == cc || it.second.isEmpty() }?.take(2) ?: continue
+                        for ((sid, _) in cands) db.live().get(pl.id, sid)?.let { add(it, Hit.LSTV, "${l.channel} ($cc)"); lstvFound = true }
+                    }
+                }
+            }
+
+            // --- rights holders (only when the listings found nothing)
+            if (!lstvFound && rightsObj != null && hits.size < 8) {
                 val comp = rightsObj.optJSONObject(rightsKey(r, m.league.slug))
                 if (comp != null) {
                     for (cc in countries) {
@@ -311,6 +325,27 @@ object Football {
             result[m.id] = (pinned + rest).take(10).toMutableList()
         }
         result
+    }
+
+    private var keyIdxCache: Pair<String, HashMap<String, MutableList<Pair<String, String>>>>? = null
+
+    /** normalised channel name -> (streamId, country) for the whole playlist, built once per playlist update */
+    private suspend fun keyIndex(pl: Playlist, catNames: Map<String, String>): HashMap<String, MutableList<Pair<String, String>>> {
+        val stamp = "${pl.id}:${pl.lastUpdated}"
+        keyIdxCache?.let { if (it.first == stamp) return it.second }
+        val map = HashMap<String, MutableList<Pair<String, String>>>()
+        var offset = 0
+        while (true) {
+            val rows = Repo.db.live().lite(pl.id, 5000, offset)
+            if (rows.isEmpty()) break
+            for (r in rows) {
+                val p = Norm.parse(r.name, catNames[r.categoryId].orEmpty())
+                if (p.key.isNotEmpty()) map.getOrPut(p.key) { ArrayList(2) }.add(r.streamId to p.country)
+            }
+            offset += rows.size
+        }
+        keyIdxCache = stamp to map
+        return map
     }
 
     /** Country order per competition: English first then native language; Serie A Italian first then English. */

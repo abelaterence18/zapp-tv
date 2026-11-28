@@ -231,7 +231,9 @@ class SettingsActivity : BaseActivity() {
                     Prefs.footballLeagues = all.filterIndexed { idx, _ -> !sel[idx] }.joinToString(",") { it.slug }; refresh()
                 }
             },
-            SItem("How channels are found", { "1) TV guide shows the match on one of your channels  2) known TV rights holders in your countries  3) channels you pinned" }) {}
+            SItem("Use LiveSoccerTV listings", { if (Prefs.useLstv) "On – broadcasters per country from livesoccertv.com (cached 6 h)" else "Off" }) { Prefs.useLstv = !Prefs.useLstv; refresh() },
+            SItem("Channel order", { "English football: English channels first. LaLiga / Bundesliga / Ligue 1: English first, then Spanish / German / French. Serie A: Italian first, then English." }) {},
+            SItem("How channels are found", { "📌 pinned  •  ✓ TV guide shows the match  •  📺 LiveSoccerTV listing  •  then known rights holders" }) {}
         )
 
         7 -> listOf(

@@ -214,9 +214,9 @@ class FootballActivity : BaseActivity() {
             } else {
                 for (hit in found.take(6)) {
                     val t = inf.inflate(R.layout.item_chip, g.chips, false) as TextView
-                    val badge = when (hit.kind) { Football.Hit.PINNED -> "📌 "; Football.Hit.EPG_BOTH -> "✓ "; else -> "" }
+                    val badge = when (hit.kind) { Football.Hit.PINNED -> "📌 "; Football.Hit.EPG_BOTH -> "✓ "; Football.Hit.LSTV -> "📺 "; else -> "" }
                     t.text = badge + hit.ch.name.take(34)
-                    t.isSelected = hit.kind <= Football.Hit.EPG_BOTH
+                    t.isSelected = hit.kind <= Football.Hit.LSTV
                     t.setOnClickListener { watch(hit.ch) }
                     t.setOnLongClickListener { matchMenu(m); true }
                     t.setOnKeyListener { _, k, e -> if (e.action == KeyEvent.ACTION_DOWN && Keys.isMenu(k)) { matchMenu(m); true } else false }
