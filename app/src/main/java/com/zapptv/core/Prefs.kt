@@ -42,6 +42,8 @@ object Prefs {
     var audioLang: String get() = s("audioLang", ""); set(v) = sp.edit().putString("audioLang", v).apply()
 
     // epg
+    var epgLastSources: String get() = s("epgLastSources", ""); set(v) = sp.edit().putString("epgLastSources", v).apply()
+    var epgSourceList: String get() = s("epgSourceList", ""); set(v) = sp.edit().putString("epgSourceList", v).apply()
     var epgSources: String get() = s("epgSources", "[]"); set(v) = sp.edit().putString("epgSources", v).apply()
     var epgCountries: String get() = s("epgCountries", "GB,IT"); set(v) = sp.edit().putString("epgCountries", v).apply()
     var epgUseProvider: Boolean get() = b("epgProvider", true); set(v) = sp.edit().putBoolean("epgProvider", v).apply()
@@ -52,6 +54,8 @@ object Prefs {
     // subtitles
     var subsAuto: Boolean get() = b("subsAuto", true); set(v) = sp.edit().putBoolean("subsAuto", v).apply()
     var subsLang: String get() = s("subsLang", "en"); set(v) = sp.edit().putString("subsLang", v).apply()
+    var subsStyle: Int get() = i("subsStyle", 0); set(v) = sp.edit().putInt("subsStyle", v).apply()
+    var subsPosition: Int get() = i("subsPos", 1); set(v) = sp.edit().putInt("subsPos", v).apply()
     var subsSize: Int get() = i("subsSize", 1); set(v) = sp.edit().putInt("subsSize", v).apply()
     var osApiKey: String get() = s("osKey", ""); set(v) = sp.edit().putString("osKey", v).apply()
     var osUser: String get() = s("osUser", ""); set(v) = sp.edit().putString("osUser", v).apply()

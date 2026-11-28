@@ -238,7 +238,7 @@ object Football {
         val result = HashMap<String, MutableList<Hit>>()
         val pins = db.user().pins().filter { it.playlistId == pl.id }.associateBy { it.matchKey }
         val catNames = db.categories().list(pl.id, Kind.LIVE).associate { it.catId to it.name }
-        val countries = Prefs.footballCountries.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+        val userCountries = Prefs.footballCountries.split(',').map { it.trim() }.filter { it.isNotEmpty() }
         val r = loadRights(ctx)
         val rightsObj = r.optJSONObject("rights")
         val epgByKickoff = HashMap<Long, List<com.zapptv.data.EpgProgramme>>()
@@ -246,6 +246,7 @@ object Football {
         val patternCache = HashMap<String, List<LiveChannel>>()
 
         for (m in matches) {
+            val countries = languageOrder(m.league.slug, userCountries)
             val hits = ArrayList<Hit>()
             val seen = HashSet<String>()
             fun add(ch: LiveChannel, kind: Int, label: String) { if (seen.add(ch.streamId)) hits.add(Hit(ch, kind, label)) }
@@ -304,9 +305,31 @@ object Football {
                     found.take(1).forEach { add(it, Hit.FEED, b) }
                 }
             }
-            result[m.id] = hits.take(10).toMutableList()
+            // English-language channels first, then the native language (Serie A: Italian first, then English)
+            val pinned = hits.filter { it.kind == Hit.PINNED }
+            val rest = hits.filter { it.kind != Hit.PINNED }.sortedWith(compareBy<Hit>({ rankOf(it.ch, catNames, countries) }, { it.kind }))
+            result[m.id] = (pinned + rest).take(10).toMutableList()
         }
         result
+    }
+
+    /** Country order per competition: English first then native language; Serie A Italian first then English. */
+    fun languageOrder(slug: String, user: List<String>): List<String> {
+        val base = when (slug) {
+            "eng.1" -> listOf("GB", "IE", "US")
+            "esp.1" -> listOf("GB", "IE", "US", "ES")
+            "ger.1" -> listOf("GB", "IE", "US", "DE", "AT", "CH")
+            "fra.1" -> listOf("GB", "IE", "US", "FR")
+            "ita.1" -> listOf("IT", "GB", "IE", "US")
+            else -> listOf("GB", "IE")
+        }
+        return (base + user + listOf("US")).distinct()
+    }
+
+    private fun rankOf(ch: LiveChannel, catNames: Map<String, String>, order: List<String>): Int {
+        val c = Norm.splitCountry(ch.name, catNames[ch.categoryId].orEmpty()).first
+        val i = order.indexOf(c)
+        return if (i < 0) 50 else i
     }
 
     private fun sortByCountry(list: List<LiveChannel>, catNames: Map<String, String>, countries: List<String>): List<LiveChannel> =

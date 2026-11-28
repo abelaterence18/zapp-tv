@@ -22,6 +22,7 @@ import com.zapptv.data.Repo
 import com.zapptv.data.Scheduler
 import com.zapptv.epg.EpgImporter
 import com.zapptv.epg.EpgPresets
+import com.zapptv.epg.EpgSources
 import com.zapptv.football.Football
 import com.zapptv.player.PlayerHub
 import com.zapptv.player.Subtitles
@@ -83,9 +84,9 @@ class SettingsActivity : BaseActivity() {
         0 -> playlistsCache.map { p ->
             val active = p.id == Prefs.activePlaylist
             SItem((if (active) "✓  " else "") + p.name, {
-                val exp = if (p.expiry > 0) "expires ${Fmt.date(p.expiry)} • " else ""
+                val exp = Fmt.expiry(p.expiry) + "\n"
                 val err = if (p.lastError.isNotEmpty()) " • last update failed: ${p.lastError}" else ""
-                "$exp${"%,d".format(p.liveCount)} live • ${"%,d".format(p.movieCount)} movies • ${"%,d".format(p.seriesCount)} series • updated ${Fmt.ago(p.lastUpdated)}$err"
+                "$exp${"%,d".format(p.liveCount)} live • ${"%,d".format(p.movieCount)} movies • ${"%,d".format(p.seriesCount)} series\nLast updated ${if (p.lastUpdated > 0) Fmt.dayTime(p.lastUpdated) else "never"} (${Fmt.ago(p.lastUpdated)})${if (p.maxConn > 0) " • ${p.maxConn} connection(s)" else ""}$err"
             }) { playlistMenu(p) }
         } + SItem("+  Add playlist", { "Xtream Codes login or M3U link" }) { startActivity(Intent(this, AddPlaylistActivity::class.java)) }
 
@@ -150,24 +151,37 @@ class SettingsActivity : BaseActivity() {
 
         4 -> listOf(
             SItem("Status", { epgStats }) {},
-            SItem("Countries", { Prefs.epgCountries.split(',').filter { it.isNotEmpty() }.mapNotNull { EpgPresets.byCode(it)?.name }.joinToString(", ").ifEmpty { "None" } }) {
-                val all = EpgPresets.ALL
-                val cur = Prefs.epgCountries.split(',').toSet()
-                Dialogs.multi(this, "Load free TV guides for", all.map { it.name }, BooleanArray(all.size) { all[it].code in cur }) { sel ->
-                    Prefs.epgCountries = all.filterIndexed { idx, _ -> sel[idx] }.joinToString(",") { it.code }
+            SItem("Guide sources & priority", {
+                EpgSources.list().filter { it.enabled }.mapIndexed { n, e -> "${n + 1}. ${EpgSources.label(e)}" }.joinToString("   ").ifEmpty { "None" }
+            }) { manageSources() },
+            SItem("+  Add guide link (XMLTV URL)", { "Any .xml or .xml.gz link – add as many as you like" }) {
+                Dialogs.input(this, "XMLTV URL (.xml or .xml.gz)", "https://") { u ->
+                    val url = u.trim()
+                    if (!url.startsWith("http")) return@input
+                    val l = EpgSources.list()
+                    if (l.none { it.type == EpgSources.URL && it.value == url }) { l.add(EpgSources.Entry(EpgSources.URL, url)); EpgSources.save(l) }
                     refresh(); askEpgUpdate()
                 }
             },
-            SItem("Use my provider's TV guide", { onOff(Prefs.epgUseProvider) }) { Prefs.epgUseProvider = !Prefs.epgUseProvider; refresh() },
-            SItem("Extra guide sources (XMLTV URLs)", { val n = EpgImporter.customSources().size; if (n == 0) "None – add any .xml or .xml.gz link" else "$n source(s)" }) { manageSources() },
+            SItem("+  Add free country guide", { "Generated per country – UK, Italy, Spain, Germany, France…" }) {
+                val l = EpgSources.list()
+                val have = l.filter { it.type == EpgSources.PRESET }.map { it.value }.toSet()
+                val all = EpgPresets.ALL
+                Dialogs.multi(this, "Free guides by country", all.map { it.name }, BooleanArray(all.size) { all[it].code in have }) { sel ->
+                    val keep = l.filter { it.type != EpgSources.PRESET || all.indexOfFirst { p -> p.code == it.value }.let { i -> i >= 0 && sel[i] } }.toMutableList()
+                    all.forEachIndexed { i, p -> if (sel[i] && p.code !in have) keep.add(EpgSources.Entry(EpgSources.PRESET, p.code)) }
+                    EpgSources.save(keep); refresh(); askEpgUpdate()
+                }
+            },
             SItem("Days to load", { "${Prefs.epgDays} days" }) { val v = (1..7).toList(); Dialogs.choose(this, "Days of guide to keep", v.map { "$it days" }, v.indexOf(Prefs.epgDays)) { Prefs.epgDays = v[it]; refresh() } },
             SItem("Time shift", { val m = Prefs.epgOffsetMin; if (m == 0) "None" else "${if (m > 0) "+" else ""}${m / 60} h" }) {
                 val v = (-12..12).toList()
                 Dialogs.choose(this, "Shift all guide times by", v.map { if (it == 0) "None" else "${if (it > 0) "+" else ""}$it h" }, v.indexOf(Prefs.epgOffsetMin / 60)) { Prefs.epgOffsetMin = v[it] * 60; refresh(); askEpgUpdate() }
             },
+            SItem("Auto-update", { "The guide updates automatically together with the playlist (see Automatic updates). Unchanged sources are skipped, so it is fast." }) {},
             SItem("Update TV guide now", { val s = EpgImporter.state.value; if (s.running) s.stage else if (s.error.isNotEmpty()) "Last run: ${s.stage} – ${s.error.take(120)}" else s.stage.ifEmpty { "Download and link all guide sources" } }) {
                 val ctx = applicationContext
-                ProcessLifecycleOwner.get().lifecycleScope.launch { EpgImporter.importAll(ctx) }
+                ProcessLifecycleOwner.get().lifecycleScope.launch { EpgImporter.importAll(ctx, force = true) }
                 toast("Updating TV guide in the background")
             },
             SItem("Re-link channels automatically", { "Runs the name matcher again (your manual links are kept)" }) {
@@ -183,6 +197,12 @@ class SettingsActivity : BaseActivity() {
             },
             SItem("Subtitle size", { listOf("Small", "Normal", "Large", "Extra large")[Prefs.subsSize] }) {
                 Dialogs.choose(this, "Subtitle size", listOf("Small", "Normal", "Large", "Extra large"), Prefs.subsSize) { Prefs.subsSize = it; refresh() }
+            },
+            SItem("Subtitle style", { SubStyle.NAMES[Prefs.subsStyle] }) {
+                Dialogs.choose(this, "Subtitle style", SubStyle.NAMES, Prefs.subsStyle) { Prefs.subsStyle = it; refresh() }
+            },
+            SItem("Subtitle position", { SubStyle.POSITIONS[Prefs.subsPosition] }) {
+                Dialogs.choose(this, "Subtitle position", SubStyle.POSITIONS, Prefs.subsPosition) { Prefs.subsPosition = it; refresh() }
             },
             SItem("OpenSubtitles API key", { if (Prefs.osApiKey.isEmpty()) "Not set – free at opensubtitles.com → API consumers" else "Set (${Prefs.osApiKey.take(4)}…)" }) {
                 Dialogs.input(this, "OpenSubtitles API key", Prefs.osApiKey) { Prefs.osApiKey = it.trim(); refresh() }
@@ -236,6 +256,7 @@ class SettingsActivity : BaseActivity() {
             SItem("Clear image cache", { "Frees storage used by logos and posters" }) {
                 imageLoader.memoryCache?.clear(); cacheDir.resolve("img").deleteRecursively(); toast("Image cache cleared")
             },
+            SItem("Exit Zapp TV", { "Stops playback and closes the app completely (or press BACK twice on the home screen)" }) { AppExit.quit(this) },
             SItem("Security", { "Logins are encrypted with a hardware-backed Android Keystore key and excluded from cloud backups." }) {}
         )
     }
@@ -245,18 +266,35 @@ class SettingsActivity : BaseActivity() {
     private fun askEpgUpdate() {
         Dialogs.confirm(this, "Update TV guide now?", "Download the guide with the new settings.", "Update") {
             val ctx = applicationContext
-            ProcessLifecycleOwner.get().lifecycleScope.launch { EpgImporter.importAll(ctx) }
+            ProcessLifecycleOwner.get().lifecycleScope.launch { EpgImporter.importAll(ctx, force = true) }
         }
     }
 
+    /** Ordered source list: 1 = primary, 2 = secondary, … Each channel uses the first source that has its guide. */
     private fun manageSources() {
-        val list = EpgImporter.customSources()
-        Dialogs.choose(this, "Extra guide sources", list + "+ Add XMLTV URL") { w ->
-            if (w == list.size) {
-                Dialogs.input(this, "XMLTV URL (.xml or .xml.gz)", "https://") { u ->
-                    if (u.startsWith("http")) { EpgImporter.saveCustomSources(list + u.trim()); refresh(); askEpgUpdate() }
+        val l = EpgSources.list()
+        if (l.isEmpty()) { toast("No guide sources yet – add a link or a country guide"); return }
+        var rank = 0
+        val labels = l.map { e ->
+            val role = if (!e.enabled) "off" else when (rank++) { 0 -> "PRIMARY"; 1 -> "secondary"; else -> "backup ${rank}" }
+            "${EpgSources.label(e)}   ($role)"
+        }
+        Dialogs.choose(this, "Guide sources (top = primary)", labels) { w ->
+            val e = l[w]
+            val acts = listOf("Make primary", "Move up", "Move down", if (e.enabled) "Turn off" else "Turn on", "Remove")
+            Dialogs.choose(this, EpgSources.label(e), acts) { a ->
+                when (a) {
+                    0 -> { l.removeAt(w); l.add(0, e) }
+                    1 -> if (w > 0) { l.removeAt(w); l.add(w - 1, e) }
+                    2 -> if (w < l.size - 1) { l.removeAt(w); l.add(w + 1, e) }
+                    3 -> l[w] = e.copy(enabled = !e.enabled)
+                    4 -> if (e.type == EpgSources.PROVIDER) { l[w] = e.copy(enabled = false); toast("Provider guide turned off (it cannot be removed)") } else l.removeAt(w)
                 }
-            } else Dialogs.confirm(this, "Remove source?", list[w], "Remove") { EpgImporter.saveCustomSources(list.filterIndexed { i, _ -> i != w }); refresh() }
+                EpgSources.save(l)
+                refresh()
+                manageSources()
+                lifecycleScope.launch { EpgImporter.rematch() }
+            }
         }
     }
 

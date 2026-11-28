@@ -14,7 +14,6 @@ import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.Tracks
 import androidx.media3.ui.AspectRatioFrameLayout
-import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.PlayerView
 import com.zapptv.R
 import com.zapptv.core.Prefs
@@ -73,10 +72,7 @@ class PlayerActivity : BaseActivity() {
         pv.setControllerVisibilityListener(PlayerView.ControllerVisibilityListener { v ->
             findViewById<TextView>(R.id.title).visibility = v
         })
-        pv.subtitleView?.let { sv ->
-            sv.setStyle(CaptionStyleCompat(0xFFFFFFFF.toInt(), 0x00000000, 0x00000000, CaptionStyleCompat.EDGE_TYPE_OUTLINE, 0xFF000000.toInt(), null))
-            sv.setFractionalTextSize(when (Prefs.subsSize) { 0 -> 0.045f; 2 -> 0.072f; 3 -> 0.09f; else -> 0.058f })
-        }
+        pv.subtitleView?.let { SubStyle.apply(it) }
         PlayerHub.player().addListener(listener)
 
         lifecycleScope.launch {

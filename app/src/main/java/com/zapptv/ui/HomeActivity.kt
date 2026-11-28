@@ -53,6 +53,21 @@ class HomeActivity : BaseActivity() {
         findViewById<View>(R.id.settingsBtn).setOnClickListener { startActivity(Intent(this, SettingsActivity::class.java)) }
         findViewById<View>(R.id.refreshBtn).setOnClickListener { refreshMenu() }
         findViewById<View>(R.id.accountBtn).setOnClickListener { switchPlaylist() }
+        findViewById<View>(R.id.exitBtn).setOnClickListener { AppExit.quit(this) }
+        findViewById<View>(R.id.netBadge).setOnClickListener { SpeedTestUi.show(this) }
+        findViewById<View>(R.id.updateBtn).setOnClickListener { pendingRelease?.let { r -> UpdateUi.install(this, r) } }
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                while (true) {
+                    val vpn = com.zapptv.core.NetInfo.isVpn(this@HomeActivity)
+                    findViewById<TextView>(R.id.netBadge).apply {
+                        text = if (vpn) "🔒 VPN on  •  speed" else "⚡ Speed test"
+                        setTextColor(if (vpn) 0xFF66BB6A.toInt() else attrColor(R.attr.zText))
+                    }
+                    kotlinx.coroutines.delay(4000)
+                }
+            }
+        }
 
         val list = findViewById<RecyclerView>(R.id.continueList)
         list.layoutManager = LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false)
@@ -103,7 +118,7 @@ class HomeActivity : BaseActivity() {
                 startActivity(Intent(this@HomeActivity, AddPlaylistActivity::class.java)); finish(); return@launch
             }
             plName.text = p.name
-            val exp = if (p.expiry > 0) "Expires ${Fmt.date(p.expiry)}" else "No expiry info"
+            val exp = Fmt.expiry(p.expiry)
             val conn = if (p.maxConn > 0) " • ${p.maxConn} conn." else ""
             plInfo.text = exp + conn
             lastUpdatedText = Fmt.ago(p.lastUpdated)
@@ -140,12 +155,17 @@ class HomeActivity : BaseActivity() {
         }
     }
 
+    private var pendingRelease: AppUpdater.Release? = null
+
+    /** Checks GitHub on every start; the newest release always contains all earlier changes. */
     private fun checkAppUpdate() {
-        if (System.currentTimeMillis() - Prefs.lastUpdateCheck < 12 * 3600_000L) return
         lifecycleScope.launch {
-            val r = AppUpdater.newer()
+            val r = AppUpdater.newer() ?: return@launch
+            pendingRelease = r
+            findViewById<TextView>(R.id.updateBtn).apply { text = "⬆  Update to ${r.name.substringAfterLast(' ')}"; show(true) }
+            val showPopup = System.currentTimeMillis() - Prefs.lastUpdateCheck > 6 * 3600_000L
             Prefs.lastUpdateCheck = System.currentTimeMillis()
-            if (r != null) {
+            if (showPopup) {
                 AlertDialog.Builder(this@HomeActivity).setTitle("Update available")
                     .setMessage("${r.name} is ready to install.")
                     .setPositiveButton("Install") { _, _ -> UpdateUi.install(this@HomeActivity, r) }
@@ -154,8 +174,12 @@ class HomeActivity : BaseActivity() {
         }
     }
 
+    private var lastBack = 0L
+    @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
-        Dialogs.confirm(this, "Exit Zapp TV?", "Press OK to close the app.") { finishAffinity() }
+        val now = System.currentTimeMillis()
+        if (now - lastBack < 2000) AppExit.quit(this)
+        else { lastBack = now; android.widget.Toast.makeText(this, "Press BACK again to exit", android.widget.Toast.LENGTH_SHORT).show() }
     }
 
     inner class ContinueAdapter : RecyclerView.Adapter<ContinueAdapter.VH>() {

@@ -81,6 +81,15 @@ object Fmt {
             m < 1 -> "just now"; m < 60 -> "$m min ago"; m < 1440 -> "${m / 60} h ago"; else -> "${m / 1440} days ago"
         }
     }
+    fun expiry(ms: Long): String {
+        if (ms <= 0) return "Expiry: not reported by provider"
+        val days = (ms - System.currentTimeMillis()) / 86400_000L
+        return when {
+            days < 0 -> "EXPIRED on ${date(ms)}"
+            days == 0L -> "Expires TODAY (${date(ms)})"
+            else -> "Expires ${date(ms)} ($days days left)"
+        }
+    }
     fun duration(ms: Long): String {
         val s = ms / 1000; val h = s / 3600; val m = (s % 3600) / 60
         return if (h > 0) "${h}h ${m}m" else "${m} min"

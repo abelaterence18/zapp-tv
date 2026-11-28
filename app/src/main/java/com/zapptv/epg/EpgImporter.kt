@@ -10,12 +10,15 @@ import com.zapptv.data.EpgProgramme
 import com.zapptv.data.Repo
 import com.zapptv.core.Net
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import org.json.JSONArray
+import org.json.JSONObject
 import org.xmlpull.v1.XmlPullParser
 import java.io.BufferedInputStream
 import java.io.File
@@ -38,29 +41,9 @@ object EpgImporter {
     val state: StateFlow<EpgState> = _state
     private val lock = Mutex()
 
-    data class Source(val url: String, val country: String, val label: String)
-
-    fun customSources(): MutableList<String> {
-        val out = ArrayList<String>()
-        try { val a = JSONArray(Prefs.epgSources); for (i in 0 until a.length()) out.add(a.getString(i)) } catch (_: Exception) {}
-        return out
-    }
-
-    fun saveCustomSources(list: List<String>) { Prefs.epgSources = JSONArray(list).toString() }
-
-    suspend fun sources(): List<Source> {
-        val out = ArrayList<Source>()
-        val countries = Prefs.epgCountries.split(',').map { it.trim() }.filter { it.isNotEmpty() }
-        for (c in countries) EpgPresets.byCode(c)?.let { p -> p.urls.forEach { out.add(Source(it, if (c.length == 2) c else "", p.name)) } }
-        for (u in customSources()) out.add(Source(u, "", "Custom"))
-        if (Prefs.epgUseProvider) {
-            for (p in Repo.db.playlists().all()) {
-                val u = Repo.providerEpgUrl(p)
-                if (u.isNotEmpty()) out.add(Source(u, "", p.name))
-            }
-        }
-        return out.distinctBy { it.url }
-    }
+    /** Kept for older settings screens / migration. */
+    fun customSources(): MutableList<String> =
+        EpgSources.list().filter { it.type == EpgSources.URL }.map { it.value }.toMutableList()
 
     private fun open(f: File): InputStream {
         val bis = BufferedInputStream(FileInputStream(f), 128 * 1024)
@@ -70,70 +53,106 @@ object EpgImporter {
         return if (b1 == 0x1f && b2 == 0x8b) BufferedInputStream(GZIPInputStream(bis, 64 * 1024), 128 * 1024) else bis
     }
 
-    suspend fun importAll(ctx: Context): Result<Int> = withContext(Dispatchers.IO) {
+    private fun metaFile(dir: File) = File(dir, "meta.json")
+    private fun loadMeta(dir: File): JSONObject = try { JSONObject(metaFile(dir).readText()) } catch (_: Exception) { JSONObject() }
+
+    /**
+     * Downloads all sources in parallel (only what changed since last time), then rebuilds the guide.
+     * When nothing changed and the guide is recent, only the fast matching step runs.
+     */
+    suspend fun importAll(ctx: Context, force: Boolean = false): Result<Int> = withContext(Dispatchers.IO) {
         lock.withLock {
             val db = Repo.db
-            val dir = File(ctx.cacheDir, "epg").apply { mkdirs() }
-            val errors = ArrayList<String>()
+            val dir = File(ctx.filesDir, "epgcache").apply { mkdirs() }
+            val errors = java.util.Collections.synchronizedList(ArrayList<String>())
             try {
-                val srcs = sources()
+                val srcs = EpgSources.resolve()
                 if (srcs.isEmpty()) {
-                    _state.value = EpgState(false, "No TV guide sources", "Add a country or URL in Settings → TV Guide", System.currentTimeMillis())
+                    _state.value = EpgState(false, "No TV guide sources", "Add a guide in Settings → TV Guide", System.currentTimeMillis())
                     return@withLock Result.failure(IllegalStateException("No sources"))
                 }
-                // 1. download
-                val files = ArrayList<Pair<Source, File>>()
-                srcs.forEachIndexed { i, s ->
-                    _state.value = EpgState(true, "Downloading guide ${i + 1}/${srcs.size} (${s.label})…")
-                    val f = File(dir, "src$i.xml")
-                    try {
-                        Net.download(s.url, f) { d, _ -> _state.value = EpgState(true, "Downloading guide ${i + 1}/${srcs.size} (${s.label})… ${d / 1048576} MB") }
-                        files.add(s to f)
-                    } catch (e: Exception) { errors.add("${s.label}: ${e.message}") }
+                // 1. parallel conditional downloads
+                val meta = loadMeta(dir)
+                _state.value = EpgState(true, "Downloading ${srcs.size} guide source(s)…")
+                val done = java.util.concurrent.atomic.AtomicInteger(0)
+                val results = coroutineScope {
+                    srcs.map { s ->
+                        async(Dispatchers.IO) {
+                            val f = File(dir, "${s.key}.xml")
+                            val m = meta.optJSONObject(s.key)
+                            try {
+                                val r = Net.downloadIfChanged(s.url, f, m?.optString("etag").orEmpty(), m?.optString("lm").orEmpty())
+                                synchronized(meta) { meta.put(s.key, JSONObject().put("etag", r.etag).put("lm", r.lastModified).put("url", s.url)) }
+                                _state.value = EpgState(true, "Downloaded ${done.incrementAndGet()}/${srcs.size} guide source(s)…")
+                                Triple(s, f, r.changed)
+                            } catch (e: Exception) {
+                                errors.add("${s.label}: ${e.message}")
+                                // keep using the previous copy if we have one
+                                if (f.exists() && f.length() > 0) Triple(s, f, false) else null
+                            }
+                        }
+                    }.awaitAll().filterNotNull()
                 }
-                if (files.isEmpty()) throw IllegalStateException("All guide downloads failed. " + errors.joinToString("; "))
+                metaFile(dir).writeText(meta.toString())
+                // forget files of removed sources
+                val keys = srcs.map { "${it.key}.xml" }.toSet()
+                dir.listFiles()?.forEach { if (it.name.endsWith(".xml") && it.name !in keys) it.delete() }
+                if (results.isEmpty()) throw IllegalStateException("All guide downloads failed. " + errors.joinToString("; "))
 
-                // 2. channels
+                val anyChanged = results.any { it.third }
+                val sameSet = Prefs.epgLastSources == srcs.joinToString(",") { it.key }
+                val fresh = System.currentTimeMillis() - Prefs.epgLastUpdated < 20 * 3600_000L
+                if (!force && !anyChanged && sameSet && fresh && db.epg().programmeCount() > 0) {
+                    _state.value = EpgState(true, "Guide unchanged – linking channels…")
+                    EpgMatcher.rematchAll()
+                    db.epg().purgeOlderThan(System.currentTimeMillis() - 6 * 3600_000L)
+                    EpgRepo.clearCache()
+                    _state.value = EpgState(false, "TV guide is up to date", errors.joinToString("\n"), System.currentTimeMillis())
+                    return@withLock Result.success(0)
+                }
+
+                // 2. channels of every source (ids are prefixed with the source key)
                 _state.value = EpgState(true, "Reading guide channels…")
                 db.epg().clearChannels()
-                files.forEachIndexed { i, (s, f) ->
-                    try { readChannels(f, s, i) } catch (e: Exception) { errors.add("${s.label}: ${e.message}") }
+                for ((s, f, _) in results) {
+                    try { readChannels(f, s) } catch (e: Exception) { errors.add("${s.label}: ${e.message}") }
                 }
 
-                // 3. matching
+                // 3. candidates per channel (primary, secondary…)
                 _state.value = EpgState(true, "Matching channels…")
-                EpgMatcher.matchAll()
-                val needed = HashSet<String>()
-                needed.addAll(db.live().allMappedEpgIds())
+                val needed = EpgMatcher.matchAll()
 
-                // 4. programmes
+                // 4. programmes, only for candidate channels
                 val now = System.currentTimeMillis()
                 val from = now - 6 * 3600_000L
                 val to = now + Prefs.epgDays.coerceIn(1, 7) * 86400_000L
                 var total = 0
                 db.epg().clearProgrammes()
-                files.forEachIndexed { i, (s, f) ->
-                    _state.value = EpgState(true, "Loading programmes ${i + 1}/${files.size}…")
-                    try { total += readProgrammes(f, needed, from, to) } catch (e: Exception) { errors.add("${s.label}: ${e.message}") }
+                results.forEachIndexed { i, (s, f, _) ->
+                    _state.value = EpgState(true, "Loading programmes ${i + 1}/${results.size} (${s.label})…")
+                    try { total += readProgrammes(f, s, needed, from, to) } catch (e: Exception) { errors.add("${s.label}: ${e.message}") }
                 }
+
+                // 5. fallback: channels with no programmes in the primary use the next source
+                _state.value = EpgState(true, "Applying primary / secondary guides…")
+                EpgMatcher.finalizeWithProgrammes()
                 EpgRepo.clearCache()
                 Prefs.epgLastUpdated = System.currentTimeMillis()
-                val err = if (errors.isEmpty()) "" else errors.joinToString("\n")
+                Prefs.epgLastSources = srcs.joinToString(",") { it.key }
+                val err = errors.joinToString("\n")
                 _state.value = EpgState(false, "Guide updated: $total programmes", err, System.currentTimeMillis())
                 Result.success(total)
             } catch (e: Exception) {
                 _state.value = EpgState(false, "Guide update failed", e.message ?: "error", System.currentTimeMillis())
                 Result.failure(e)
-            } finally {
-                dir.deleteRecursively()
             }
         }
     }
 
     /** Re-run only the matching step (after editing sources/overrides). */
-    suspend fun rematch() = withContext(Dispatchers.IO) { EpgMatcher.matchAll(); EpgRepo.clearCache() }
+    suspend fun rematch() = withContext(Dispatchers.IO) { EpgMatcher.rematchAll(); EpgRepo.clearCache() }
 
-    private suspend fun readChannels(f: File, src: Source, srcIdx: Int) {
+    private suspend fun readChannels(f: File, src: EpgSources.Source) {
         val db = Repo.db
         val batch = ArrayList<EpgChannel>(1000)
         open(f).use { input ->
@@ -154,12 +173,13 @@ object EpgImporter {
                     XmlPullParser.END_TAG -> if (p.name == "channel" && inChannel) {
                         inChannel = false
                         if (id.isNotEmpty()) {
+                            val fullId = src.key + "|" + id
                             val first = names.firstOrNull() ?: id
                             val parsed = Norm.parse(first)
                             val idCountry = Norm.splitCountry(id).first
                             val country = parsed.country.ifEmpty { idCountry.ifEmpty { src.country } }
                             val alt = names.drop(1).map { Norm.parse(it).key }.filter { it.isNotEmpty() && it != parsed.key }.distinct().joinToString("|")
-                            batch.add(EpgChannel(id, first, parsed.key, alt, country, icon, srcIdx))
+                            batch.add(EpgChannel(fullId, first, parsed.key, alt, country, icon, src.priority))
                             if (batch.size >= 1000) { db.epg().insertChannels(batch); batch.clear() }
                         }
                     }
@@ -170,7 +190,7 @@ object EpgImporter {
         if (batch.isNotEmpty()) db.epg().insertChannels(batch)
     }
 
-    private suspend fun readProgrammes(f: File, needed: Set<String>, from: Long, to: Long): Int {
+    private suspend fun readProgrammes(f: File, src: EpgSources.Source, needed: Set<String>, from: Long, to: Long): Int {
         val db = Repo.db
         val offset = Prefs.epgOffsetMin * 60_000L
         var count = 0
@@ -186,7 +206,7 @@ object EpgImporter {
                     if (ev == XmlPullParser.START_TAG) {
                         when (p.name) {
                             "programme" -> {
-                                ch = p.getAttributeValue(null, "channel").orEmpty()
+                                ch = src.key + "|" + p.getAttributeValue(null, "channel").orEmpty()
                                 keep = ch in needed
                                 if (keep) {
                                     start = parseTime(p.getAttributeValue(null, "start").orEmpty()) + offset

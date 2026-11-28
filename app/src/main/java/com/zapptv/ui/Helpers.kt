@@ -219,3 +219,69 @@ object BackupUi {
         onDone()
     }
 }
+
+object SpeedTestUi {
+    fun show(a: BaseActivity) {
+        val vpn = com.zapptv.core.NetInfo.isVpn(a)
+        val d = AlertDialog.Builder(a).setTitle(if (vpn) "🔒 VPN connected – speed test" else "Internet speed test")
+            .setMessage("Testing…").setPositiveButton("Close", null).show()
+        val lines = linkedMapOf<String, String>()
+        fun render() { d.setMessage(lines.entries.joinToString("\n") { "${it.key}:  ${it.value}" }) }
+        val job = a.lifecycleScope.launch {
+            lines["Connection"] = if (vpn) "VPN active" else "No VPN"
+            lines["Public IP"] = "…"; render()
+            val ip = com.zapptv.core.NetInfo.ipInfo()
+            lines["Public IP"] = ip?.let { "${it.ip}  (${it.country}, via ${it.datacenter})" } ?: "unavailable"
+            lines["Latency (internet)"] = "…"; render()
+            val l1 = com.zapptv.core.NetInfo.latency("https://www.cloudflare.com/cdn-cgi/trace")
+            lines["Latency (internet)"] = if (l1 >= 0) "$l1 ms" else "failed"
+            val pl = Repo.active()
+            val server = pl?.let { Repo.creds(it).server }.orEmpty()
+            if (server.isNotEmpty()) {
+                lines["Latency (IPTV server)"] = "…"; render()
+                val l2 = com.zapptv.core.NetInfo.latency(server)
+                lines["Latency (IPTV server)"] = if (l2 >= 0) "$l2 ms" else "no answer"
+            }
+            lines["Download"] = "…"; render()
+            val mbps = com.zapptv.core.NetInfo.downloadMbps { cur -> a.runOnUiThread { lines["Download"] = String.format("%.1f Mbit/s…", cur); render() } }
+            lines["Download"] = String.format("%.1f Mbit/s", mbps)
+            lines["Verdict"] = when {
+                mbps >= 25 -> "Great – 4K / FHD streams should be smooth"
+                mbps >= 10 -> "Good – HD streams OK"
+                mbps >= 5 -> "OK for SD/HD; use the \"Stable\" buffer in Settings → Player"
+                else -> "Slow – expect buffering; try another VPN server"
+            }
+            render()
+        }
+        d.setOnDismissListener { job.cancel() }
+    }
+}
+
+object AppExit {
+    fun quit(a: Activity) {
+        PlayerHub.release()
+        Backup.stopSending()
+        a.finishAffinity()
+        android.os.Process.killProcess(android.os.Process.myPid())
+    }
+}
+
+/** Cinema-style subtitle looks, applied to embedded and downloaded subtitles alike. */
+object SubStyle {
+    val NAMES = listOf("Cinema (white, black outline)", "Cinema yellow", "Streaming (white, soft shadow)", "Boxed (white on dark box)")
+    val POSITIONS = listOf("Low", "Normal", "Higher")
+    fun apply(sv: androidx.media3.ui.SubtitleView) {
+        val tf = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
+        val st = when (com.zapptv.core.Prefs.subsStyle) {
+            1 -> androidx.media3.ui.CaptionStyleCompat(0xFFFFE14D.toInt(), 0, 0, androidx.media3.ui.CaptionStyleCompat.EDGE_TYPE_OUTLINE, 0xFF000000.toInt(), tf)
+            2 -> androidx.media3.ui.CaptionStyleCompat(0xFFFFFFFF.toInt(), 0, 0, androidx.media3.ui.CaptionStyleCompat.EDGE_TYPE_DROP_SHADOW, 0xE6000000.toInt(), tf)
+            3 -> androidx.media3.ui.CaptionStyleCompat(0xFFFFFFFF.toInt(), 0xB3000000.toInt(), 0, androidx.media3.ui.CaptionStyleCompat.EDGE_TYPE_NONE, 0, tf)
+            else -> androidx.media3.ui.CaptionStyleCompat(0xFFFFFFFF.toInt(), 0, 0, androidx.media3.ui.CaptionStyleCompat.EDGE_TYPE_OUTLINE, 0xFF000000.toInt(), tf)
+        }
+        sv.setApplyEmbeddedStyles(false)
+        sv.setApplyEmbeddedFontSizes(false)
+        sv.setStyle(st)
+        sv.setFractionalTextSize(when (com.zapptv.core.Prefs.subsSize) { 0 -> 0.045f; 2 -> 0.068f; 3 -> 0.085f; else -> 0.056f })
+        sv.setBottomPaddingFraction(when (com.zapptv.core.Prefs.subsPosition) { 0 -> 0.04f; 2 -> 0.16f; else -> 0.08f })
+    }
+}

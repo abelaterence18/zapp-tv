@@ -111,6 +111,7 @@ class LiveActivity : BaseActivity() {
         catsView.itemAnimator = null
 
         playerView.player = PlayerHub.player()
+        playerView.subtitleView?.let { SubStyle.apply(it) }
         applyAspect()
         previewHole.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> if (mode == BROWSE) placePlayer() }
         rightCol.post {
@@ -157,6 +158,31 @@ class LiveActivity : BaseActivity() {
         playerView.player = null
     }
 
+    // ------------------------------------------------------------------ Android picture-in-picture
+    private fun pipSupported() = android.os.Build.VERSION.SDK_INT >= 26 &&
+        packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE)
+
+    fun enterPip(): Boolean {
+        if (!pipSupported() || playing == null) return false
+        return try {
+            enterPictureInPictureMode(android.app.PictureInPictureParams.Builder().setAspectRatio(android.util.Rational(16, 9)).build())
+        } catch (_: Exception) { false }
+    }
+
+    /** Pressing HOME while a channel plays keeps it running in a small window. */
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (mode == FULL) enterPip()
+    }
+
+    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: android.content.res.Configuration) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        if (isInPictureInPictureMode) {
+            panels.show(false); infoBar.show(false); statusBox.show(false); numEntry.show(false)
+            fullPlayer()
+        } else setMode(mode)
+    }
+
     // ------------------------------------------------------------------ modes & layout
     private fun setMode(m: Int) {
         mode = m
@@ -164,6 +190,7 @@ class LiveActivity : BaseActivity() {
             BROWSE -> {
                 root.setBackgroundColor(attrColor(R.attr.zBg))
                 panels.show(true); panels.background = null; rightCol.visibility = View.VISIBLE
+                catsView.visibility = View.VISIBLE
                 findViewById<View>(R.id.header).visibility = View.VISIBLE
                 placePlayer()
                 infoBar.show(false)
@@ -180,6 +207,9 @@ class LiveActivity : BaseActivity() {
                 panels.show(true)
                 panels.setBackgroundResource(R.drawable.scrim_left)
                 rightCol.visibility = View.INVISIBLE
+                // picture stays visible: only the channel list is shown, over the left part of the video
+                catsView.visibility = View.GONE
+                findViewById<View>(R.id.header).visibility = View.INVISIBLE
                 infoBar.show(false)
                 focusPlaying()
             }
@@ -454,6 +484,7 @@ class LiveActivity : BaseActivity() {
             if (isFav) "Remove from favourites" else "Add to favourites",
             "Audio track", "Subtitles", "Aspect ratio", "Reload stream", "Set TV guide channel", "Remove TV guide link", "Hide this category"
         )
+        if (pipSupported()) opts.add("Picture-in-picture (small window)")
         Dialogs.choose(this, ch.name, opts) { w ->
             when (w) {
                 0 -> lifecycleScope.launch {
@@ -478,6 +509,7 @@ class LiveActivity : BaseActivity() {
                     Prefs.hiddenCats = (Prefs.hiddenCats.split('\n').filter { it.isNotEmpty() } + key).joinToString("\n")
                     lifecycleScope.launch { loadCategories(); toast("Category hidden (restore in Settings → Live TV)") }
                 }
+                8 -> { if (playing == null) play(ch, browseCat); enterPip() }
             }
         }
     }
@@ -541,6 +573,7 @@ class LiveActivity : BaseActivity() {
             }
             vh.itemView.setOnKeyListener { _, k, e ->
                 if (e.action == KeyEvent.ACTION_DOWN && k == KeyEvent.KEYCODE_DPAD_LEFT) {
+                    if (catsView.visibility != View.VISIBLE) catsView.visibility = View.VISIBLE
                     val i = cats.indexOfFirst { it.catId == browseCat }.coerceAtLeast(0)
                     catsView.findViewHolderForAdapterPosition(i)?.itemView?.requestFocus() ?: run { catsView.scrollToPosition(i); catsView.requestFocus() }
                     true

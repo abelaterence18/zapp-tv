@@ -155,4 +155,5 @@ interface EpgDao {
     @Query("SELECT * FROM epg_programme WHERE start >= :from AND start <= :to AND stop > :minStop")
     suspend fun startingBetween(from: Long, to: Long, minStop: Long): List<EpgProgramme>
     @Query("DELETE FROM epg_programme WHERE stop < :t") suspend fun purgeOlderThan(t: Long)
+    @Query("SELECT DISTINCT channelId FROM epg_programme") suspend fun channelsWithProgrammes(): List<String>
 }

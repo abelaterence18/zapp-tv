@@ -34,6 +34,42 @@ object Net {
         }
     }
 
+    data class DlResult(val changed: Boolean, val etag: String, val lastModified: String)
+
+    /**
+     * Conditional download: if the server says the file did not change since last time (HTTP 304)
+     * the cached copy is kept and nothing is transferred.
+     */
+    fun downloadIfChanged(url: String, dest: File, etag: String, lastModified: String, onBytes: ((Long, Long) -> Unit)? = null): DlResult {
+        val b = okhttp3.Request.Builder().url(url).header("User-Agent", Prefs.userAgent)
+        if (dest.exists() && dest.length() > 0) {
+            if (etag.isNotEmpty()) b.header("If-None-Match", etag)
+            if (lastModified.isNotEmpty()) b.header("If-Modified-Since", lastModified)
+        }
+        bulk.newCall(b.build()).execute().use { r ->
+            if (r.code == 304) return DlResult(false, etag, lastModified)
+            if (!r.isSuccessful) throw IOException("HTTP ${r.code}")
+            val body = r.body ?: throw IOException("Empty response")
+            val total = body.contentLength()
+            val tmp = File(dest.path + ".part")
+            body.byteStream().use { input ->
+                tmp.outputStream().buffered(64 * 1024).use { out ->
+                    val buf = ByteArray(64 * 1024)
+                    var done = 0L; var last = 0L
+                    while (true) {
+                        val n = input.read(buf)
+                        if (n < 0) break
+                        out.write(buf, 0, n); done += n
+                        if (onBytes != null && done - last > 512 * 1024) { last = done; onBytes(done, total) }
+                    }
+                }
+            }
+            if (dest.exists()) dest.delete()
+            if (!tmp.renameTo(dest)) throw IOException("Could not save file")
+            return DlResult(true, r.header("ETag").orEmpty(), r.header("Last-Modified").orEmpty())
+        }
+    }
+
     /** Streams a (possibly very large) response straight to disk. */
     fun download(url: String, dest: File, onBytes: ((Long, Long) -> Unit)? = null) {
         bulk.newCall(req(url)).execute().use { r ->

@@ -17,10 +17,20 @@
             <TextView android:id="@+id/plInfo" android:layout_width="wrap_content" android:layout_height="wrap_content"
                 android:textColor="?attr/zTextDim" android:textSize="12sp" />
         </LinearLayout>
+        <TextView android:id="@+id/updateBtn" android:layout_width="wrap_content" android:layout_height="40dp" android:layout_marginStart="8dp"
+            android:background="@drawable/chip_bg" android:focusable="true" android:clickable="true" android:gravity="center"
+            android:paddingStart="14dp" android:paddingEnd="14dp" android:text="⬆  New version" android:textColor="#FFFFD54F"
+            android:textSize="14sp" android:textStyle="bold" android:visibility="gone" />
+        <TextView android:id="@+id/netBadge" android:layout_width="wrap_content" android:layout_height="40dp" android:layout_marginStart="8dp"
+            android:background="@drawable/chip_bg" android:focusable="true" android:clickable="true" android:gravity="center"
+            android:paddingStart="14dp" android:paddingEnd="14dp" android:text="Speed test" android:textColor="?attr/zText" android:textSize="14sp" />
         <ImageButton android:id="@+id/refreshBtn" android:layout_width="46dp" android:layout_height="46dp" android:layout_marginStart="8dp"
             android:background="@drawable/button_bg" android:padding="10dp" android:scaleType="fitCenter" android:src="@drawable/ic_refresh" />
         <ImageButton android:id="@+id/settingsBtn" android:layout_width="46dp" android:layout_height="46dp" android:layout_marginStart="8dp"
             android:background="@drawable/button_bg" android:padding="10dp" android:scaleType="fitCenter" android:src="@drawable/ic_settings" />
+        <TextView android:id="@+id/exitBtn" android:layout_width="wrap_content" android:layout_height="46dp" android:layout_marginStart="8dp"
+            android:background="@drawable/button_bg" android:focusable="true" android:clickable="true" android:gravity="center"
+            android:paddingStart="16dp" android:paddingEnd="16dp" android:text="⏻  Exit" android:textColor="?attr/zText" android:textSize="15sp" />
         <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="18dp"
             android:gravity="end" android:orientation="vertical">
             <TextClock android:id="@+id/clock" style="@style/ZHeaderClock" android:textSize="24sp" android:textStyle="bold" />
