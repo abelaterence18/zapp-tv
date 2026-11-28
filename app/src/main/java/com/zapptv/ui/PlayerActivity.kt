@@ -68,6 +68,7 @@ class PlayerActivity : BaseActivity() {
         setContentView(R.layout.activity_player)
         pv = findViewById(R.id.player)
         pv.player = PlayerHub.player()
+        pv.controllerShowTimeoutMs = 4000
         pv.resizeMode = when (Prefs.aspectMode) { 1 -> AspectRatioFrameLayout.RESIZE_MODE_FILL; 2 -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM; else -> AspectRatioFrameLayout.RESIZE_MODE_FIT }
         pv.setControllerVisibilityListener(PlayerView.ControllerVisibilityListener { v ->
             findViewById<TextView>(R.id.title).visibility = v

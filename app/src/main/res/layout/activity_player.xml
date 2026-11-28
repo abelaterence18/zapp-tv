@@ -6,7 +6,7 @@
     <androidx.media3.ui.PlayerView android:id="@+id/player" android:layout_width="match_parent" android:layout_height="match_parent"
         app:surface_type="surface_view" app:show_buffering="when_playing" app:show_subtitle_button="true"
         app:show_shuffle_button="false"
-        app:shutter_background_color="#FF000000" app:controller_show_timeout="4000" />
+        app:shutter_background_color="#FF000000" />
 
     <TextView android:id="@+id/title" android:layout_width="match_parent" android:layout_height="wrap_content"
         android:layout_gravity="top" android:background="@drawable/scrim_left" android:padding="24dp"
