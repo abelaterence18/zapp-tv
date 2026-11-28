@@ -1,0 +1,286 @@
+package com.zapptv.player
+
+import android.app.ActivityManager
+import android.content.Context
+import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
+import androidx.media3.extractor.DefaultExtractorsFactory
+import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
+import com.zapptv.core.Net
+import com.zapptv.core.Prefs
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+
+data class PStatus(val state: Int = IDLE, val attempt: Int = 0, val message: String = "") {
+    companion object { const val IDLE = 0; const val LOADING = 1; const val PLAYING = 2; const val RECONNECTING = 3; const val ERROR = 4 }
+}
+
+/**
+ * One ExoPlayer for the whole app. Re-using the same instance (and the same keep-alive HTTP
+ * connections) is what makes zapping fast: no decoder/surface teardown between channels.
+ *
+ * The watchdog keeps a dead or frozen stream retrying forever (1s,2s…5s back-off) until the
+ * channel comes back, so the viewer never has to switch away and back.
+ */
+object PlayerHub {
+    private var exo: ExoPlayer? = null
+    private var trackSelector: DefaultTrackSelector? = null
+    private lateinit var app: Context
+    private val handler = Handler(Looper.getMainLooper())
+
+    private val _status = MutableStateFlow(PStatus())
+    val status: StateFlow<PStatus> = _status
+
+    var current: MediaItem? = null
+        private set
+    var isLive = false
+        private set
+    var currentTitle = ""
+        private set
+    private var attempts = 0
+    private var bufferingSince = 0L
+    private var lastPos = 0L
+    private var frozenSince = 0L
+    private var lastPosSample = -1L
+    private var watching = false
+
+    fun init(ctx: Context) { app = ctx.applicationContext }
+
+    fun player(): ExoPlayer = exo ?: build().also { exo = it }
+
+    fun trackSelector(): DefaultTrackSelector? = trackSelector
+
+    private fun isLowRam(): Boolean {
+        val am = app.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+        return am.isLowRamDevice || am.memoryClass <= 192
+    }
+
+    private fun build(): ExoPlayer {
+        val sw = Prefs.softwareDecoder
+        val selector = MediaCodecSelector { mime, secure, tunneling ->
+            val list = MediaCodecSelector.DEFAULT.getDecoderInfos(mime, secure, tunneling)
+            if (sw) list.sortedBy { if (it.hardwareAccelerated) 1 else 0 } else list
+        }
+        val renderers = DefaultRenderersFactory(app)
+            .setEnableDecoderFallback(true)
+            .setMediaCodecSelector(selector)
+            .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
+
+        val (minB, maxB, playB, rebufB) = when (Prefs.bufferProfile) {
+            0 -> listOf(6_000, 25_000, 500, 1_500)      // fastest zapping
+            2 -> listOf(30_000, 90_000, 2_500, 5_000)   // most stable (weak connections)
+            else -> listOf(15_000, 50_000, 1_000, 2_500) // balanced
+        }
+        val lc = DefaultLoadControl.Builder()
+            .setBufferDurationsMs(minB, maxB, playB, rebufB)
+            .setPrioritizeTimeOverSizeThresholds(true)
+            .setTargetBufferBytes(if (isLowRam()) 24 * 1024 * 1024 else 64 * 1024 * 1024)
+            .build()
+
+        val ts = DefaultTrackSelector(app)
+        val pb = ts.buildUponParameters()
+            .setTunnelingEnabled(Prefs.tunneling)
+            .setPreferredTextLanguage(Prefs.subsLang)
+            .setSelectUndeterminedTextLanguage(true)
+        if (Prefs.audioLang.isNotEmpty()) pb.setPreferredAudioLanguage(Prefs.audioLang)
+        if (Prefs.limit1080) pb.setMaxVideoSize(1920, 1088)
+        ts.setParameters(pb)
+        trackSelector = ts
+
+        val http = OkHttpDataSource.Factory(Net.client).setUserAgent(Prefs.userAgent)
+        val extractors = DefaultExtractorsFactory()
+            .setTsExtractorFlags(DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES)
+            .setConstantBitrateSeekingEnabled(true)
+        val msf = DefaultMediaSourceFactory(http, extractors)
+
+        val p = ExoPlayer.Builder(app, renderers)
+            .setLoadControl(lc)
+            .setTrackSelector(ts)
+            .setMediaSourceFactory(msf)
+            .build()
+        p.setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
+        p.addListener(listener)
+        return p
+    }
+
+    /** Call after changing player settings. */
+    fun rebuild() {
+        val item = current; val live = isLive; val title = currentTitle
+        val pos = exo?.currentPosition ?: 0L
+        release()
+        if (item != null) start(item, live, title, if (live) 0 else pos)
+    }
+
+    private val listener = object : Player.Listener {
+        override fun onPlaybackStateChanged(state: Int) {
+            when (state) {
+                Player.STATE_READY -> {
+                    attempts = 0; bufferingSince = 0
+                    _status.value = PStatus(PStatus.PLAYING)
+                }
+                Player.STATE_BUFFERING -> {
+                    if (bufferingSince == 0L) bufferingSince = System.currentTimeMillis()
+                    if (attempts == 0) _status.value = PStatus(PStatus.LOADING)
+                }
+                Player.STATE_ENDED -> {
+                    // a live stream should never "end": the server dropped us – reconnect
+                    if (isLive) retry("Stream ended")
+                }
+                Player.STATE_IDLE -> {}
+            }
+        }
+
+        override fun onPlayerError(error: PlaybackException) {
+            val p = exo ?: return
+            if (error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) {
+                p.seekToDefaultPosition(); p.prepare(); return
+            }
+            retry(describe(error))
+        }
+    }
+
+    private fun describe(e: PlaybackException): String = when (e.errorCode) {
+        PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED, PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT -> "No connection to server"
+        PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS -> "Server refused stream (offline or too many connections)"
+        PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND -> "Stream not found"
+        PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED, PlaybackException.ERROR_CODE_PARSING_MANIFEST_MALFORMED -> "Stream data corrupted"
+        PlaybackException.ERROR_CODE_DECODER_INIT_FAILED, PlaybackException.ERROR_CODE_DECODING_FAILED -> "Decoder error (try software decoder in settings)"
+        else -> e.errorCodeName
+    }
+
+    private val retryRunnable = Runnable {
+        val p = exo ?: return@Runnable
+        val item = current ?: return@Runnable
+        if (isLive) p.setMediaItem(item) else p.setMediaItem(item, lastPos)
+        p.prepare()
+        p.playWhenReady = true
+        bufferingSince = System.currentTimeMillis()
+    }
+
+    private fun retry(reason: String) {
+        if (current == null) return
+        if (!Prefs.autoReconnect || (!isLive && attempts >= 8)) {
+            _status.value = PStatus(PStatus.ERROR, attempts, reason); return
+        }
+        attempts++
+        _status.value = PStatus(PStatus.RECONNECTING, attempts, reason)
+        handler.removeCallbacks(retryRunnable)
+        val delay = if (attempts == 1) 300L else minOf(1000L * (attempts - 1), 5000L)
+        handler.postDelayed(retryRunnable, delay)
+    }
+
+    private val watchdog = object : Runnable {
+        override fun run() {
+            val p = exo
+            if (p != null && current != null && p.playWhenReady) {
+                val now = System.currentTimeMillis()
+                when (p.playbackState) {
+                    Player.STATE_BUFFERING -> {
+                        if (bufferingSince > 0 && now - bufferingSince > Prefs.stallTimeoutSec * 1000L &&
+                            _status.value.state != PStatus.RECONNECTING) {
+                            bufferingSince = now
+                            retry("Stream stalled")
+                        }
+                    }
+                    Player.STATE_READY -> {
+                        val pos = p.currentPosition
+                        if (!isLive) lastPos = pos
+                        // frozen picture detection: position not advancing while "playing"
+                        if (pos == lastPosSample && p.isPlaying.not() && p.playbackSuppressionReason == Player.PLAYBACK_SUPPRESSION_REASON_NONE) {
+                            if (frozenSince == 0L) frozenSince = now
+                            else if (now - frozenSince > Prefs.stallTimeoutSec * 1000L) { frozenSince = 0; retry("Stream froze") }
+                        } else frozenSince = 0
+                        lastPosSample = pos
+                    }
+                }
+            }
+            handler.postDelayed(this, 1000)
+        }
+    }
+
+    private fun ensureWatchdog() {
+        if (!watching) { watching = true; handler.postDelayed(watchdog, 1000) }
+    }
+
+    fun mimeFor(url: String): String? {
+        val path = url.substringBefore('?').lowercase()
+        return when {
+            path.endsWith(".m3u8") || path.contains("/hls/") -> MimeTypes.APPLICATION_M3U8
+            path.endsWith(".mpd") -> MimeTypes.APPLICATION_MPD
+            path.endsWith(".ts") -> MimeTypes.VIDEO_MP2T
+            else -> null
+        }
+    }
+
+    fun playLive(url: String, title: String) {
+        val item = MediaItem.Builder().setUri(Uri.parse(url)).setMimeType(mimeFor(url)).setMediaId(url).build()
+        start(item, true, title, 0)
+    }
+
+    fun playVod(url: String, title: String, startMs: Long, subs: List<MediaItem.SubtitleConfiguration> = emptyList()) {
+        val item = MediaItem.Builder().setUri(Uri.parse(url)).setMimeType(mimeFor(url)).setMediaId(url)
+            .setSubtitleConfigurations(subs).build()
+        start(item, false, title, startMs)
+    }
+
+    /** Adds an external subtitle file to the playing VOD without losing position. */
+    fun addSubtitle(sub: MediaItem.SubtitleConfiguration) {
+        val p = exo ?: return
+        val item = current ?: return
+        val subs = (item.localConfiguration?.subtitleConfigurations ?: emptyList()) + sub
+        val pos = p.currentPosition
+        val newItem = item.buildUpon().setSubtitleConfigurations(subs).build()
+        current = newItem
+        p.setMediaItem(newItem, pos)
+        p.prepare()
+        p.playWhenReady = true
+        trackSelector?.let { ts ->
+            ts.setParameters(ts.buildUponParameters().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false).setPreferredTextLanguage(sub.language ?: Prefs.subsLang))
+        }
+    }
+
+    private fun start(item: MediaItem, live: Boolean, title: String, startMs: Long) {
+        handler.removeCallbacks(retryRunnable)
+        attempts = 0; frozenSince = 0; lastPosSample = -1; lastPos = startMs
+        bufferingSince = System.currentTimeMillis()
+        current = item; isLive = live; currentTitle = title
+        val p = player()
+        if (live || startMs <= 0) p.setMediaItem(item) else p.setMediaItem(item, startMs)
+        p.prepare()
+        p.playWhenReady = true
+        _status.value = PStatus(PStatus.LOADING)
+        ensureWatchdog()
+    }
+
+    fun stop() {
+        handler.removeCallbacks(retryRunnable)
+        current = null
+        exo?.stop()
+        exo?.clearMediaItems()
+        _status.value = PStatus()
+    }
+
+    fun release() {
+        handler.removeCallbacks(retryRunnable)
+        exo?.removeListener(listener)
+        exo?.release()
+        exo = null
+        trackSelector = null
+        current = null
+        _status.value = PStatus()
+    }
+}

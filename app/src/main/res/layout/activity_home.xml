@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:background="?attr/zBg" android:orientation="vertical"
+    android:paddingStart="32dp" android:paddingTop="20dp" android:paddingEnd="32dp" android:paddingBottom="14dp">
+
+    <LinearLayout android:layout_width="match_parent" android:layout_height="52dp" android:gravity="center_vertical" android:orientation="horizontal">
+        <ImageView android:layout_width="38dp" android:layout_height="38dp" android:src="@mipmap/ic_launcher" />
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="10dp"
+            android:text="Zapp TV" android:textColor="?attr/zText" android:textSize="22sp" android:textStyle="bold" />
+        <View android:layout_width="0dp" android:layout_height="1dp" android:layout_weight="1" />
+        <LinearLayout android:id="@+id/accountBtn" android:layout_width="wrap_content" android:layout_height="match_parent"
+            android:background="@drawable/focus_item" android:focusable="true" android:gravity="center_vertical"
+            android:orientation="vertical" android:paddingStart="12dp" android:paddingEnd="12dp">
+            <TextView android:id="@+id/plName" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:textColor="?attr/zText" android:textSize="15sp" android:textStyle="bold" />
+            <TextView android:id="@+id/plInfo" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:textColor="?attr/zTextDim" android:textSize="12sp" />
+        </LinearLayout>
+        <ImageButton android:id="@+id/refreshBtn" android:layout_width="46dp" android:layout_height="46dp" android:layout_marginStart="8dp"
+            android:background="@drawable/button_bg" android:padding="10dp" android:scaleType="fitCenter" android:src="@drawable/ic_refresh" />
+        <ImageButton android:id="@+id/settingsBtn" android:layout_width="46dp" android:layout_height="46dp" android:layout_marginStart="8dp"
+            android:background="@drawable/button_bg" android:padding="10dp" android:scaleType="fitCenter" android:src="@drawable/ic_settings" />
+        <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="18dp"
+            android:gravity="end" android:orientation="vertical">
+            <TextClock android:id="@+id/clock" style="@style/ZHeaderClock" android:textSize="24sp" android:textStyle="bold" />
+            <TextClock android:layout_width="wrap_content" android:layout_height="wrap_content" android:format12Hour="EEE d MMM"
+                android:format24Hour="EEE d MMM" android:textColor="?attr/zTextDim" android:textSize="12sp" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_marginTop="16dp"
+        android:layout_weight="1" android:orientation="horizontal">
+
+        <LinearLayout android:id="@+id/tileLive" style="@style/ZTile" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1.25">
+            <ImageView android:layout_width="86dp" android:layout_height="86dp" android:src="@drawable/ic_tv" />
+            <TextView style="@style/ZTileText" android:textSize="28sp" android:text="LIVE TV" />
+            <TextView android:id="@+id/countLive" style="@style/ZTileSub" />
+        </LinearLayout>
+
+        <LinearLayout android:layout_width="0dp" android:layout_height="match_parent" android:layout_marginStart="14dp"
+            android:layout_weight="1" android:orientation="vertical">
+            <LinearLayout android:id="@+id/tileMovies" style="@style/ZTile" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1">
+                <ImageView android:layout_width="54dp" android:layout_height="54dp" android:src="@drawable/ic_movie" />
+                <TextView style="@style/ZTileText" android:text="MOVIES" />
+                <TextView android:id="@+id/countMovies" style="@style/ZTileSub" />
+            </LinearLayout>
+            <LinearLayout android:id="@+id/tileSeries" style="@style/ZTile" android:layout_width="match_parent" android:layout_height="0dp"
+                android:layout_marginTop="14dp" android:layout_weight="1">
+                <ImageView android:layout_width="54dp" android:layout_height="54dp" android:src="@drawable/ic_series" />
+                <TextView style="@style/ZTileText" android:text="SERIES" />
+                <TextView android:id="@+id/countSeries" style="@style/ZTileSub" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <LinearLayout android:layout_width="0dp" android:layout_height="match_parent" android:layout_marginStart="14dp"
+            android:layout_weight="0.85" android:orientation="vertical">
+            <LinearLayout android:id="@+id/tileFootball" style="@style/ZTileRow" android:layout_height="0dp" android:layout_weight="1">
+                <ImageView style="@style/ZTileIcon" android:src="@drawable/ic_ball" />
+                <TextView style="@style/ZTileRowText" android:text="Football" />
+            </LinearLayout>
+            <LinearLayout android:id="@+id/tileGuide" style="@style/ZTileRow" android:layout_height="0dp" android:layout_marginTop="10dp" android:layout_weight="1">
+                <ImageView style="@style/ZTileIcon" android:src="@drawable/ic_guide" />
+                <TextView style="@style/ZTileRowText" android:text="TV Guide" />
+            </LinearLayout>
+            <LinearLayout android:id="@+id/tileFav" style="@style/ZTileRow" android:layout_height="0dp" android:layout_marginTop="10dp" android:layout_weight="1">
+                <ImageView style="@style/ZTileIcon" android:src="@drawable/ic_star" />
+                <TextView style="@style/ZTileRowText" android:text="Favourites" />
+            </LinearLayout>
+            <LinearLayout android:id="@+id/tileSearch" style="@style/ZTileRow" android:layout_height="0dp" android:layout_marginTop="10dp" android:layout_weight="1">
+                <ImageView style="@style/ZTileIcon" android:src="@drawable/ic_search" />
+                <TextView style="@style/ZTileRowText" android:text="Search" />
+            </LinearLayout>
+        </LinearLayout>
+    </LinearLayout>
+
+    <TextView android:id="@+id/continueLabel" android:layout_width="wrap_content" android:layout_height="wrap_content"
+        android:layout_marginTop="14dp" android:text="Continue watching" android:textColor="?attr/zTextDim" android:textSize="14sp" />
+    <androidx.recyclerview.widget.RecyclerView android:id="@+id/continueList" style="@style/ZList"
+        android:layout_width="match_parent" android:layout_height="96dp" android:layout_marginTop="6dp" />
+
+    <TextView android:id="@+id/statusLine" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginTop="6dp" android:singleLine="true" android:ellipsize="end" android:textColor="?attr/zTextDim" android:textSize="12sp" />
+</LinearLayout>

@@ -1,0 +1,34 @@
+package com.zapptv.data
+
+import android.content.Context
+import androidx.room.Database
+import androidx.room.Room
+import androidx.room.RoomDatabase
+
+@Database(
+    entities = [
+        Playlist::class, Category::class, LiveChannel::class, Movie::class, Series::class, M3uEpisode::class,
+        Favorite::class, History::class, EpgChannel::class, EpgProgramme::class, EpgOverride::class, FootballPin::class
+    ],
+    version = 1,
+    exportSchema = false
+)
+abstract class AppDb : RoomDatabase() {
+    abstract fun playlists(): PlaylistDao
+    abstract fun categories(): CategoryDao
+    abstract fun live(): LiveDao
+    abstract fun movies(): MovieDao
+    abstract fun series(): SeriesDao
+    abstract fun user(): UserDao
+    abstract fun epg(): EpgDao
+
+    companion object {
+        @Volatile private var inst: AppDb? = null
+        fun get(ctx: Context): AppDb = inst ?: synchronized(this) {
+            inst ?: Room.databaseBuilder(ctx.applicationContext, AppDb::class.java, "zapp.db")
+                .setJournalMode(JournalMode.WRITE_AHEAD_LOGGING)
+                .fallbackToDestructiveMigration()
+                .build().also { inst = it }
+        }
+    }
+}

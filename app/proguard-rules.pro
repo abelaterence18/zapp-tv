@@ -1,0 +1,5 @@
+-keep class com.zapptv.data.** { *; }
+-keep class * extends androidx.work.ListenableWorker { public <init>(...); }
+-dontwarn org.conscrypt.**
+-dontwarn org.bouncycastle.**
+-dontwarn org.openjsse.**

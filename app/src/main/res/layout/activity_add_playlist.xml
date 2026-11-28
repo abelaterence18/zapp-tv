@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:background="?attr/zBg" android:orientation="horizontal" android:padding="40dp">
+
+    <LinearLayout android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="0.8"
+        android:orientation="vertical" android:paddingEnd="40dp">
+        <ImageView android:layout_width="84dp" android:layout_height="84dp" android:src="@mipmap/ic_launcher" />
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="18dp"
+            android:text="Add your playlist" android:textColor="?attr/zText" android:textSize="30sp" android:textStyle="bold" />
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="10dp"
+            android:lineSpacingExtra="4dp" android:textColor="?attr/zTextDim" android:textSize="15sp"
+            android:text="Enter the login details from your IPTV provider.\n\nYour server address, username and password are encrypted with a hardware-backed key on this box and are never sent anywhere except your provider." />
+        <TextView android:id="@+id/status" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="24dp" android:textColor="?attr/zAccent" android:textSize="16sp" />
+        <ProgressBar android:id="@+id/progress" android:layout_width="40dp" android:layout_height="40dp"
+            android:layout_marginTop="10dp" android:visibility="gone" />
+    </LinearLayout>
+
+    <ScrollView android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1">
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical">
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
+                <Button android:id="@+id/tabXtream" style="@style/ZButton" android:text="Xtream Codes" />
+                <Button android:id="@+id/tabM3u" style="@style/ZButton" android:layout_marginStart="12dp" android:text="M3U URL" />
+            </LinearLayout>
+
+            <TextView style="@style/ZLabel" android:text="Playlist name" />
+            <EditText android:id="@+id/name" style="@style/ZInput" android:hint="My IPTV" android:inputType="text" />
+
+            <LinearLayout android:id="@+id/xtreamBox" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical">
+                <TextView style="@style/ZLabel" android:text="Server URL (with port)" />
+                <EditText android:id="@+id/server" style="@style/ZInput" android:hint="http://example.com:8080" android:inputType="textUri" />
+                <TextView style="@style/ZLabel" android:text="Username" />
+                <EditText android:id="@+id/user" style="@style/ZInput" android:inputType="text" />
+                <TextView style="@style/ZLabel" android:text="Password" />
+                <EditText android:id="@+id/pass" style="@style/ZInput" android:inputType="textPassword" />
+            </LinearLayout>
+
+            <LinearLayout android:id="@+id/m3uBox" android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:orientation="vertical" android:visibility="gone">
+                <TextView style="@style/ZLabel" android:text="M3U playlist URL" />
+                <EditText android:id="@+id/m3u" style="@style/ZInput" android:hint="http://…/get.php?username=…&amp;password=…&amp;type=m3u_plus" android:inputType="textUri" />
+                <TextView style="@style/ZLabel" android:text="EPG URL (optional)" />
+                <EditText android:id="@+id/epg" style="@style/ZInput" android:hint="http://…/xmltv.php or .xml.gz" android:inputType="textUri" />
+            </LinearLayout>
+
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="26dp" android:orientation="horizontal">
+                <Button android:id="@+id/save" style="@style/ZButton" android:text="Save &amp; load" />
+                <Button android:id="@+id/restore" style="@style/ZButton" android:layout_marginStart="12dp" android:text="Restore backup" />
+            </LinearLayout>
+        </LinearLayout>
+    </ScrollView>
+</LinearLayout>

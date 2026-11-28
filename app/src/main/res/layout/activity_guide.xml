@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent" android:background="?attr/zBg"
+    android:orientation="vertical" android:paddingStart="20dp" android:paddingTop="14dp" android:paddingEnd="20dp" android:paddingBottom="10dp">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="44dp" android:gravity="center_vertical">
+        <ImageView android:layout_width="28dp" android:layout_height="28dp" android:src="@drawable/ic_guide" />
+        <TextView style="@style/ZTitle" android:layout_marginStart="10dp" android:text="TV Guide" />
+        <Button android:id="@+id/catBtn" style="@style/ZButton" android:layout_height="38dp" android:layout_marginStart="18dp" android:text="All channels" />
+        <Button android:id="@+id/nowBtn" style="@style/ZButton" android:layout_height="38dp" android:layout_marginStart="10dp" android:text="Now" />
+        <TextView android:id="@+id/dayLabel" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="16dp"
+            android:textColor="?attr/zTextDim" android:textSize="14sp" />
+        <View android:layout_width="0dp" android:layout_height="1dp" android:layout_weight="1" />
+        <TextClock style="@style/ZHeaderClock" />
+    </LinearLayout>
+    <TextView android:id="@+id/progInfo" android:layout_width="match_parent" android:layout_height="58dp" android:layout_marginTop="6dp"
+        android:background="@drawable/panel_bg" android:ellipsize="end" android:maxLines="3" android:padding="8dp"
+        android:textColor="?attr/zText" android:textSize="13sp" />
+    <LinearLayout android:layout_width="match_parent" android:layout_height="28dp" android:layout_marginTop="6dp">
+        <View android:layout_width="210dp" android:layout_height="match_parent" />
+        <com.zapptv.ui.TimeRulerView android:id="@+id/ruler" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" />
+    </LinearLayout>
+    <androidx.recyclerview.widget.RecyclerView android:id="@+id/rows" style="@style/ZList" android:layout_width="match_parent"
+        android:layout_height="0dp" android:layout_weight="1" />
+</LinearLayout>

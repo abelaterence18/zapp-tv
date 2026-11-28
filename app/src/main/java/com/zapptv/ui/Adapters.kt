@@ -1,0 +1,92 @@
+package com.zapptv.ui
+
+import android.view.KeyEvent
+import android.view.LayoutInflater
+import android.view.View
+import android.view.ViewGroup
+import android.widget.ImageView
+import android.widget.TextView
+import androidx.paging.PagingDataAdapter
+import androidx.recyclerview.widget.DiffUtil
+import androidx.recyclerview.widget.RecyclerView
+import coil.load
+import com.zapptv.R
+import com.zapptv.data.Category
+
+data class PosterInfo(val id: String, val name: String, val image: String, val rating: String)
+
+class PosterVH(v: View) : RecyclerView.ViewHolder(v) {
+    val img: ImageView = v.findViewById(R.id.img)
+    val name: TextView = v.findViewById(R.id.name)
+    val rating: TextView = v.findViewById(R.id.rating)
+}
+
+/** Paged poster grid that only ever holds the visible page in memory. */
+class PosterAdapter<T : Any>(
+    diff: DiffUtil.ItemCallback<T>,
+    private val info: (T) -> PosterInfo,
+    private val onClick: (T) -> Unit,
+    private val onLeftEdge: (() -> Unit)? = null,
+    private val spanProvider: () -> Int = { 6 }
+) : PagingDataAdapter<T, PosterVH>(diff) {
+
+    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): PosterVH {
+        val vh = PosterVH(LayoutInflater.from(parent.context).inflate(R.layout.item_poster, parent, false))
+        vh.itemView.setOnClickListener {
+            val pos = vh.bindingAdapterPosition
+            if (pos != RecyclerView.NO_POSITION) getItem(pos)?.let(onClick)
+        }
+        vh.itemView.setOnKeyListener { _, k, e ->
+            if (e.action == KeyEvent.ACTION_DOWN && k == KeyEvent.KEYCODE_DPAD_LEFT && onLeftEdge != null) {
+                val pos = vh.bindingAdapterPosition
+                if (pos >= 0 && pos % spanProvider() == 0) { onLeftEdge.invoke(); true } else false
+            } else false
+        }
+        vh.itemView.setOnFocusChangeListener { v, has ->
+            v.animate().scaleX(if (has) 1.06f else 1f).scaleY(if (has) 1.06f else 1f).setDuration(120).start()
+        }
+        return vh
+    }
+
+    override fun onBindViewHolder(h: PosterVH, pos: Int) {
+        val item = getItem(pos)
+        if (item == null) {
+            h.name.text = ""; h.img.setImageDrawable(null); h.rating.show(false); return
+        }
+        val i = info(item)
+        h.name.text = i.name
+        h.rating.show(i.rating.isNotEmpty())
+        h.rating.text = "★ ${i.rating}"
+        h.img.load(i.image.ifEmpty { null }) { size(220, 330); error(R.drawable.ic_movie) }
+    }
+}
+
+/** Category column shared by Movies / Series / Guide screens. */
+class CatListAdapter(
+    private val onSelect: (Category) -> Unit,
+    private val onFocusSelect: ((Category) -> Unit)? = null,
+    private val onRight: (() -> Unit)? = null
+) : RecyclerView.Adapter<CatListAdapter.VH>() {
+    var items: List<Category> = emptyList()
+    var selected = ""
+    var labeler: (Category) -> String = { it.name }
+
+    class VH(v: View) : RecyclerView.ViewHolder(v) {
+        val name: TextView = v.findViewById(R.id.name)
+        val count: TextView = v.findViewById(R.id.count)
+    }
+
+    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) = VH(LayoutInflater.from(parent.context).inflate(R.layout.item_category, parent, false))
+    override fun getItemCount() = items.size
+    override fun onBindViewHolder(h: VH, pos: Int) {
+        val c = items[pos]
+        h.name.text = labeler(c)
+        h.count.text = if (c.cnt > 0) c.cnt.toString() else ""
+        h.itemView.isActivated = c.catId == selected
+        h.itemView.setOnClickListener { onSelect(c) }
+        h.itemView.setOnFocusChangeListener { _, has -> if (has && c.catId != selected) onFocusSelect?.invoke(c) }
+        h.itemView.setOnKeyListener { _, k, e ->
+            if (e.action == KeyEvent.ACTION_DOWN && k == KeyEvent.KEYCODE_DPAD_RIGHT && onRight != null) { onRight.invoke(); true } else false
+        }
+    }
+}

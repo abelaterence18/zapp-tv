@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent" android:background="?attr/zBg"
+    android:orientation="vertical" android:paddingStart="24dp" android:paddingTop="14dp" android:paddingEnd="24dp" android:paddingBottom="10dp">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="44dp" android:gravity="center_vertical">
+        <ImageView android:layout_width="28dp" android:layout_height="28dp" android:src="@drawable/ic_ball" />
+        <TextView style="@style/ZTitle" android:layout_marginStart="10dp" android:text="Football" />
+        <Button android:id="@+id/btnWeekend" style="@style/ZButton" android:layout_height="38dp" android:layout_marginStart="18dp" android:text="Weekend" />
+        <Button android:id="@+id/btnToday" style="@style/ZButton" android:layout_height="38dp" android:layout_marginStart="8dp" android:text="Today" />
+        <Button android:id="@+id/btnWeek" style="@style/ZButton" android:layout_height="38dp" android:layout_marginStart="8dp" android:text="Next 7 days" />
+        <Button android:id="@+id/btnLeagues" style="@style/ZButton" android:layout_height="38dp" android:layout_marginStart="8dp" android:text="Competitions" />
+        <View android:layout_width="0dp" android:layout_height="1dp" android:layout_weight="1" />
+        <TextClock style="@style/ZHeaderClock" />
+    </LinearLayout>
+    <TextView android:id="@+id/info" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="6dp"
+        android:textColor="?attr/zTextDim" android:textSize="13sp" />
+    <androidx.recyclerview.widget.RecyclerView android:id="@+id/list" style="@style/ZList" android:layout_width="match_parent"
+        android:layout_height="0dp" android:layout_marginTop="6dp" android:layout_weight="1" />
+</LinearLayout>

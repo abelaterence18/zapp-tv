@@ -1,0 +1,65 @@
+name: Build APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      KS_PASS: ${{ secrets.KEYSTORE_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check signing secret
+        run: |
+          if [ -z "$KS_PASS" ]; then
+            echo "::error::Add the repository secret KEYSTORE_PASSWORD (Settings > Secrets and variables > Actions) and re-run this build."
+            exit 1
+          fi
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: android-actions/setup-android@v3
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+
+      - name: Decrypt signing key
+        run: |
+          openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in keystore/release.jks.enc -out "$RUNNER_TEMP/release.jks" -pass env:KS_PASS
+          echo "KEYSTORE_FILE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+
+      - name: Build release APK
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: zapp
+        run: >
+          gradle assembleRelease --stacktrace
+          -PrepoSlug=${{ github.repository }}
+          -PversionCode=${{ github.run_number }}
+          -PversionName=1.0.${{ github.run_number }}
+
+      - name: Prepare APK
+        run: cp app/build/outputs/apk/release/app-release.apk ZappTV.apk
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.${{ github.run_number }}
+          name: Zapp TV 1.0.${{ github.run_number }}
+          files: ZappTV.apk
+          make_latest: true
+          body: |
+            Install on an Android TV box with the Downloader app using this link (always the newest version):
+            https://github.com/${{ github.repository }}/releases/latest/download/ZappTV.apk

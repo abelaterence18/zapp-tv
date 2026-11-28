@@ -1,0 +1,97 @@
+{
+  "version": 1,
+  "season": "2026-27",
+  "note": "TV rights holders per competition and country. Patterns are matched against channel names in your playlist (lower case, no accents, '+' written as 'plus'). Edit this file in the GitHub repo and every box picks it up within a day.",
+  "groups": {
+    "intl": ["fifa.world", "uefa.euro", "uefa.nations", "fifa.worldq.uefa", "uefa.euroq", "fifa.friendly", "caf.nations", "conmebol.america", "fifa.cwc"],
+    "uefa2": ["uefa.europa", "uefa.europa.conf"]
+  },
+  "rights": {
+    "eng.1": {
+      "GB": ["sky sport premier league", "sky sport main event", "sky sport ultra", "sky sport football", "tnt sport 1", "tnt sport 2", "tnt sport ultimate"],
+      "IE": ["sky sport premier league", "sky sport main event", "tnt sport 1", "tnt sport 2"],
+      "IT": ["sky sport premier league", "sky sport uno", "sky sport 1", "sky sport football", "sky sport 4k"],
+      "ES": ["dazn 1", "dazn laliga", "dazn"],
+      "DE": ["sky sport premier league", "sky sport top event", "sky sport mix"],
+      "FR": ["canal plus foot", "canal plus sport", "canal plus"],
+      "PT": ["sport tv 1", "sport tv 2", "sport tv 3"],
+      "NL": ["viaplay", "ziggo sport"],
+      "US": ["nbc", "usa network", "peacock", "telemundo"],
+      "MT": ["tsn", "go sport", "melita sport", "tsn 1", "tsn 2"]
+    },
+    "ita.1": {
+      "IT": ["dazn", "zona dazn", "sky sport calcio", "sky sport uno", "sky sport 1", "sky sport 251", "sky sport 252"],
+      "GB": ["tnt sport 1", "tnt sport 2", "tnt sport 3", "tnt sport 4"],
+      "ES": ["dazn"],
+      "DE": ["dazn"],
+      "FR": ["bein sport 1", "bein sport 2", "bein sport 3"],
+      "PT": ["sport tv"],
+      "US": ["cbs sport golazo", "paramount plus", "cbs"],
+      "MT": ["tsn", "go sport", "melita sport"]
+    },
+    "esp.1": {
+      "ES": ["movistar laliga", "m laliga", "dazn laliga", "laliga tv", "movistar plus"],
+      "GB": ["premier sport 1", "premier sport 2", "laliga tv"],
+      "IT": ["dazn", "zona dazn"],
+      "DE": ["dazn"],
+      "FR": ["bein sport 1", "bein sport 2", "bein sport 3"],
+      "PT": ["sport tv"],
+      "US": ["espn", "espn plus", "espn deportes"],
+      "MT": ["tsn", "go sport", "melita sport"]
+    },
+    "ger.1": {
+      "DE": ["sky sport bundesliga", "sky sport top event", "dazn", "sat 1"],
+      "AT": ["sky sport austria", "dazn"],
+      "GB": ["sky sport football", "sky sport main event", "sky sport mix", "sky sport premier league"],
+      "IT": ["sky sport", "sky sport uno"],
+      "ES": ["movistar", "m liga de campeones"],
+      "FR": ["bein sport 1", "bein sport 2", "bein sport 3"],
+      "US": ["espn", "espn plus"],
+      "MT": ["tsn", "go sport", "melita sport"]
+    },
+    "fra.1": {
+      "FR": ["ligue 1 plus", "bein sport 1", "bein sport 2", "dazn"],
+      "GB": ["ligue 1", "bein sport"],
+      "IT": ["dazn", "sky sport"],
+      "ES": ["movistar", "dazn"],
+      "DE": ["dazn"],
+      "US": ["bein sport", "fubo sport"],
+      "MT": ["tsn", "go sport", "melita sport"]
+    },
+    "uefa.champions": {
+      "GB": ["tnt sport 1", "tnt sport 2", "tnt sport 3", "tnt sport 4", "tnt sport ultimate", "prime video", "amazon prime"],
+      "IE": ["tnt sport 1", "tnt sport 2", "virgin media", "rte"],
+      "IT": ["sky sport uno", "sky sport 1", "sky sport calcio", "sky sport football", "sky sport 251", "sky sport 252", "sky sport 253", "prime video", "amazon prime", "tv8"],
+      "ES": ["movistar liga de campeones", "m liga de campeones", "movistar plus"],
+      "DE": ["dazn", "prime video", "amazon prime"],
+      "FR": ["canal plus foot", "canal plus sport", "canal plus", "m6"],
+      "PT": ["sport tv", "tvi"],
+      "NL": ["ziggo sport"],
+      "US": ["cbs sport golazo", "paramount plus", "cbs"],
+      "MT": ["tsn", "go sport", "melita sport", "tvm sport"]
+    },
+    "uefa2": {
+      "GB": ["tnt sport 1", "tnt sport 2", "tnt sport 3", "tnt sport 4"],
+      "IE": ["tnt sport 1", "tnt sport 2", "virgin media"],
+      "IT": ["sky sport", "dazn", "zona dazn", "tv8"],
+      "ES": ["movistar liga de campeones", "movistar plus"],
+      "DE": ["rtl", "rtl plus", "nitro", "dazn"],
+      "FR": ["canal plus foot", "canal plus sport", "canal plus"],
+      "PT": ["sport tv"],
+      "US": ["cbs sport golazo", "paramount plus"],
+      "MT": ["tsn", "go sport", "melita sport", "tvm sport"]
+    },
+    "intl": {
+      "GB": ["itv 1", "itv1", "itv 4", "bbc 1", "bbc one", "channel 4", "sky sport main event", "sky sport football", "premier sport 1", "s4c", "bbc alba"],
+      "IE": ["rte 2", "rte one", "virgin media", "premier sport"],
+      "IT": ["rai 1", "rai1", "rai 2", "rai sport", "sky sport"],
+      "ES": ["la 1", "tve", "teledeporte", "movistar"],
+      "DE": ["ard", "das erste", "zdf", "rtl", "dazn", "magentatv"],
+      "FR": ["tf1", "m6", "bein sport", "l equipe"],
+      "PT": ["rtp 1", "tvi", "sic", "sport tv"],
+      "NL": ["npo 1", "nos"],
+      "US": ["fox", "fs1", "telemundo", "fox sport"],
+      "MT": ["tvm", "tvm sport", "tsn", "go sport", "melita sport"]
+    }
+  }
+}

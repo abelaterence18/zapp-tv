@@ -1,0 +1,588 @@
+package com.zapptv.ui
+
+import android.os.Bundle
+import android.view.KeyEvent
+import android.view.LayoutInflater
+import android.view.View
+import android.view.ViewGroup
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.ProgressBar
+import android.widget.TextView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.media3.ui.AspectRatioFrameLayout
+import androidx.media3.ui.PlayerView
+import androidx.paging.Pager
+import androidx.paging.PagingConfig
+import androidx.paging.PagingDataAdapter
+import androidx.recyclerview.widget.DiffUtil
+import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
+import coil.load
+import com.zapptv.R
+import com.zapptv.core.Norm
+import com.zapptv.core.Prefs
+import com.zapptv.data.Category
+import com.zapptv.data.Favorite
+import com.zapptv.data.History
+import com.zapptv.data.Kind
+import com.zapptv.data.LiveChannel
+import com.zapptv.data.Playlist
+import com.zapptv.data.Repo
+import com.zapptv.epg.EpgRepo
+import com.zapptv.player.PStatus
+import com.zapptv.player.PlayerHub
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
+
+private val CH_DIFF = object : DiffUtil.ItemCallback<LiveChannel>() {
+    override fun areItemsTheSame(a: LiveChannel, b: LiveChannel) = a.streamId == b.streamId
+    override fun areContentsTheSame(a: LiveChannel, b: LiveChannel) = a == b
+}
+
+/**
+ * Live TV in the classic 3-pane layout (categories | channels | preview + guide).
+ * The video surface is never recreated: going full screen just resizes the same view,
+ * so switching between browse and full screen is instant and never re-buffers.
+ */
+class LiveActivity : BaseActivity() {
+    companion object {
+        const val CAT_ALL = "__all"; const val CAT_FAV = "__fav"; const val CAT_RECENT = "__recent"
+        private const val BROWSE = 0; private const val FULL = 1; private const val OVERLAY = 2
+    }
+
+    private lateinit var pl: Playlist
+    private lateinit var playerView: PlayerView
+    private lateinit var root: FrameLayout
+    private lateinit var panels: View
+    private lateinit var rightCol: View
+    private lateinit var previewHole: View
+    private lateinit var catsView: RecyclerView
+    private lateinit var chView: RecyclerView
+    private lateinit var infoBar: View
+    private lateinit var numEntry: TextView
+    private lateinit var statusBox: View
+    private lateinit var statusText: TextView
+
+    private var mode = BROWSE
+    private val catAdapter = CatAdapter()
+    private val chAdapter = ChannelAdapter()
+    private var cats: List<Category> = emptyList()
+    private var browseCat = CAT_ALL
+    private var playCat = CAT_ALL
+    private var playing: LiveChannel? = null
+    private var zapTarget: LiveChannel? = null
+    private var favIds = HashSet<String>()
+    private var adultUnlocked = false
+    private var pagingJob: Job? = null
+    private var catSelectJob: Job? = null
+    private var epgJob: Job? = null
+    private var zapJob: Job? = null
+    private var numberBuf = ""
+    private var pendingFocusId: String? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContentView(R.layout.activity_live)
+        root = findViewById(R.id.root)
+        playerView = findViewById(R.id.player)
+        panels = findViewById(R.id.panels)
+        rightCol = findViewById(R.id.rightCol)
+        previewHole = findViewById(R.id.previewHole)
+        catsView = findViewById(R.id.cats)
+        chView = findViewById(R.id.channels)
+        infoBar = findViewById(R.id.infoBar)
+        numEntry = findViewById(R.id.numEntry)
+        statusBox = findViewById(R.id.statusBox)
+        statusText = findViewById(R.id.statusText)
+
+        catsView.layoutManager = LinearLayoutManager(this)
+        catsView.adapter = catAdapter
+        catsView.setItemViewCacheSize(20)
+        chView.layoutManager = LinearLayoutManager(this)
+        chView.adapter = chAdapter
+        chView.setHasFixedSize(true)
+        chView.setItemViewCacheSize(24)
+        chView.itemAnimator = null
+        catsView.itemAnimator = null
+
+        playerView.player = PlayerHub.player()
+        applyAspect()
+        previewHole.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> if (mode == BROWSE) placePlayer() }
+        rightCol.post {
+            // 16:9 preview
+            val lp = previewHole.layoutParams
+            lp.height = (rightCol.width * 9) / 16
+            previewHole.layoutParams = lp
+        }
+
+        lifecycleScope.launch {
+            pl = Repo.active() ?: run { finish(); return@launch }
+            favIds = Repo.db.live().favList(pl.id).map { it.streamId }.toHashSet()
+            loadCategories()
+            val startCat = intent.getStringExtra("cat") ?: CAT_ALL
+            val directId = intent.getStringExtra("streamId")
+            selectCategory(startCat, focusList = false)
+            if (directId != null) {
+                Repo.db.live().get(pl.id, directId)?.let { ch ->
+                    play(ch, CAT_ALL)
+                    if (intent.getBooleanExtra("full", true)) setMode(FULL)
+                }
+            } else if (Prefs.resumeLastChannel && Prefs.lastChannel.isNotEmpty()) {
+                Repo.db.live().get(pl.id, Prefs.lastChannel)?.let { play(it, CAT_ALL) }
+            }
+            setMode(mode)
+        }
+
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                PlayerHub.status.collect { s -> renderStatus(s) }
+            }
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        playerView.player = PlayerHub.player()
+        if (PlayerHub.current == null) playing?.let { PlayerHub.playLive(Repo.liveUrl(pl, it), it.name) }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        PlayerHub.stop()
+        playerView.player = null
+    }
+
+    // ------------------------------------------------------------------ modes & layout
+    private fun setMode(m: Int) {
+        mode = m
+        when (m) {
+            BROWSE -> {
+                root.setBackgroundColor(attrColor(R.attr.zBg))
+                panels.show(true); panels.background = null; rightCol.visibility = View.VISIBLE
+                findViewById<View>(R.id.header).visibility = View.VISIBLE
+                placePlayer()
+                infoBar.show(false)
+            }
+            FULL -> {
+                root.setBackgroundColor(0xFF000000.toInt())
+                panels.show(false)
+                fullPlayer()
+                showInfo(playing)
+            }
+            OVERLAY -> {
+                root.setBackgroundColor(0xFF000000.toInt())
+                fullPlayer()
+                panels.show(true)
+                panels.setBackgroundResource(R.drawable.scrim_left)
+                rightCol.visibility = View.INVISIBLE
+                infoBar.show(false)
+                focusPlaying()
+            }
+        }
+    }
+
+    private fun fullPlayer() {
+        val lp = playerView.layoutParams as FrameLayout.LayoutParams
+        lp.width = FrameLayout.LayoutParams.MATCH_PARENT; lp.height = FrameLayout.LayoutParams.MATCH_PARENT
+        lp.leftMargin = 0; lp.topMargin = 0
+        playerView.layoutParams = lp
+    }
+
+    private fun placePlayer() {
+        previewHole.post {
+            if (mode != BROWSE) return@post
+            val loc = IntArray(2); val rootLoc = IntArray(2)
+            previewHole.getLocationInWindow(loc); root.getLocationInWindow(rootLoc)
+            val lp = playerView.layoutParams as FrameLayout.LayoutParams
+            lp.width = previewHole.width; lp.height = previewHole.height
+            lp.leftMargin = loc[0] - rootLoc[0]; lp.topMargin = loc[1] - rootLoc[1]
+            lp.gravity = android.view.Gravity.TOP or android.view.Gravity.START
+            playerView.layoutParams = lp
+        }
+    }
+
+    private fun applyAspect() {
+        playerView.resizeMode = when (Prefs.aspectMode) {
+            1 -> AspectRatioFrameLayout.RESIZE_MODE_FILL
+            2 -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+            else -> AspectRatioFrameLayout.RESIZE_MODE_FIT
+        }
+    }
+
+    private fun renderStatus(s: PStatus) {
+        when (s.state) {
+            PStatus.RECONNECTING -> { statusBox.show(true); statusText.text = "Reconnecting… (attempt ${s.attempt})\n${s.message}" }
+            PStatus.ERROR -> { statusBox.show(true); statusText.text = s.message }
+            PStatus.LOADING -> { statusBox.show(mode != BROWSE); statusText.text = "" }
+            else -> statusBox.show(false)
+        }
+    }
+
+    // ------------------------------------------------------------------ categories & channels
+    private suspend fun loadCategories() {
+        val hidden = Prefs.hiddenCats.split('\n').toSet()
+        val real = Repo.db.categories().list(pl.id, Kind.LIVE).filter { "${pl.id}:${it.catId}" !in hidden }
+        val virtual = listOf(
+            Category(pl.id, Kind.LIVE, CAT_ALL, "All channels", -3, pl.liveCount),
+            Category(pl.id, Kind.LIVE, CAT_FAV, "★ Favourites", -2, favIds.size),
+            Category(pl.id, Kind.LIVE, CAT_RECENT, "Recently watched", -1, 0)
+        )
+        cats = virtual + real
+        catAdapter.notifyDataSetChanged()
+    }
+
+    private fun catName(id: String) = cats.firstOrNull { it.catId == id }?.name ?: ""
+
+    private fun isLocked(c: Category) = Prefs.lockAdult && !adultUnlocked && Norm.isAdult(c.name)
+
+    private fun selectCategory(id: String, focusList: Boolean) {
+        val c = cats.firstOrNull { it.catId == id }
+        if (c != null && isLocked(c)) {
+            Dialogs.pin(this) { adultUnlocked = true; selectCategory(id, focusList) }
+            return
+        }
+        browseCat = id
+        catAdapter.notifyDataSetChanged()
+        findViewById<TextView>(R.id.catTitle).text = catName(id).ifEmpty { "Live TV" }
+        findViewById<TextView>(R.id.catCount).text = c?.cnt?.takeIf { it > 0 }?.let { "%,d".format(it) } ?: ""
+        pagingJob?.cancel()
+        val pid = pl.id
+        val dao = Repo.db.live()
+        pagingJob = lifecycleScope.launch {
+            Pager(PagingConfig(pageSize = 60, prefetchDistance = 40, enablePlaceholders = true, initialLoadSize = 120)) {
+                when (id) {
+                    CAT_ALL -> dao.pageAll(pid)
+                    CAT_FAV -> dao.pageFav(pid)
+                    CAT_RECENT -> dao.pageRecent(pid)
+                    else -> dao.pageCat(pid, id)
+                }
+            }.flow.collectLatest { chAdapter.submitData(it) }
+        }
+        if (focusList) {
+            lifecycleScope.launch {
+                delay(250)
+                val pos = positionOf(playing, id)
+                if (pos >= 0) { chView.scrollToPosition(pos); pendingFocusId = playing?.streamId }
+                focusChannelAt(if (pos >= 0) pos else 0)
+            }
+        }
+    }
+
+    private suspend fun positionOf(ch: LiveChannel?, cat: String): Int {
+        ch ?: return -1
+        return when (cat) {
+            CAT_ALL -> Repo.db.live().positionAll(pl.id, ch.sortIdx)
+            ch.categoryId -> Repo.db.live().positionInCat(pl.id, cat, ch.sortIdx)
+            else -> -1
+        }
+    }
+
+    private fun focusChannelAt(pos: Int) {
+        chView.post {
+            val vh = chView.findViewHolderForAdapterPosition(pos)
+            if (vh != null) vh.itemView.requestFocus()
+            else { chView.scrollToPosition(pos); chView.postDelayed({ chView.findViewHolderForAdapterPosition(pos)?.itemView?.requestFocus() ?: chView.getChildAt(0)?.requestFocus() }, 120) }
+        }
+    }
+
+    private fun focusPlaying() {
+        lifecycleScope.launch {
+            if (browseCat != playCat) selectCategory(playCat, focusList = true)
+            else {
+                val pos = positionOf(playing, browseCat)
+                focusChannelAt(if (pos >= 0) pos else 0)
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ playback & zapping
+    private fun play(ch: LiveChannel, context: String) {
+        playing = ch
+        zapTarget = null
+        playCat = context
+        PlayerHub.playLive(Repo.liveUrl(pl, ch), ch.name)
+        Prefs.lastChannel = ch.streamId
+        chAdapter.notifyItemRangeChanged(0, chAdapter.itemCount, "playing")
+        updateEpgPanel(ch)
+        lifecycleScope.launch {
+            Repo.db.user().putHistory(History(pl.id, Kind.LIVE, ch.streamId, ch.name, ch.logo, 0, 0, System.currentTimeMillis(), ""))
+        }
+    }
+
+    private suspend fun neighbor(from: LiveChannel, dir: Int): LiveChannel? {
+        val d = Repo.db.live()
+        val pid = pl.id
+        return when (playCat) {
+            CAT_ALL -> (if (dir > 0) d.nextAll(pid, from.sortIdx) else d.prevAll(pid, from.sortIdx)) ?: (if (dir > 0) d.firstAll(pid) else d.lastAll(pid))
+            CAT_FAV, CAT_RECENT -> {
+                val list = if (playCat == CAT_FAV) d.favList(pid) else emptyList()
+                if (list.isEmpty()) return (if (dir > 0) d.nextAll(pid, from.sortIdx) else d.prevAll(pid, from.sortIdx))
+                val i = list.indexOfFirst { it.streamId == from.streamId }
+                list[((if (i < 0) 0 else i + dir) + list.size) % list.size]
+            }
+            else -> (if (dir > 0) d.nextInCat(pid, playCat, from.sortIdx) else d.prevInCat(pid, playCat, from.sortIdx))
+                ?: (if (dir > 0) d.firstInCat(pid, playCat) else d.lastInCat(pid, playCat))
+        }
+    }
+
+    private fun zap(dir: Int) {
+        val base = zapTarget ?: playing ?: return
+        lifecycleScope.launch {
+            val next = neighbor(base, dir) ?: return@launch
+            zapTarget = next
+            showInfo(next)
+            zapJob?.cancel()
+            zapJob = launch {
+                delay(Prefs.zapDelayMs.toLong())
+                play(next, playCat)
+                showInfo(next)
+            }
+        }
+    }
+
+    private var infoHide: Job? = null
+    private fun showInfo(ch: LiveChannel?) {
+        ch ?: return
+        if (mode == BROWSE) return
+        infoBar.show(true)
+        findViewById<TextView>(R.id.infoName).text = "${ch.num}  ${ch.name}"
+        findViewById<ImageView>(R.id.infoLogo).load(ch.logo.ifEmpty { null }) { size(192, 128); error(R.drawable.ic_tv) }
+        val nowV = findViewById<TextView>(R.id.infoNow); val nextV = findViewById<TextView>(R.id.infoNext)
+        val prog = findViewById<ProgressBar>(R.id.infoProg)
+        nowV.text = ""; nextV.text = ""; prog.progress = 0
+        lifecycleScope.launch {
+            val l = EpgRepo.upcoming(ch.epgId)
+            val now = l.firstOrNull { it.start <= System.currentTimeMillis() }
+            if (now != null) {
+                nowV.text = "${Fmt.time(now.start)} - ${Fmt.time(now.stop)}   ${now.title}"
+                prog.progress = EpgRepo.progress(now)
+            } else nowV.text = if (ch.epgId.isEmpty()) "No TV guide for this channel (MENU → Set TV guide)" else "No information"
+            l.firstOrNull { it.start > System.currentTimeMillis() }?.let { nextV.text = "Next: ${Fmt.time(it.start)}  ${it.title}" }
+        }
+        infoHide?.cancel()
+        infoHide = lifecycleScope.launch { delay(4500); infoBar.show(false) }
+    }
+
+    private fun updateEpgPanel(ch: LiveChannel) {
+        epgJob?.cancel()
+        epgJob = lifecycleScope.launch {
+            delay(120)
+            findViewById<TextView>(R.id.epgChannel).text = "${ch.num}. ${ch.name}"
+            val titleV = findViewById<TextView>(R.id.epgNowTitle); val timeV = findViewById<TextView>(R.id.epgNowTime)
+            val descV = findViewById<TextView>(R.id.epgDesc); val nextV = findViewById<TextView>(R.id.epgNext)
+            val prog = findViewById<ProgressBar>(R.id.epgProg)
+            val l = EpgRepo.upcoming(ch.epgId, 5)
+            val nowMs = System.currentTimeMillis()
+            val now = l.firstOrNull { it.start <= nowMs }
+            if (now != null) {
+                titleV.text = now.title; timeV.text = "${Fmt.time(now.start)} – ${Fmt.time(now.stop)}"
+                descV.text = now.descr; prog.progress = EpgRepo.progress(now); prog.show(true)
+            } else {
+                titleV.text = if (ch.epgId.isEmpty()) "No TV guide linked" else "No programme information"
+                timeV.text = if (ch.epgId.isEmpty()) "Press MENU → Set TV guide channel" else ""
+                descV.text = ""; prog.show(false)
+            }
+            nextV.text = l.filter { it.start > nowMs }.take(3).joinToString("\n") { "${Fmt.time(it.start)}  ${it.title}" }
+        }
+    }
+
+    // ------------------------------------------------------------------ keys
+    private var numberJob: Job? = null
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        val digit = Keys.digit(keyCode)
+        if (digit >= 0) {
+            numberBuf = (numberBuf + digit).takeLast(5)
+            numEntry.text = numberBuf; numEntry.show(true)
+            numberJob?.cancel()
+            numberJob = lifecycleScope.launch {
+                delay(1500)
+                val n = numberBuf.toIntOrNull(); numberBuf = ""; numEntry.show(false)
+                if (n != null) {
+                    val ch = Repo.db.live().byNum(pl.id, n)
+                    if (ch != null) { play(ch, CAT_ALL); if (mode == BROWSE) setMode(FULL) else showInfo(ch) } else toast("Channel $n not found")
+                }
+            }
+            return true
+        }
+        if (mode == FULL) {
+            when {
+                Keys.isUp(keyCode) -> { zap(-1); return true }
+                Keys.isDown(keyCode) -> { zap(+1); return true }
+                Keys.isOk(keyCode) || keyCode == KeyEvent.KEYCODE_DPAD_LEFT -> { setMode(OVERLAY); return true }
+                keyCode == KeyEvent.KEYCODE_DPAD_RIGHT -> { showInfo(playing); return true }
+                Keys.isMenu(keyCode) -> { playing?.let { channelMenu(it) }; return true }
+                keyCode == KeyEvent.KEYCODE_LAST_CHANNEL -> { return true }
+            }
+        } else {
+            if (keyCode == KeyEvent.KEYCODE_CHANNEL_UP) { zap(-1); return true }
+            if (keyCode == KeyEvent.KEYCODE_CHANNEL_DOWN) { zap(+1); return true }
+            if (Keys.isMenu(keyCode)) {
+                val focused = currentFocus
+                val ch = (focused?.getTag(R.id.name) as? LiveChannel) ?: playing
+                ch?.let { channelMenu(it) }
+                return true
+            }
+        }
+        return super.onKeyDown(keyCode, event)
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        when (mode) {
+            FULL -> { setMode(BROWSE); focusPlaying() }
+            OVERLAY -> setMode(FULL)
+            else -> if (catsView.hasFocus() || playing == null) super.onBackPressed() else {
+                // first back from the channel list goes to the categories, like most IPTV apps
+                if (chView.hasFocus()) {
+                    val i = cats.indexOfFirst { it.catId == browseCat }
+                    catsView.scrollToPosition(maxOf(i, 0))
+                    catsView.post { catsView.findViewHolderForAdapterPosition(maxOf(i, 0))?.itemView?.requestFocus() }
+                } else super.onBackPressed()
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ channel menu
+    private fun channelMenu(ch: LiveChannel) {
+        val isFav = ch.streamId in favIds
+        val opts = mutableListOf(
+            if (isFav) "Remove from favourites" else "Add to favourites",
+            "Audio track", "Subtitles", "Aspect ratio", "Reload stream", "Set TV guide channel", "Remove TV guide link", "Hide this category"
+        )
+        Dialogs.choose(this, ch.name, opts) { w ->
+            when (w) {
+                0 -> lifecycleScope.launch {
+                    if (isFav) { Repo.db.user().removeFav(pl.id, Kind.LIVE, ch.streamId); favIds.remove(ch.streamId) }
+                    else { Repo.db.user().addFav(Favorite(pl.id, Kind.LIVE, ch.streamId, ch.name, ch.logo, System.currentTimeMillis())); favIds.add(ch.streamId) }
+                    chAdapter.notifyItemRangeChanged(0, chAdapter.itemCount, "fav")
+                    toast(if (isFav) "Removed from favourites" else "Added to favourites")
+                }
+                1 -> TrackUi.audio(this)
+                2 -> TrackUi.subtitles(this)
+                3 -> Dialogs.choose(this, "Aspect ratio", listOf("Fit (original)", "Stretch to screen", "Zoom / crop"), Prefs.aspectMode) {
+                    Prefs.aspectMode = it; applyAspect()
+                }
+                4 -> if (playing != null) play(playing!!, playCat)
+                5 -> EpgPicker.pick(this, pl, ch) { updateEpgPanel(ch); chAdapter.notifyItemRangeChanged(0, chAdapter.itemCount) }
+                6 -> lifecycleScope.launch {
+                    Repo.db.user().putOverride(com.zapptv.data.EpgOverride(pl.id, ch.streamId, ""))
+                    Repo.db.live().setEpg(pl.id, ch.streamId, ""); toast("TV guide link removed")
+                }
+                7 -> {
+                    val key = "${pl.id}:${ch.categoryId}"
+                    Prefs.hiddenCats = (Prefs.hiddenCats.split('\n').filter { it.isNotEmpty() } + key).joinToString("\n")
+                    lifecycleScope.launch { loadCategories(); toast("Category hidden (restore in Settings → Live TV)") }
+                }
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ adapters
+    inner class CatAdapter : RecyclerView.Adapter<CatAdapter.VH>() {
+        inner class VH(v: View) : RecyclerView.ViewHolder(v) {
+            val name: TextView = v.findViewById(R.id.name)
+            val count: TextView = v.findViewById(R.id.count)
+        }
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) = VH(LayoutInflater.from(parent.context).inflate(R.layout.item_category, parent, false))
+        override fun getItemCount() = cats.size
+        override fun onBindViewHolder(h: VH, pos: Int) {
+            val c = cats[pos]
+            h.name.text = if (Prefs.lockAdult && Norm.isAdult(c.name)) "🔒 ${c.name}" else c.name
+            h.count.text = if (c.cnt > 0) c.cnt.toString() else ""
+            h.itemView.isActivated = c.catId == browseCat
+            h.itemView.setOnClickListener { catSelectJob?.cancel(); selectCategory(c.catId, focusList = true) }
+            h.itemView.setOnFocusChangeListener { _, has ->
+                if (has && mode != FULL && c.catId != browseCat && !isLocked(c)) {
+                    catSelectJob?.cancel()
+                    catSelectJob = lifecycleScope.launch { delay(350); selectCategory(c.catId, focusList = false) }
+                }
+            }
+            h.itemView.setOnKeyListener { _, k, e ->
+                if (e.action == KeyEvent.ACTION_DOWN && k == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                    catSelectJob?.cancel()
+                    if (c.catId != browseCat) selectCategory(c.catId, focusList = true)
+                    else lifecycleScope.launch { val p = positionOf(playing, browseCat); focusChannelAt(if (p >= 0) p else firstVisible()) }
+                    true
+                } else false
+            }
+        }
+    }
+
+    private fun firstVisible(): Int = (chView.layoutManager as LinearLayoutManager).findFirstVisibleItemPosition().coerceAtLeast(0)
+
+    inner class ChannelAdapter : PagingDataAdapter<LiveChannel, ChannelAdapter.VH>(CH_DIFF) {
+        inner class VH(v: View) : RecyclerView.ViewHolder(v) {
+            val num: TextView = v.findViewById(R.id.num)
+            val logo: ImageView = v.findViewById(R.id.logo)
+            val name: TextView = v.findViewById(R.id.name)
+            val now: TextView = v.findViewById(R.id.now)
+            val prog: ProgressBar = v.findViewById(R.id.prog)
+            val fav: View = v.findViewById(R.id.fav)
+            val on: View = v.findViewById(R.id.playing)
+            var job: Job? = null
+        }
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
+            val vh = VH(LayoutInflater.from(parent.context).inflate(R.layout.item_channel, parent, false))
+            vh.itemView.setOnClickListener {
+                val ch = vh.itemView.getTag(R.id.name) as? LiveChannel ?: return@setOnClickListener
+                when {
+                    mode == OVERLAY -> { if (ch.streamId != playing?.streamId) play(ch, browseCat); setMode(FULL) }
+                    ch.streamId == playing?.streamId -> setMode(FULL)
+                    else -> { play(ch, browseCat); if (Prefs.clickFullscreen) setMode(FULL) }
+                }
+            }
+            vh.itemView.setOnFocusChangeListener { _, has ->
+                if (has) (vh.itemView.getTag(R.id.name) as? LiveChannel)?.let { if (mode == BROWSE) updateEpgPanel(it) }
+            }
+            vh.itemView.setOnKeyListener { _, k, e ->
+                if (e.action == KeyEvent.ACTION_DOWN && k == KeyEvent.KEYCODE_DPAD_LEFT) {
+                    val i = cats.indexOfFirst { it.catId == browseCat }.coerceAtLeast(0)
+                    catsView.findViewHolderForAdapterPosition(i)?.itemView?.requestFocus() ?: run { catsView.scrollToPosition(i); catsView.requestFocus() }
+                    true
+                } else false
+            }
+            return vh
+        }
+
+        override fun onBindViewHolder(h: VH, pos: Int, payloads: MutableList<Any>) {
+            val ch = getItem(pos)
+            if (payloads.isNotEmpty() && ch != null) {
+                h.on.show(ch.streamId == playing?.streamId)
+                h.fav.show(ch.streamId in favIds)
+                return
+            }
+            onBindViewHolder(h, pos)
+        }
+
+        override fun onBindViewHolder(h: VH, pos: Int) {
+            val ch = getItem(pos)
+            h.itemView.setTag(R.id.name, ch)
+            h.job?.cancel()
+            if (ch == null) {
+                h.num.text = ""; h.name.text = "…"; h.now.text = ""; h.prog.progress = 0; h.logo.setImageDrawable(null)
+                h.fav.show(false); h.on.show(false)
+                return
+            }
+            h.num.text = ch.num.toString()
+            h.name.text = ch.name
+            h.fav.show(ch.streamId in favIds)
+            h.on.show(ch.streamId == playing?.streamId)
+            h.logo.load(ch.logo.ifEmpty { null }) { size(116, 76); error(R.drawable.ic_tv) }
+            val cached = EpgRepo.cachedNow(ch.epgId)
+            if (cached != null) { h.now.text = cached.title; h.prog.progress = EpgRepo.progress(cached); h.prog.show(true) }
+            else {
+                h.now.text = ""; h.prog.show(false)
+                if (ch.epgId.isNotEmpty()) h.job = lifecycleScope.launch {
+                    val n = EpgRepo.upcoming(ch.epgId).firstOrNull { it.start <= System.currentTimeMillis() }
+                    if (h.itemView.getTag(R.id.name) === ch && n != null) { h.now.text = n.title; h.prog.progress = EpgRepo.progress(n); h.prog.show(true) }
+                }
+            }
+            if (pendingFocusId == ch.streamId) { pendingFocusId = null; h.itemView.post { h.itemView.requestFocus() } }
+        }
+    }
+}

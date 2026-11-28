@@ -1,0 +1,106 @@
+package com.zapptv.ui
+
+import android.content.Intent
+import android.os.Bundle
+import android.widget.Button
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.ProgressBar
+import android.widget.TextView
+import androidx.lifecycle.ProcessLifecycleOwner
+import androidx.lifecycle.lifecycleScope
+import com.zapptv.R
+import com.zapptv.core.Prefs
+import com.zapptv.data.Importer
+import com.zapptv.data.PType
+import com.zapptv.data.Repo
+import com.zapptv.data.Scheduler
+import com.zapptv.epg.EpgImporter
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+
+class AddPlaylistActivity : BaseActivity() {
+    private var editId = 0L
+    private var type = PType.XTREAM
+    private lateinit var status: TextView
+    private lateinit var progress: ProgressBar
+    private var watch: Job? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContentView(R.layout.activity_add_playlist)
+        editId = intent.getLongExtra("id", 0L)
+        status = findViewById(R.id.status)
+        progress = findViewById(R.id.progress)
+        val name = findViewById<EditText>(R.id.name)
+        val server = findViewById<EditText>(R.id.server)
+        val user = findViewById<EditText>(R.id.user)
+        val pass = findViewById<EditText>(R.id.pass)
+        val m3u = findViewById<EditText>(R.id.m3u)
+        val epg = findViewById<EditText>(R.id.epg)
+        val xBox = findViewById<LinearLayout>(R.id.xtreamBox)
+        val mBox = findViewById<LinearLayout>(R.id.m3uBox)
+        val tabX = findViewById<Button>(R.id.tabXtream)
+        val tabM = findViewById<Button>(R.id.tabM3u)
+
+        fun setType(t: Int) {
+            type = t
+            xBox.show(t == PType.XTREAM); mBox.show(t == PType.M3U)
+            tabX.isSelected = t == PType.XTREAM; tabM.isSelected = t == PType.M3U
+            tabX.alpha = if (t == PType.XTREAM) 1f else 0.6f
+            tabM.alpha = if (t == PType.M3U) 1f else 0.6f
+        }
+        tabX.setOnClickListener { setType(PType.XTREAM) }
+        tabM.setOnClickListener { setType(PType.M3U) }
+        setType(PType.XTREAM)
+
+        if (editId != 0L) lifecycleScope.launch {
+            val p = Repo.db.playlists().get(editId) ?: return@launch
+            val c = Repo.creds(p)
+            name.setText(p.name)
+            setType(p.type)
+            if (p.type == PType.XTREAM) { server.setText(c.server); user.setText(c.user); pass.setText(c.pass) }
+            else { m3u.setText(c.m3uUrl); epg.setText(c.epgUrl) }
+        }
+
+        findViewById<Button>(R.id.restore).setOnClickListener {
+            BackupUi.restoreMenu(this) { goHome() }
+        }
+
+        findViewById<Button>(R.id.save).setOnClickListener {
+            val n = name.text.toString().trim().ifEmpty { "My IPTV" }
+            if (type == PType.XTREAM && (server.text.isBlank() || user.text.isBlank() || pass.text.isBlank())) {
+                status.text = "Please fill in server, username and password"; return@setOnClickListener
+            }
+            if (type == PType.M3U && m3u.text.isBlank()) { status.text = "Please enter the M3U URL"; return@setOnClickListener }
+            it.isEnabled = false
+            progress.show(true)
+            lifecycleScope.launch {
+                val id = if (type == PType.XTREAM) Repo.saveXtream(editId, n, server.text.toString(), user.text.toString(), pass.text.toString())
+                else Repo.saveM3u(editId, n, m3u.text.toString(), epg.text.toString())
+                Prefs.activePlaylist = id
+                watch?.cancel()
+                watch = launch { Importer.state.collect { s -> if (s.playlistId == id && s.running) status.text = s.stage } }
+                val r = Importer.refresh(applicationContext, id)
+                watch?.cancel()
+                progress.show(false)
+                it.isEnabled = true
+                if (r.isSuccess) {
+                    val p = Repo.db.playlists().get(id)
+                    status.text = "Loaded ${p?.liveCount ?: 0} channels, ${p?.movieCount ?: 0} movies, ${p?.seriesCount ?: 0} series"
+                    Scheduler.schedule(applicationContext)
+                    // load the TV guide in the background, the user can start watching right away
+                    ProcessLifecycleOwner.get().lifecycleScope.launch { EpgImporter.importAll(applicationContext) }
+                    goHome()
+                } else {
+                    status.text = "Could not load playlist: ${r.exceptionOrNull()?.message}"
+                }
+            }
+        }
+    }
+
+    private fun goHome() {
+        startActivity(Intent(this, HomeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP))
+        finish()
+    }
+}

@@ -1,0 +1,114 @@
+package com.zapptv.core
+
+import android.content.Context
+import android.content.SharedPreferences
+import org.json.JSONObject
+
+/** Plain (non-secret) settings. Secrets go through CryptoBox. */
+object Prefs {
+    private lateinit var sp: SharedPreferences
+    fun init(ctx: Context) { sp = ctx.getSharedPreferences("zapp_settings", Context.MODE_PRIVATE) }
+
+    private fun s(k: String, d: String) = sp.getString(k, d) ?: d
+    private fun i(k: String, d: Int) = sp.getInt(k, d)
+    private fun b(k: String, d: Boolean) = sp.getBoolean(k, d)
+    private fun l(k: String, d: Long) = sp.getLong(k, d)
+
+    var activePlaylist: Long get() = l("activePlaylist", 0); set(v) = sp.edit().putLong("activePlaylist", v).apply()
+    var theme: Int get() = i("theme", 0); set(v) = sp.edit().putInt("theme", v).apply()
+
+    // auto update: mode 0 = every N hours, 1 = daily at time
+    var updateMode: Int get() = i("updateMode", 0); set(v) = sp.edit().putInt("updateMode", v).apply()
+    var updateHours: Int get() = i("updateHours", 24); set(v) = sp.edit().putInt("updateHours", v).apply()
+    var updateAtMinutes: Int get() = i("updateAt", 5 * 60); set(v) = sp.edit().putInt("updateAt", v).apply()
+    var updateEpgToo: Boolean get() = b("updateEpgToo", true); set(v) = sp.edit().putBoolean("updateEpgToo", v).apply()
+
+    // live
+    var liveFormat: String get() = s("liveFormat", "ts"); set(v) = sp.edit().putString("liveFormat", v).apply()
+    var clickFullscreen: Boolean get() = b("clickFullscreen", false); set(v) = sp.edit().putBoolean("clickFullscreen", v).apply()
+    var zapDelayMs: Int get() = i("zapDelay", 250); set(v) = sp.edit().putInt("zapDelay", v).apply()
+    var autoReconnect: Boolean get() = b("autoReconnect", true); set(v) = sp.edit().putBoolean("autoReconnect", v).apply()
+    var stallTimeoutSec: Int get() = i("stallTimeout", 12); set(v) = sp.edit().putInt("stallTimeout", v).apply()
+    var resumeLastChannel: Boolean get() = b("resumeLast", false); set(v) = sp.edit().putBoolean("resumeLast", v).apply()
+    var lastChannel: String get() = s("lastChannel", ""); set(v) = sp.edit().putString("lastChannel", v).apply()
+
+    // player
+    var bufferProfile: Int get() = i("bufferProfile", 1); set(v) = sp.edit().putInt("bufferProfile", v).apply()
+    var softwareDecoder: Boolean get() = b("swDecoder", false); set(v) = sp.edit().putBoolean("swDecoder", v).apply()
+    var tunneling: Boolean get() = b("tunneling", false); set(v) = sp.edit().putBoolean("tunneling", v).apply()
+    var limit1080: Boolean get() = b("limit1080", true); set(v) = sp.edit().putBoolean("limit1080", v).apply()
+    var aspectMode: Int get() = i("aspect", 0); set(v) = sp.edit().putInt("aspect", v).apply()
+    var userAgent: String get() = s("ua", "ZappTV/1.0 (Linux; Android) ExoPlayer"); set(v) = sp.edit().putString("ua", v).apply()
+    var audioLang: String get() = s("audioLang", ""); set(v) = sp.edit().putString("audioLang", v).apply()
+
+    // epg
+    var epgSources: String get() = s("epgSources", "[]"); set(v) = sp.edit().putString("epgSources", v).apply()
+    var epgCountries: String get() = s("epgCountries", "GB,IT"); set(v) = sp.edit().putString("epgCountries", v).apply()
+    var epgUseProvider: Boolean get() = b("epgProvider", true); set(v) = sp.edit().putBoolean("epgProvider", v).apply()
+    var epgOffsetMin: Int get() = i("epgOffset", 0); set(v) = sp.edit().putInt("epgOffset", v).apply()
+    var epgLastUpdated: Long get() = l("epgLast", 0); set(v) = sp.edit().putLong("epgLast", v).apply()
+    var epgDays: Int get() = i("epgDays", 3); set(v) = sp.edit().putInt("epgDays", v).apply()
+
+    // subtitles
+    var subsAuto: Boolean get() = b("subsAuto", true); set(v) = sp.edit().putBoolean("subsAuto", v).apply()
+    var subsLang: String get() = s("subsLang", "en"); set(v) = sp.edit().putString("subsLang", v).apply()
+    var subsSize: Int get() = i("subsSize", 1); set(v) = sp.edit().putInt("subsSize", v).apply()
+    var osApiKey: String get() = s("osKey", ""); set(v) = sp.edit().putString("osKey", v).apply()
+    var osUser: String get() = s("osUser", ""); set(v) = sp.edit().putString("osUser", v).apply()
+    var osPassEnc: String get() = s("osPass", ""); set(v) = sp.edit().putString("osPass", v).apply()
+
+    // football
+    var footballCountries: String get() = s("fbCountries", "GB,IT,MT"); set(v) = sp.edit().putString("fbCountries", v).apply()
+    var footballLeagues: String get() = s("fbLeagues", ""); set(v) = sp.edit().putString("fbLeagues", v).apply()
+    var rightsJson: String get() = s("rightsJson", ""); set(v) = sp.edit().putString("rightsJson", v).apply()
+    var rightsChecked: Long get() = l("rightsChecked", 0); set(v) = sp.edit().putLong("rightsChecked", v).apply()
+
+    // parental
+    var parentalPinEnc: String get() = s("pin", ""); set(v) = sp.edit().putString("pin", v).apply()
+    var lockAdult: Boolean get() = b("lockAdult", true); set(v) = sp.edit().putBoolean("lockAdult", v).apply()
+    var hiddenCats: String get() = s("hiddenCats", ""); set(v) = sp.edit().putString("hiddenCats", v).apply()
+
+    // misc
+    var clock24: Boolean get() = b("clock24", true); set(v) = sp.edit().putBoolean("clock24", v).apply()
+    var lastUpdateCheck: Long get() = l("lastUpdCheck", 0); set(v) = sp.edit().putLong("lastUpdCheck", v).apply()
+
+    fun pin(): String = CryptoBox.decrypt(parentalPinEnc).ifEmpty { "0000" }
+
+    /** Everything except secrets, for backups. */
+    fun exportJson(): JSONObject {
+        val o = JSONObject()
+        for ((k, v) in sp.all) {
+            if (k == "osPass" || k == "pin" || k == "activePlaylist" || k == "lastUpdCheck") continue
+            when (v) {
+                is String -> o.put(k, "s:$v")
+                is Int -> o.put(k, "i:$v")
+                is Long -> o.put(k, "l:$v")
+                is Boolean -> o.put(k, "b:$v")
+            }
+        }
+        o.put("__osPass", CryptoBox.decrypt(osPassEnc))
+        o.put("__pin", CryptoBox.decrypt(parentalPinEnc))
+        return o
+    }
+
+    fun importJson(o: JSONObject) {
+        val e = sp.edit()
+        val it = o.keys()
+        while (it.hasNext()) {
+            val k = it.next()
+            if (k.startsWith("__")) continue
+            val raw = o.optString(k)
+            if (raw.length < 2 || raw[1] != ':') continue
+            val v = raw.substring(2)
+            when (raw[0]) {
+                's' -> e.putString(k, v)
+                'i' -> v.toIntOrNull()?.let { x -> e.putInt(k, x) }
+                'l' -> v.toLongOrNull()?.let { x -> e.putLong(k, x) }
+                'b' -> e.putBoolean(k, v == "true")
+            }
+        }
+        e.apply()
+        o.optString("__osPass").takeIf { it.isNotEmpty() }?.let { osPassEnc = CryptoBox.encrypt(it) }
+        o.optString("__pin").takeIf { it.isNotEmpty() }?.let { parentalPinEnc = CryptoBox.encrypt(it) }
+    }
+}

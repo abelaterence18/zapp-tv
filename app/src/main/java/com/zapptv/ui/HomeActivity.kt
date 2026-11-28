@@ -1,0 +1,197 @@
+package com.zapptv.ui
+
+import android.content.Intent
+import android.os.Bundle
+import android.view.LayoutInflater
+import android.view.View
+import android.view.ViewGroup
+import android.widget.ImageView
+import android.widget.ProgressBar
+import android.widget.TextView
+import androidx.appcompat.app.AlertDialog
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.ProcessLifecycleOwner
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
+import coil.load
+import com.zapptv.R
+import com.zapptv.backup.AppUpdater
+import com.zapptv.core.Prefs
+import com.zapptv.data.History
+import com.zapptv.data.Importer
+import com.zapptv.data.Kind
+import com.zapptv.data.Repo
+import com.zapptv.data.Scheduler
+import com.zapptv.epg.EpgImporter
+import com.zapptv.football.Football
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.launch
+
+class HomeActivity : BaseActivity() {
+    private lateinit var plName: TextView
+    private lateinit var plInfo: TextView
+    private lateinit var status: TextView
+    private val continueAdapter = ContinueAdapter()
+    private var lastFinish = 0L
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContentView(R.layout.activity_home)
+        plName = findViewById(R.id.plName)
+        plInfo = findViewById(R.id.plInfo)
+        status = findViewById(R.id.statusLine)
+
+        findViewById<View>(R.id.tileLive).setOnClickListener { startActivity(Intent(this, LiveActivity::class.java)) }
+        findViewById<View>(R.id.tileMovies).setOnClickListener { startActivity(Intent(this, VodActivity::class.java).putExtra("kind", Kind.MOVIE)) }
+        findViewById<View>(R.id.tileSeries).setOnClickListener { startActivity(Intent(this, VodActivity::class.java).putExtra("kind", Kind.SERIES)) }
+        findViewById<View>(R.id.tileFootball).setOnClickListener { startActivity(Intent(this, FootballActivity::class.java)) }
+        findViewById<View>(R.id.tileGuide).setOnClickListener { startActivity(Intent(this, GuideActivity::class.java)) }
+        findViewById<View>(R.id.tileFav).setOnClickListener { startActivity(Intent(this, LiveActivity::class.java).putExtra("cat", LiveActivity.CAT_FAV)) }
+        findViewById<View>(R.id.tileSearch).setOnClickListener { startActivity(Intent(this, SearchActivity::class.java)) }
+        findViewById<View>(R.id.settingsBtn).setOnClickListener { startActivity(Intent(this, SettingsActivity::class.java)) }
+        findViewById<View>(R.id.refreshBtn).setOnClickListener { refreshMenu() }
+        findViewById<View>(R.id.accountBtn).setOnClickListener { switchPlaylist() }
+
+        val list = findViewById<RecyclerView>(R.id.continueList)
+        list.layoutManager = LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false)
+        list.adapter = continueAdapter
+        findViewById<View>(R.id.tileLive).requestFocus()
+
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                Importer.state.combine(EpgImporter.state) { a, b -> a to b }.collect { (a, b) ->
+                    status.text = when {
+                        a.running -> "⟳ ${a.stage}"
+                        b.running -> "⟳ ${b.stage}"
+                        a.error.isNotEmpty() && a.finishedAt > 0 -> "Playlist update failed: ${a.error}"
+                        else -> statusIdle()
+                    }
+                    if (!a.running && a.finishedAt > lastFinish) { lastFinish = a.finishedAt; loadInfo() }
+                }
+            }
+        }
+
+        // catch up on missed automatic updates, check app updates & rights table
+        ProcessLifecycleOwner.get().lifecycleScope.launch {
+            if (Scheduler.isDue() && !Importer.state.value.running) {
+                Importer.refreshAll(applicationContext)
+                if (Prefs.updateEpgToo) EpgImporter.importAll(applicationContext)
+            } else if (Prefs.epgLastUpdated == 0L || System.currentTimeMillis() - Prefs.epgLastUpdated > Scheduler.intervalMs()) {
+                if (Prefs.updateEpgToo && !EpgImporter.state.value.running) EpgImporter.importAll(applicationContext)
+            }
+            Football.refreshRights()
+        }
+        checkAppUpdate()
+    }
+
+    private fun statusIdle(): String {
+        val g = if (Prefs.epgLastUpdated > 0) " • TV guide updated ${Fmt.ago(Prefs.epgLastUpdated)}" else ""
+        return "Playlist updated ${lastUpdatedText}$g"
+    }
+    private var lastUpdatedText = ""
+
+    override fun onResume() {
+        super.onResume()
+        loadInfo()
+    }
+
+    private fun loadInfo() {
+        lifecycleScope.launch {
+            val p = Repo.active() ?: run {
+                startActivity(Intent(this@HomeActivity, AddPlaylistActivity::class.java)); finish(); return@launch
+            }
+            plName.text = p.name
+            val exp = if (p.expiry > 0) "Expires ${Fmt.date(p.expiry)}" else "No expiry info"
+            val conn = if (p.maxConn > 0) " • ${p.maxConn} conn." else ""
+            plInfo.text = exp + conn
+            lastUpdatedText = Fmt.ago(p.lastUpdated)
+            if (!Importer.state.value.running && !EpgImporter.state.value.running) status.text = statusIdle()
+            findViewById<TextView>(R.id.countLive).text = "${"%,d".format(p.liveCount)} channels"
+            findViewById<TextView>(R.id.countMovies).text = "${"%,d".format(p.movieCount)} movies"
+            findViewById<TextView>(R.id.countSeries).text = "${"%,d".format(p.seriesCount)} series"
+            val hist = Repo.db.user().continueWatching(p.id, 20)
+            continueAdapter.items = hist
+            continueAdapter.notifyDataSetChanged()
+            findViewById<View>(R.id.continueLabel).show(hist.isNotEmpty())
+            findViewById<View>(R.id.continueList).show(hist.isNotEmpty())
+        }
+    }
+
+    private fun refreshMenu() {
+        Dialogs.choose(this, "Update now", listOf("Update playlist + TV guide", "Update playlist only", "Update TV guide only")) { w ->
+            val ctx = applicationContext
+            ProcessLifecycleOwner.get().lifecycleScope.launch {
+                if (w == 0 || w == 1) Repo.active()?.let { Importer.refresh(ctx, it.id) }
+                if (w == 0 || w == 2) EpgImporter.importAll(ctx)
+            }
+        }
+    }
+
+    private fun switchPlaylist() {
+        lifecycleScope.launch {
+            val all = Repo.db.playlists().all()
+            val names = all.map { it.name + if (it.id == Prefs.activePlaylist) "  ✓" else "" } + "+ Add playlist"
+            Dialogs.choose(this@HomeActivity, "Playlists", names) { w ->
+                if (w == all.size) startActivity(Intent(this@HomeActivity, AddPlaylistActivity::class.java))
+                else { Prefs.activePlaylist = all[w].id; loadInfo() }
+            }
+        }
+    }
+
+    private fun checkAppUpdate() {
+        if (System.currentTimeMillis() - Prefs.lastUpdateCheck < 12 * 3600_000L) return
+        lifecycleScope.launch {
+            val r = AppUpdater.newer()
+            Prefs.lastUpdateCheck = System.currentTimeMillis()
+            if (r != null) {
+                AlertDialog.Builder(this@HomeActivity).setTitle("Update available")
+                    .setMessage("${r.name} is ready to install.")
+                    .setPositiveButton("Install") { _, _ -> UpdateUi.install(this@HomeActivity, r) }
+                    .setNegativeButton("Later", null).show()
+            }
+        }
+    }
+
+    override fun onBackPressed() {
+        Dialogs.confirm(this, "Exit Zapp TV?", "Press OK to close the app.") { finishAffinity() }
+    }
+
+    inner class ContinueAdapter : RecyclerView.Adapter<ContinueAdapter.VH>() {
+        var items: List<History> = emptyList()
+        inner class VH(v: View) : RecyclerView.ViewHolder(v) {
+            val img: ImageView = v.findViewById(R.id.img)
+            val title: TextView = v.findViewById(R.id.title)
+            val sub: TextView = v.findViewById(R.id.sub)
+            val prog: ProgressBar = v.findViewById(R.id.prog)
+        }
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) = VH(LayoutInflater.from(parent.context).inflate(R.layout.item_history, parent, false))
+        override fun getItemCount() = items.size
+        override fun onBindViewHolder(h: VH, pos: Int) {
+            val hi = items[pos]
+            h.title.text = hi.name
+            h.sub.text = if (hi.durationMs > 0) "${Fmt.duration(hi.durationMs - hi.positionMs)} left" else Fmt.ago(hi.updatedAt)
+            h.prog.progress = if (hi.durationMs > 0) ((hi.positionMs * 100) / hi.durationMs).toInt() else 0
+            h.img.load(hi.image.ifEmpty { null }) { size(120, 170); error(R.drawable.ic_movie) }
+            h.itemView.setOnClickListener { resume(hi) }
+        }
+    }
+
+    private fun resume(h: History) {
+        lifecycleScope.launch {
+            val p = Repo.active() ?: return@launch
+            if (h.kind == Kind.MOVIE) {
+                val m = Repo.db.movies().get(p.id, h.itemId) ?: return@launch toast("This movie is no longer in the playlist")
+                PlayerActivity.start(this@HomeActivity, listOf(VodItem.movie(p, m)), 0)
+            } else {
+                val parts = h.extra.split('|')
+                if (parts.size >= 5) {
+                    val item = VodItem(Kind.EPISODE, h.itemId, h.name, h.image, Repo.episodeUrl(p, h.itemId, parts[3], parts[4]),
+                        "", parts[1].toIntOrNull() ?: 0, parts[2].toIntOrNull() ?: 0, h.extra)
+                    PlayerActivity.start(this@HomeActivity, listOf(item), 0)
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,145 @@
+package com.zapptv.ui
+
+import android.content.Intent
+import android.os.Bundle
+import android.widget.ImageView
+import android.widget.TextView
+import androidx.lifecycle.lifecycleScope
+import androidx.paging.Pager
+import androidx.paging.PagingConfig
+import androidx.recyclerview.widget.DiffUtil
+import androidx.recyclerview.widget.GridLayoutManager
+import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
+import com.zapptv.R
+import com.zapptv.core.Norm
+import com.zapptv.core.Prefs
+import com.zapptv.data.Category
+import com.zapptv.data.Kind
+import com.zapptv.data.Movie
+import com.zapptv.data.Playlist
+import com.zapptv.data.Repo
+import com.zapptv.data.Series
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
+
+private val MOVIE_DIFF = object : DiffUtil.ItemCallback<Movie>() {
+    override fun areItemsTheSame(a: Movie, b: Movie) = a.streamId == b.streamId
+    override fun areContentsTheSame(a: Movie, b: Movie) = a == b
+}
+private val SERIES_DIFF = object : DiffUtil.ItemCallback<Series>() {
+    override fun areItemsTheSame(a: Series, b: Series) = a.seriesId == b.seriesId
+    override fun areContentsTheSame(a: Series, b: Series) = a == b
+}
+
+/** Movies or Series browser: categories on the left, paged poster grid on the right. */
+class VodActivity : BaseActivity() {
+    companion object {
+        const val ALL = "__all"; const val RECENT = "__recent"; const val FAV = "__fav"; const val CONT = "__cont"
+    }
+
+    private var kind = Kind.MOVIE
+    private lateinit var pl: Playlist
+    private lateinit var grid: RecyclerView
+    private lateinit var catsView: RecyclerView
+    private var span = 6
+    private val catAdapter = CatListAdapter(
+        onSelect = { selectCat(it, focusGrid = true) },
+        onFocusSelect = { c -> focusJob?.cancel(); focusJob = lifecycleScope.launch { delay(350); selectCat(c, false) } },
+        onRight = { grid.post { grid.getChildAt(0)?.requestFocus() } }
+    )
+    private var focusJob: Job? = null
+    private var pageJob: Job? = null
+    private var unlocked = false
+
+    private val movieAdapter by lazy {
+        PosterAdapter(MOVIE_DIFF, { PosterInfo(it.streamId, it.name, it.cover, it.rating) }, { openMovie(it) }, { focusCats() }, { span })
+    }
+    private val seriesAdapter by lazy {
+        PosterAdapter(SERIES_DIFF, { PosterInfo(it.seriesId, it.name, it.cover, it.rating) }, { openSeries(it) }, { focusCats() }, { span })
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContentView(R.layout.activity_vod)
+        kind = intent.getIntExtra("kind", Kind.MOVIE)
+        grid = findViewById(R.id.grid)
+        catsView = findViewById(R.id.cats)
+        findViewById<TextView>(R.id.title).text = if (kind == Kind.MOVIE) "Movies" else "Series"
+        findViewById<ImageView>(R.id.icon).setImageResource(if (kind == Kind.MOVIE) R.drawable.ic_movie else R.drawable.ic_series)
+        findViewById<android.view.View>(R.id.searchBtn).setOnClickListener {
+            startActivity(Intent(this, SearchActivity::class.java).putExtra("kind", kind))
+        }
+        catsView.layoutManager = LinearLayoutManager(this)
+        catsView.adapter = catAdapter
+        catsView.itemAnimator = null
+        grid.itemAnimator = null
+        grid.setHasFixedSize(true)
+        grid.setItemViewCacheSize(18)
+        grid.post {
+            span = maxOf(4, (grid.width / dp(124)))
+            grid.layoutManager = GridLayoutManager(this, span)
+            grid.adapter = if (kind == Kind.MOVIE) movieAdapter else seriesAdapter
+            lifecycleScope.launch { load() }
+        }
+    }
+
+    private fun focusCats() {
+        val i = catAdapter.items.indexOfFirst { it.catId == catAdapter.selected }.coerceAtLeast(0)
+        catsView.findViewHolderForAdapterPosition(i)?.itemView?.requestFocus() ?: catsView.requestFocus()
+    }
+
+    private suspend fun load() {
+        pl = Repo.active() ?: run { finish(); return }
+        val count = if (kind == Kind.MOVIE) pl.movieCount else pl.seriesCount
+        findViewById<TextView>(R.id.count).text = "%,d".format(count)
+        val hidden = Prefs.hiddenCats.split('\n').toSet()
+        val real = Repo.db.categories().list(pl.id, kind).filter { "${pl.id}:${it.catId}" !in hidden }
+        catAdapter.items = listOf(
+            Category(pl.id, kind, CONT, "Continue watching", -4, 0),
+            Category(pl.id, kind, RECENT, "Recently added", -3, 0),
+            Category(pl.id, kind, FAV, "★ Favourites", -2, 0),
+            Category(pl.id, kind, ALL, "All", -1, count)
+        ) + real
+        catAdapter.labeler = { if (Prefs.lockAdult && Norm.isAdult(it.name)) "🔒 ${it.name}" else it.name }
+        catAdapter.notifyDataSetChanged()
+        selectCat(catAdapter.items[3], false)
+        catsView.post { catsView.findViewHolderForAdapterPosition(3)?.itemView?.requestFocus() }
+    }
+
+    private fun selectCat(c: Category, focusGrid: Boolean) {
+        if (Prefs.lockAdult && !unlocked && Norm.isAdult(c.name)) {
+            Dialogs.pin(this) { unlocked = true; selectCat(c, focusGrid) }; return
+        }
+        catAdapter.selected = c.catId
+        catAdapter.notifyDataSetChanged()
+        pageJob?.cancel()
+        val pid = pl.id
+        val cfg = PagingConfig(pageSize = span * 6, prefetchDistance = span * 4, enablePlaceholders = true, initialLoadSize = span * 10)
+        pageJob = lifecycleScope.launch {
+            if (kind == Kind.MOVIE) {
+                val d = Repo.db.movies()
+                Pager(cfg) {
+                    when (c.catId) { ALL -> d.pageAll(pid); RECENT -> d.pageRecent(pid); FAV -> d.pageFav(pid); CONT -> d.pageContinue(pid); else -> d.pageCat(pid, c.catId) }
+                }.flow.collectLatest { movieAdapter.submitData(it) }
+            } else {
+                val d = Repo.db.series()
+                Pager(cfg) {
+                    when (c.catId) { ALL -> d.pageAll(pid); RECENT -> d.pageRecent(pid); FAV -> d.pageFav(pid); CONT -> d.pageContinue(pid); else -> d.pageCat(pid, c.catId) }
+                }.flow.collectLatest { seriesAdapter.submitData(it) }
+            }
+        }
+        grid.scrollToPosition(0)
+        if (focusGrid) grid.postDelayed({ grid.getChildAt(0)?.requestFocus() }, 300)
+    }
+
+    private fun openMovie(m: Movie) {
+        startActivity(Intent(this, MovieDetailActivity::class.java).putExtra("id", m.streamId))
+    }
+
+    private fun openSeries(s: Series) {
+        startActivity(Intent(this, SeriesDetailActivity::class.java).putExtra("id", s.seriesId))
+    }
+}

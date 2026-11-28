@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TextView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="wrap_content" android:layout_height="36dp" android:layout_marginEnd="8dp"
+    android:background="@drawable/chip_bg" android:focusable="true" android:clickable="true" android:gravity="center"
+    android:paddingStart="16dp" android:paddingEnd="16dp" android:singleLine="true" android:textColor="?attr/zText" android:textSize="14sp" />
