@@ -19,8 +19,7 @@ jobs:
       - name: Check signing secret
         run: |
           if [ -z "$KS_PASS" ]; then
-            echo "::error::Add the repository secret KEYSTORE_PASSWORD (Settings > Secrets and variables > Actions) and re-run this build."
-            exit 1
+            echo "::warning::Secret KEYSTORE_PASSWORD is missing: this run only test-compiles, no APK is published."
           fi
 
       - uses: actions/setup-java@v4
@@ -35,6 +34,7 @@ jobs:
           gradle-version: '8.11.1'
 
       - name: Decrypt signing key
+        if: env.KS_PASS != ''
         run: |
           openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in keystore/release.jks.enc -out "$RUNNER_TEMP/release.jks" -pass env:KS_PASS
           echo "KEYSTORE_FILE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
@@ -51,9 +51,11 @@ jobs:
           -PversionName=1.0.${{ github.run_number }}
 
       - name: Prepare APK
+        if: env.KS_PASS != ''
         run: cp app/build/outputs/apk/release/app-release.apk ZappTV.apk
 
       - name: Publish release
+        if: env.KS_PASS != ''
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v1.0.${{ github.run_number }}
