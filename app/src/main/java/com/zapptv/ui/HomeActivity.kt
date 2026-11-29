@@ -45,6 +45,25 @@ class HomeActivity : BaseActivity() {
         status = findViewById(R.id.statusLine)
 
         findViewById<View>(R.id.tileLive).setOnClickListener { openLive() }
+        // Live card = exact 16:9 picture: the video fills it precisely and can never spill outside the frame
+        val tiles = findViewById<View>(R.id.tiles)
+        tiles.post {
+            val live = findViewById<View>(R.id.tileLive)
+            val pad = live.paddingLeft + live.paddingRight
+            val wanted = ((live.width - pad) * 9) / 16 + pad
+            val h = minOf(wanted, tiles.height)
+            if (h < wanted) {
+                // not enough height: narrow the card instead so it stays 16:9
+                val lpLive = live.layoutParams as android.widget.LinearLayout.LayoutParams
+                lpLive.width = ((h - pad) * 16) / 9 + pad; lpLive.weight = 0f
+                live.layoutParams = lpLive
+            }
+            val lp = tiles.layoutParams as android.widget.LinearLayout.LayoutParams
+            lp.height = h; lp.weight = 0f
+            tiles.layoutParams = lp
+            findViewById<View>(R.id.homeSpacer).layoutParams =
+                (findViewById<View>(R.id.homeSpacer).layoutParams as android.widget.LinearLayout.LayoutParams).apply { weight = 1f }
+        }
         // rounded corners over the video: the mask takes the colour of the frame around it
         val mask = findViewById<CornerMaskView>(R.id.liveMask)
         mask.color = attrColor(R.attr.zPanel2)
