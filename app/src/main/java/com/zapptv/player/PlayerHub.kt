@@ -64,6 +64,9 @@ object PlayerHub {
      *  so going back from Live TV to the home preview never cuts the picture. */
     @Volatile private var owner: Any? = null
     fun claim(o: Any) { owner = o }
+    /** Last picture of the Home preview, shown by Live TV until its own first frame arrives (no black flash). */
+    var handoffFrame: android.graphics.Bitmap? = null
+
     fun stopIfOwner(o: Any) { if (owner === o) { owner = null; stop() } }
 
     fun player(): ExoPlayer = exo ?: build().also { exo = it }

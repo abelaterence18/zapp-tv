@@ -16,6 +16,7 @@ import androidx.recyclerview.widget.RecyclerView
 import coil.load
 import com.zapptv.R
 import com.zapptv.core.Norm
+import com.zapptv.core.Prefs
 import com.zapptv.data.Kind
 import com.zapptv.data.Playlist
 import com.zapptv.data.Repo
@@ -48,9 +49,60 @@ class SearchActivity : BaseActivity() {
         }
     }
 
-    private val liveAd by lazy { ResAdapter(R.layout.item_search_live) { startActivity(Intent(this, LiveActivity::class.java).putExtra("streamId", it.id).putExtra("full", true)) } }
-    private val movieAd by lazy { ResAdapter(R.layout.item_poster) { startActivity(Intent(this, MovieDetailActivity::class.java).putExtra("id", it.id)) } }
-    private val seriesAd by lazy { ResAdapter(R.layout.item_poster) { startActivity(Intent(this, SeriesDetailActivity::class.java).putExtra("id", it.id)) } }
+    // a channel opened from search replaces the search screen: BACK from Live TV goes home, not back here
+    private val liveAd by lazy { ResAdapter(R.layout.item_search_live) { remember(); startActivity(Intent(this, LiveActivity::class.java).putExtra("streamId", it.id).putExtra("full", true)); finish() } }
+    private val movieAd by lazy { ResAdapter(R.layout.item_poster) { remember(); startActivity(Intent(this, MovieDetailActivity::class.java).putExtra("id", it.id)) } }
+    private val seriesAd by lazy { ResAdapter(R.layout.item_poster) { remember(); startActivity(Intent(this, SeriesDetailActivity::class.java).putExtra("id", it.id)) } }
+
+    // ------------------------------------------------------------------ recent searches & suggestions
+    private fun history(): List<String> = Prefs.searchHistory.split('\n').filter { it.isNotBlank() }
+
+    /** Saves what was typed (exactly as typed) at the top of the recent searches. */
+    private fun remember() {
+        val t = findViewById<EditText>(R.id.query).text.toString().trim()
+        if (t.length < 2) return
+        Prefs.searchHistory = (listOf(t) + history().filter { !it.equals(t, true) }).take(15).joinToString("\n")
+    }
+
+    private fun chip(text: String, onClick: () -> Unit, onLong: (() -> Unit)? = null): TextView = TextView(this).apply {
+        this.text = text; textSize = 14f; setTextColor(0xFFFFFFFF.toInt())
+        setBackgroundResource(R.drawable.chip_bg); isFocusable = true; isClickable = true
+        setPadding(dp(16), dp(8), dp(16), dp(8))
+        setOnClickListener { onClick() }
+        if (onLong != null) setOnLongClickListener { onLong(); true }
+        layoutParams = android.widget.LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(10) }
+    }
+
+    private fun setQuery(t: String) {
+        val q = findViewById<EditText>(R.id.query)
+        q.setText(t); q.setSelection(t.length)
+    }
+
+    /** Empty box: recent searches (OK = search again, hold OK = remove one) and "Clear history". */
+    private fun showHistory() {
+        val row = findViewById<android.widget.LinearLayout>(R.id.sugRow)
+        row.removeAllViews()
+        val h = history()
+        findViewById<TextView>(R.id.sugLabel).apply { text = "Recent searches"; show(h.isNotEmpty()) }
+        findViewById<View>(R.id.sugScroll).show(h.isNotEmpty())
+        for (t in h) row.addView(chip(t, { setQuery(t) }) {
+            Prefs.searchHistory = history().filter { it != t }.joinToString("\n"); showHistory(); toast("Removed \"$t\"")
+        })
+        if (h.isNotEmpty()) row.addView(chip("✕  Clear history", {
+            Prefs.searchHistory = ""; showHistory(); toast("Search history cleared")
+            findViewById<EditText>(R.id.query).requestFocus()
+        }))
+    }
+
+    /** While typing: names that match, as suggestions you can pick – the text you typed is never altered. */
+    private fun showSuggestions(names: List<String>, typed: String) {
+        val row = findViewById<android.widget.LinearLayout>(R.id.sugRow)
+        row.removeAllViews()
+        val pick = names.map { it.trim() }.filter { it.isNotEmpty() && !it.equals(typed, true) }.distinctBy { it.lowercase() }.take(8)
+        findViewById<TextView>(R.id.sugLabel).apply { text = "Suggestions"; show(pick.isNotEmpty()) }
+        findViewById<View>(R.id.sugScroll).show(pick.isNotEmpty())
+        for (n in pick) row.addView(chip(n, { setQuery(n) }))
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -69,7 +121,13 @@ class SearchActivity : BaseActivity() {
             override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
             override fun afterTextChanged(s: Editable?) { search(s?.toString().orEmpty()) }
         })
+        q.setOnEditorActionListener { _, _, _ ->
+            remember()
+            (getSystemService(INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager).hideSoftInputFromWindow(q.windowToken, 0)
+            true
+        }
         q.requestFocus()
+        showHistory()
         lifecycleScope.launch { pl = Repo.active() ?: run { finish(); return@launch } }
     }
 
@@ -77,7 +135,7 @@ class SearchActivity : BaseActivity() {
         job?.cancel()
         val key = Norm.searchKey(text)
         val hint = findViewById<TextView>(R.id.hint)
-        if (key.length < 2) { hint.text = "Type at least 2 letters"; show(emptyList(), emptyList(), emptyList()); return }
+        if (key.length < 2) { hint.text = "Type at least 2 letters"; show(emptyList(), emptyList(), emptyList()); showHistory(); return }
         job = lifecycleScope.launch {
             delay(350)
             if (!::pl.isInitialized) return@launch
@@ -88,6 +146,7 @@ class SearchActivity : BaseActivity() {
             val movies = if (only == -1 || only == Kind.MOVIE) db.movies().search(pl.id, like, 80).map { Item(it.streamId, it.name, it.cover) } else emptyList()
             val series = if (only == -1 || only == Kind.SERIES) db.series().search(pl.id, like, 80).map { Item(it.seriesId, it.name, it.cover) } else emptyList()
             show(live, movies, series)
+            showSuggestions((live.take(4) + movies.take(3) + series.take(3)).map { it.name }, text.trim())
             hint.text = if (live.isEmpty() && movies.isEmpty() && series.isEmpty()) "Nothing found" else "${live.size} channels • ${movies.size} movies • ${series.size} series"
         }
     }

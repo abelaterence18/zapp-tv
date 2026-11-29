@@ -7,6 +7,10 @@
         android:focusable="false" app:use_controller="false" app:surface_type="surface_view" app:resize_mode="fit"
         app:shutter_background_color="#00000000" app:keep_content_on_player_reset="true" />
 
+    <!-- picture handed over from the Home preview, until the full-screen video draws its first frame -->
+    <ImageView android:id="@+id/handoff" android:layout_width="match_parent" android:layout_height="match_parent"
+        android:scaleType="centerCrop" android:visibility="gone" />
+
     <!-- shown when a channel is down: keeps retrying by itself -->
     <FrameLayout android:id="@+id/offlineView" android:layout_width="match_parent" android:layout_height="match_parent"
         android:background="@drawable/offline_bg" android:visibility="gone">
@@ -57,7 +61,7 @@
                     android:gravity="center_vertical" android:orientation="horizontal" android:padding="8dp" android:visibility="gone">
                     <EditText android:id="@+id/liveQuery" style="@style/ZInput" android:layout_width="0dp" android:layout_marginTop="0dp"
                         android:layout_weight="1" android:drawableStart="@drawable/ic_search_small" android:drawablePadding="10dp"
-                        android:hint="Type a channel name or number…" android:imeOptions="actionSearch|flagNoExtractUi" android:inputType="text" />
+                        android:hint="Type a channel name or number…" android:imeOptions="actionSearch|flagNoExtractUi" android:inputType="text|textNoSuggestions|textFilter" />
                     <TextView android:id="@+id/searchCount" android:layout_width="wrap_content" android:layout_height="wrap_content"
                         android:layout_marginStart="10dp" android:textColor="?attr/zTextDim" android:textSize="12sp" />
                 </LinearLayout>

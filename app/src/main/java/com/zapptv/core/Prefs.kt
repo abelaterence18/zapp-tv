@@ -141,4 +141,6 @@ object Prefs {
     var aiSrOn: Boolean get() = b("aiSrOn", false); set(v) = sp.edit().putBoolean("aiSrOn", v).apply()
     var aiSrLevel: Int get() = i("aiSrLevel", 0); set(v) = sp.edit().putInt("aiSrLevel", v).apply()
     var aiSrBadge: Boolean get() = b("aiSrBadge", true); set(v) = sp.edit().putBoolean("aiSrBadge", v).apply()
+    /** recent search words, newest first (newline separated) */
+    var searchHistory: String get() = s("searchHistory", ""); set(v) = sp.edit().putString("searchHistory", v).apply()
 }

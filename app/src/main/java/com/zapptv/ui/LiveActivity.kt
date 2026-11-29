@@ -120,6 +120,18 @@ class LiveActivity : BaseActivity() {
         }
         findViewById<View>(R.id.liveSearchBtn).setOnClickListener { openSearch() }
         setupInfoPanel()
+        PlayerHub.handoffFrame?.let { bmp ->
+            PlayerHub.handoffFrame = null
+            overridePendingTransition(0, 0)
+            val iv = findViewById<ImageView>(R.id.handoff)
+            iv.setImageBitmap(bmp); iv.show(true)
+            val hide = Runnable { if (iv.visibility == View.VISIBLE) iv.animate().alpha(0f).setDuration(120).withEndAction { iv.show(false); iv.setImageDrawable(null); iv.alpha = 1f }.start() }
+            val l = object : androidx.media3.common.Player.Listener {
+                override fun onRenderedFirstFrame() { PlayerHub.player().removeListener(this); iv.postDelayed(hide, 60) }
+            }
+            PlayerHub.player().addListener(l)
+            iv.postDelayed({ PlayerHub.player().removeListener(l); hide.run() }, 2000)
+        }
         // AI-SR sign (bottom right) while the box upscales a smaller picture
         lifecycleScope.launch {
             repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
@@ -167,6 +179,8 @@ class LiveActivity : BaseActivity() {
             previewHole.layoutParams = lp
         }
 
+        // opened straight into a channel (Home live card, search): start full screen at once, no menu flash
+        if (intent.getStringExtra("streamId") != null && intent.getBooleanExtra("full", true)) setMode(FULL)
         lifecycleScope.launch {
             pl = Repo.active() ?: run { finish(); return@launch }
             favIds = Repo.db.live().favList(pl.id).map { it.streamId }.toHashSet()

@@ -229,7 +229,13 @@ class HomeActivity : BaseActivity() {
         launchingLive = true
         val i = Intent(this, LiveActivity::class.java)
         if (Prefs.lastChannel.isNotEmpty()) i.putExtra("streamId", Prefs.lastChannel).putExtra("playCat", Prefs.lastCat).putExtra("full", true)
+        // hand the current picture over so the switch to full screen is seamless
+        PlayerHub.handoffFrame = try {
+            val tv = findViewById<androidx.media3.ui.PlayerView>(R.id.homePlayer).videoSurfaceView as? android.view.TextureView
+            if (tv != null && tv.isAvailable && PlayerHub.current != null) tv.getBitmap(960, (960 * tv.height / maxOf(1, tv.width))) else null
+        } catch (_: Throwable) { null }
         startActivity(i)
+        if (PlayerHub.handoffFrame != null) overridePendingTransition(0, 0)
     }
 
     // ------------------------------------------------------------------ movies / series cards with the newest posters
