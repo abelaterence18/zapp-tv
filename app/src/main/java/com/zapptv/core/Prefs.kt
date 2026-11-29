@@ -133,4 +133,12 @@ object Prefs {
     /** last seen picture quality per channel, e.g. "1080p · 50 FPS · STEREO" */
     fun quality(id: String): String = sp.getString("q_$id", "") ?: ""
     fun setQuality(id: String, q: String) { if (q.isNotEmpty() && quality(id) != q) sp.edit().putString("q_$id", q).apply() }
+    // AI-SR (AI super resolution) – see AiSr
+    var aiSrStatus: Int get() = i("aiSrStatus", 0); set(v) = sp.edit().putInt("aiSrStatus", v).apply()
+    var aiSrTable: String get() = s("aiSrTable", ""); set(v) = sp.edit().putString("aiSrTable", v).apply()
+    var aiSrKey: String get() = s("aiSrKey", ""); set(v) = sp.edit().putString("aiSrKey", v).apply()
+    var aiSrScreen: String get() = s("aiSrScreen", ""); set(v) = sp.edit().putString("aiSrScreen", v).apply()
+    var aiSrOn: Boolean get() = b("aiSrOn", false); set(v) = sp.edit().putBoolean("aiSrOn", v).apply()
+    var aiSrLevel: Int get() = i("aiSrLevel", 0); set(v) = sp.edit().putInt("aiSrLevel", v).apply()
+    var aiSrBadge: Boolean get() = b("aiSrBadge", true); set(v) = sp.edit().putBoolean("aiSrBadge", v).apply()
 }

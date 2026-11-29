@@ -73,6 +73,16 @@ class PlayerActivity : BaseActivity() {
         pv.resizeMode = when (Prefs.aspectMode) { 1 -> AspectRatioFrameLayout.RESIZE_MODE_FILL; 2 -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM; else -> AspectRatioFrameLayout.RESIZE_MODE_FIT }
         pv.subtitleView?.let { SubStyle.apply(it) }
         setupButtons()
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                val badge = findViewById<android.view.View>(R.id.aiSrBadge)
+                while (true) {
+                    val h = PlayerHub.player().videoFormat?.height ?: 0
+                    badge.show(!infoVisible() && com.zapptv.core.AiSr.enhancing(this@PlayerActivity, h))
+                    delay(1500)
+                }
+            }
+        }
         PlayerHub.player().addListener(listener)
 
         lifecycleScope.launch {

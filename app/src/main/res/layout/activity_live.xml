@@ -191,4 +191,10 @@
         <TextView android:id="@+id/statusText" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="8dp"
             android:maxWidth="360dp" android:textColor="#FFFFFFFF" android:textSize="13sp" android:visibility="gone" />
     </LinearLayout>
+    <!-- AI-SR sign: shown while the box upscales the picture -->
+    <TextView android:id="@+id/aiSrBadge" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_gravity="bottom|end"
+        android:layout_marginEnd="28dp" android:layout_marginBottom="24dp" android:background="@drawable/aisr_badge"
+        android:drawableStart="@drawable/ic_sparkle" android:drawablePadding="5dp" android:gravity="center_vertical"
+        android:paddingStart="8dp" android:paddingTop="3dp" android:paddingEnd="10dp" android:paddingBottom="3dp"
+        android:text="AI-SR" android:textColor="#FFFFFFFF" android:textSize="12sp" android:textStyle="bold" android:visibility="gone" />
 </FrameLayout>

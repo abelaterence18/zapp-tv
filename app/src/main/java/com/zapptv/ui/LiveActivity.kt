@@ -120,6 +120,18 @@ class LiveActivity : BaseActivity() {
         }
         findViewById<View>(R.id.liveSearchBtn).setOnClickListener { openSearch() }
         setupInfoPanel()
+        // AI-SR sign (bottom right) while the box upscales a smaller picture
+        lifecycleScope.launch {
+            repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
+                val badge = findViewById<View>(R.id.aiSrBadge)
+                while (true) {
+                    val h = PlayerHub.player().videoFormat?.height ?: 0
+                    badge.show((mode == FULL || mode == OVERLAY) && infoBar.visibility != View.VISIBLE && PlayerHub.current != null &&
+                        com.zapptv.core.AiSr.enhancing(this@LiveActivity, h))
+                    delay(1500)
+                }
+            }
+        }
         val q = findViewById<android.widget.EditText>(R.id.liveQuery)
         q.addTextChangedListener(object : android.text.TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}

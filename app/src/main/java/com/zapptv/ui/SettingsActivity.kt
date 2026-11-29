@@ -56,7 +56,15 @@ class SettingsActivity : BaseActivity() {
         showSection(0)
     }
 
-    override fun onResume() { super.onResume(); showSection(section) }
+    override fun onResume() {
+        super.onResume()
+        // the AI-SR switch may have been changed in the box's own settings meanwhile
+        if (Prefs.aiSrStatus >= com.zapptv.core.AiSr.DIRECT) lifecycleScope.launch {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.zapptv.core.AiSr.readState(applicationContext) }?.let { Prefs.aiSrOn = it }
+            showSection(section)
+        }
+        showSection(section)
+    }
 
     /** Repaints values in place so the focused row keeps its focus. */
     private fun refresh() { itemAdapter.notifyItemRangeChanged(0, items.size) }
@@ -88,6 +96,57 @@ class SettingsActivity : BaseActivity() {
                 shownSection = i
                 if (old >= 0) secView.adapter?.notifyItemChanged(old, "act")
                 secView.adapter?.notifyItemChanged(i, "act")
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ AI-SR
+    private fun aiSrSummary(): String = when (Prefs.aiSrStatus) {
+        com.zapptv.core.AiSr.UNCHECKED -> "Not checked yet – use \"Check this box\" below"
+        com.zapptv.core.AiSr.NONE -> "Not supported on this box"
+        com.zapptv.core.AiSr.DIRECT -> if (Prefs.aiSrOn) "On – ${com.zapptv.core.AiSr.LEVELS[Prefs.aiSrLevel.coerceIn(1, 3)]}" else "Off"
+        else -> (if (Prefs.aiSrOn) "On" else "Off") + "  •  set in the box's picture settings"
+    }
+
+    private fun aiSrCheck() {
+        toast("Checking this box…")
+        lifecycleScope.launch {
+            val r = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.zapptv.core.AiSr.check(applicationContext) }
+            val head = when (r.status) {
+                com.zapptv.core.AiSr.NONE -> "✗  This box does not support AI-SR.\nThe option stays switched off."
+                com.zapptv.core.AiSr.DIRECT -> "✓  AI-SR supported – Zapp can switch it for you."
+                com.zapptv.core.AiSr.SCREEN -> "✓  AI-SR supported.\nThis box keeps the switch in its own picture settings – Zapp opens that screen for you."
+                else -> "✓  AI-SR chip found, but this firmware hides the switch from apps.\nLook for AI-SR / AI-PQ in the box's Display or Picture settings."
+            }
+            androidx.appcompat.app.AlertDialog.Builder(this@SettingsActivity).setTitle("AI-SR check")
+                .setMessage("$head\n\n— Details —\n${r.details}")
+                .setPositiveButton("OK", null).show()
+            refresh()
+        }
+    }
+
+    private fun aiSrClick() {
+        val ai = com.zapptv.core.AiSr
+        when (Prefs.aiSrStatus) {
+            ai.UNCHECKED -> aiSrCheck()
+            ai.NONE -> toast("AI-SR is not available on this box")
+            ai.DIRECT -> {
+                if (!ai.hasWritePermission(this)) {
+                    toast("Allow Zapp to \"modify system settings\", then come back")
+                    try { startActivity(ai.writePermissionIntent(this)) } catch (_: Exception) { toast("This box does not allow it – use its picture settings") }
+                    return
+                }
+                Dialogs.choose(this, "AI-SR upscaling", ai.LEVELS, if (Prefs.aiSrOn) Prefs.aiSrLevel.coerceIn(1, 3) else 0) { lv ->
+                    if (ai.setLevel(this, lv)) toast("AI-SR ${ai.LEVELS[lv]}") else { toast("The box refused – opening its picture settings"); ai.openScreen(this) }
+                    refresh()
+                }
+            }
+            else -> Dialogs.choose(this, "AI-SR upscaling", listOf("Open the box's AI-SR settings", "I have turned AI-SR ON", "I have turned AI-SR OFF")) { w ->
+                when (w) {
+                    0 -> if (!ai.openScreen(this)) toast("Could not open the box's settings")
+                    1 -> { Prefs.aiSrOn = true; refresh() }
+                    else -> { Prefs.aiSrOn = false; refresh() }
+                }
             }
         }
     }
@@ -155,6 +214,9 @@ class SettingsActivity : BaseActivity() {
         )
 
         3 -> listOf(
+            SItem("AI-SR picture upscaling", { aiSrSummary() }) { aiSrClick() },
+            SItem("Check this box for AI-SR", { "Finds out if this box can use AI super resolution" }) { aiSrCheck() },
+            SItem("Show AI-SR sign on screen", { if (Prefs.aiSrBadge) "On – small sign while the picture is being upscaled" else "Off" }) { Prefs.aiSrBadge = !Prefs.aiSrBadge; refresh() },
             SItem("Buffer", { listOf("Fast zapping (small buffer)", "Balanced (recommended)", "Stable (slow / unstable internet)")[Prefs.bufferProfile] }) {
                 Dialogs.choose(this, "Buffer", listOf("Fast zapping (small buffer)", "Balanced (recommended)", "Stable (slow / unstable internet)"), Prefs.bufferProfile) { Prefs.bufferProfile = it; PlayerHub.rebuild(); refresh() }
             },
