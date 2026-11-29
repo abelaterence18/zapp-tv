@@ -120,9 +120,9 @@ object UpdateUi {
         a.lifecycleScope.launch {
             try {
                 AppUpdater.downloadAndInstall(a, r) { pct -> a.runOnUiThread { bar.progress = pct; label.text = "Downloading ${r.name}…  $pct%" } }
-                label.text = "Download complete – opening the installer…"
+                label.text = "Download complete.\nPress UPDATE on the next screen – Zapp closes for a moment and opens again with the new version."
                 bar.progress = 100
-                kotlinx.coroutines.delay(1500)
+                kotlinx.coroutines.delay(2500)
             } catch (e: Exception) { a.toast("Update failed: ${e.message}") }
             d.dismiss()
         }

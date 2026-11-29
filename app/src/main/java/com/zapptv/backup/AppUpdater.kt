@@ -102,3 +102,13 @@ class InstallReceiver : android.content.BroadcastReceiver() {
         }
     }
 }
+
+/** Android closes an app while it replaces it: open Zapp again as soon as the new version is installed. */
+class UpdatedReceiver : android.content.BroadcastReceiver() {
+    override fun onReceive(ctx: Context, i: Intent) {
+        if (i.action != Intent.ACTION_MY_PACKAGE_REPLACED) return
+        try {
+            ctx.startActivity(Intent(ctx, com.zapptv.ui.SplashActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+        } catch (_: Exception) {}
+    }
+}

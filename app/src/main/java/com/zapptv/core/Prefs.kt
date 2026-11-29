@@ -81,6 +81,7 @@ object Prefs {
     var showFootball: Boolean get() = b("showFootball", false); set(v) = sp.edit().putBoolean("showFootball", v).apply()
     var animations: Boolean get() = b("anim", true); set(v) = sp.edit().putBoolean("anim", v).apply()
     var clock24: Boolean get() = b("clock24", true); set(v) = sp.edit().putBoolean("clock24", v).apply()
+    var lastVersion: Int get() = i("lastVersion", 0); set(v) = sp.edit().putInt("lastVersion", v).apply()
     var lastUpdateCheck: Long get() = l("lastUpdCheck", 0); set(v) = sp.edit().putLong("lastUpdCheck", v).apply()
 
     /** fingerprints of the last indexed lists (skip re-indexing identical lists) */

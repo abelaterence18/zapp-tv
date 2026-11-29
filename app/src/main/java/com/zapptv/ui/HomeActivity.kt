@@ -120,6 +120,9 @@ class HomeActivity : BaseActivity() {
             Football.refreshRights()
         }
         checkAppUpdate()
+        if (Prefs.lastVersion != 0 && Prefs.lastVersion < com.zapptv.BuildConfig.VERSION_CODE)
+            android.widget.Toast.makeText(this, "Zapp updated to ${com.zapptv.BuildConfig.VERSION_NAME}  ✓", android.widget.Toast.LENGTH_LONG).show()
+        Prefs.lastVersion = com.zapptv.BuildConfig.VERSION_CODE
     }
 
     /** colour of the card frame when not selected (theme background lightened like the frame) */
