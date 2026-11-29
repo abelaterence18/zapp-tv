@@ -232,7 +232,8 @@ class HomeActivity : BaseActivity() {
         // hand the current picture over so the switch to full screen is seamless
         PlayerHub.handoffFrame = try {
             val tv = findViewById<androidx.media3.ui.PlayerView>(R.id.homePlayer).videoSurfaceView as? android.view.TextureView
-            if (tv != null && tv.isAvailable && PlayerHub.current != null) tv.getBitmap(960, (960 * tv.height / maxOf(1, tv.width))) else null
+            // the TextureView holds the whole video frame (the card only crops it), so it matches the full-screen picture exactly
+            if (tv != null && tv.isAvailable && PlayerHub.current != null && tv.width > 0) tv.getBitmap(1280, (1280L * tv.height / tv.width).toInt()) else null
         } catch (_: Throwable) { null }
         startActivity(i)
         if (PlayerHub.handoffFrame != null) overridePendingTransition(0, 0)

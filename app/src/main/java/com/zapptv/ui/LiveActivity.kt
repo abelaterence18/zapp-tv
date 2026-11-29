@@ -124,10 +124,13 @@ class LiveActivity : BaseActivity() {
             PlayerHub.handoffFrame = null
             overridePendingTransition(0, 0)
             val iv = findViewById<ImageView>(R.id.handoff)
+            // same framing as the full-screen video (fit / stretch / zoom), so nothing jumps when it switches
+            iv.scaleType = when (Prefs.aspectMode) { 1 -> ImageView.ScaleType.FIT_XY; 2 -> ImageView.ScaleType.CENTER_CROP; else -> ImageView.ScaleType.FIT_CENTER }
+            iv.setBackgroundColor(0xFF000000.toInt())
             iv.setImageBitmap(bmp); iv.show(true)
-            val hide = Runnable { if (iv.visibility == View.VISIBLE) iv.animate().alpha(0f).setDuration(120).withEndAction { iv.show(false); iv.setImageDrawable(null); iv.alpha = 1f }.start() }
+            val hide = Runnable { if (iv.visibility == View.VISIBLE) { iv.show(false); iv.setImageDrawable(null) } }
             val l = object : androidx.media3.common.Player.Listener {
-                override fun onRenderedFirstFrame() { PlayerHub.player().removeListener(this); iv.postDelayed(hide, 60) }
+                override fun onRenderedFirstFrame() { PlayerHub.player().removeListener(this); iv.postDelayed(hide, 50) }
             }
             PlayerHub.player().addListener(l)
             iv.postDelayed({ PlayerHub.player().removeListener(l); hide.run() }, 2000)

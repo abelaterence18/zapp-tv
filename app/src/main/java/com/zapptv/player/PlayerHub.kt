@@ -178,7 +178,10 @@ object PlayerHub {
     private var lastRendered = -1L
     private var renderedAt = 0L
 
+    private var renderedAtExpect = -1L
+
     private fun expectFrame() {
+        renderedAtExpect = try { exo?.videoDecoderCounters?.let { it.ensureUpdated(); it.renderedOutputBufferCount.toLong() } ?: -1L } catch (_: Throwable) { -1L }
         lastRendered = -1L; renderedAt = System.currentTimeMillis()
         measuredFps = 0; fpsFrames = -1; frameSeen = false; frameWaitSince = System.currentTimeMillis(); blackFixes = 0; ensureWatchdog() }
 
@@ -290,6 +293,11 @@ object PlayerHub {
                                 else if (renderedAt > 0 && measuredFps >= 10 && now - renderedAt > 6000 && !retryPending) { renderedAt = now; retry("Picture froze") }
                             }
                         } else renderedAt = now
+                        // frames still reaching the screen (e.g. after moving to another screen's video view) = picture is fine
+                        if (!frameSeen) p.videoDecoderCounters?.let { c ->
+                            c.ensureUpdated()
+                            if (renderedAtExpect >= 0 && c.renderedOutputBufferCount > renderedAtExpect + 5) frameSeen = true
+                        }
                         if (!frameSeen && frameWaitSince > 0 && now - frameWaitSince > 3500 && p.isPlaying && hasVideo(p) && blackFixes < 2) {
                             blackFixes++; frameWaitSince = now
                             reopen()
