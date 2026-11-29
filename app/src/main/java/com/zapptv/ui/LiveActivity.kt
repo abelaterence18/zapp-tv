@@ -243,6 +243,7 @@ class LiveActivity : BaseActivity() {
                 catsView.setBackgroundResource(R.drawable.panel_bg)
                 findViewById<View>(R.id.chCol).setBackgroundResource(R.drawable.panel_bg)
                 findViewById<View>(R.id.header).visibility = View.VISIBLE
+                showFolderInList(playCat)
                 placePlayer()
                 infoBar.show(false)
                 setOffline(false, PlayerHub.status.value)
@@ -399,6 +400,7 @@ class LiveActivity : BaseActivity() {
         // only repaint the two rows that changed: a full refresh would steal the focus and jump to the top
         if (oldIdx >= 0) catAdapter.notifyItemChanged(oldIdx, "act")
         cats.indexOfFirst { it.catId == id }.let { if (it >= 0) catAdapter.notifyItemChanged(it, "act") }
+        if (!catsView.hasFocus()) showFolderInList(id)
         findViewById<TextView>(R.id.catTitle).text = catName(id).ifEmpty { "Live TV" }
         findViewById<TextView>(R.id.catCount).text = c?.cnt?.takeIf { it > 0 }?.let { "%,d".format(it) } ?: ""
         pagingJob?.cancel()
@@ -1149,6 +1151,18 @@ class LiveActivity : BaseActivity() {
     }
 
     /** Moves the focus to the folder you are browsing (never to a random one). */
+    /** Keeps the folder you are in visible (centred) in the folder list, without moving the highlight. */
+    private fun showFolderInList(id: String) {
+        val i = cats.indexOfFirst { it.catId == id }
+        if (i < 0) return
+        catsView.post {
+            val lm = catsView.layoutManager as LinearLayoutManager
+            val v = lm.findViewByPosition(i)
+            if (v != null && v.top >= 0 && v.bottom <= catsView.height) return@post
+            lm.scrollToPositionWithOffset(i, maxOf(0, catsView.height / 2 - dp(26)))
+        }
+    }
+
     private fun focusCurrentFolder() {
         if (catsView.visibility != View.VISIBLE) catsView.visibility = View.VISIBLE
         suppressCatFocusUntil = System.currentTimeMillis() + 500
