@@ -28,7 +28,8 @@ object LiveOnSat {
         "esp.1" to "europe-spain-laliga.php",
         "fra.1" to "europe-france-ligue-1.php",
         "uefa.champions" to "club-uefa-champions-league.php",
-        "uefa.europa" to "club-uefa-europa-league.php"
+        "uefa.europa" to "club-uefa-europa-league.php",
+        "uefa.europa.conf" to "club-uefa-europa-conference-league.php"
     )
 
     /** country words that appear inside liveonsat channel names */
