@@ -726,7 +726,25 @@ class LiveActivity : BaseActivity() {
         infoHide = lifecycleScope.launch { delay(if (panelOpen) 12_000 else 4500); closePanel(); infoBar.show(false) }
     }
 
+    private var backLongDone = false
+
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        // hold BACK for 3 s while browsing folders: jump straight back to the folder and channel you are watching
+        if (event.keyCode == KeyEvent.KEYCODE_BACK && (mode == BROWSE || mode == OVERLAY) && !searching) {
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount > 0) {
+                if (!backLongDone && event.eventTime - event.downTime >= 3000) {
+                    backLongDone = true
+                    playing?.let { ch ->
+                        catsView.findFocus()?.clearFocus()
+                        focusPlaying()
+                        toast("Back to ${ch.name}")
+                    }
+                }
+                return true
+            }
+            if (event.action == KeyEvent.ACTION_UP && backLongDone) { backLongDone = false; return true }
+            if (event.action == KeyEvent.ACTION_DOWN) backLongDone = false
+        }
         if (panelOpen && event.action == KeyEvent.ACTION_DOWN) scheduleHide()
         return super.dispatchKeyEvent(event)
     }

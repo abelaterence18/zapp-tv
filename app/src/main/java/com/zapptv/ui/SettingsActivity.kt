@@ -31,7 +31,7 @@ import kotlinx.coroutines.launch
 class SettingsActivity : BaseActivity() {
     private class SItem(val title: String, val value: () -> String, val action: () -> Unit)
 
-    private val sections = listOf("Playlists", "Automatic updates", "Live TV", "Player", "TV Guide (EPG)", "Subtitles", "Appearance", "Backup & transfer", "About & updates")
+    private val sections = listOf("Playlists", "Automatic updates", "Live TV", "Player", "TV Guide (EPG)", "Subtitles", "Appearance", "Backup & transfer", "AI-SR upscaling", "About & updates")
     private var section = 0
     private var shownSection = -1
     private var items: List<SItem> = emptyList()
@@ -214,9 +214,6 @@ class SettingsActivity : BaseActivity() {
         )
 
         3 -> listOf(
-            SItem("AI-SR picture upscaling", { aiSrSummary() }) { aiSrClick() },
-            SItem("Check this box for AI-SR", { "Finds out if this box can use AI super resolution" }) { aiSrCheck() },
-            SItem("Show AI-SR sign on screen", { if (Prefs.aiSrBadge) "On – small sign while the picture is being upscaled" else "Off" }) { Prefs.aiSrBadge = !Prefs.aiSrBadge; refresh() },
             SItem("Buffer", { listOf("Fast zapping (small buffer)", "Balanced (recommended)", "Stable (slow / unstable internet)")[Prefs.bufferProfile] }) {
                 Dialogs.choose(this, "Buffer", listOf("Fast zapping (small buffer)", "Balanced (recommended)", "Stable (slow / unstable internet)"), Prefs.bufferProfile) { Prefs.bufferProfile = it; PlayerHub.rebuild(); refresh() }
             },
@@ -297,6 +294,12 @@ class SettingsActivity : BaseActivity() {
             SItem("Animations", { if (Prefs.animations) "On" else "Off (for very slow boxes)" }) { Prefs.animations = !Prefs.animations; refresh() }
         )
 
+        8 -> listOf(
+            SItem("AI-SR picture upscaling", { aiSrSummary() }) { aiSrClick() },
+            SItem("Check this box for AI-SR", { "Finds out if this box can use AI super resolution (AI-SR)" }) { aiSrCheck() },
+            SItem("Show AI-SR sign on screen", { if (Prefs.aiSrBadge) "On – small sign while the picture is being upscaled" else "Off" }) { Prefs.aiSrBadge = !Prefs.aiSrBadge; refresh() },
+            SItem("What is AI-SR?", { "The box's AI chip sharpens lower-resolution video (720p / 1080p) to look closer to 4K on a 4K TV. Only some boxes have it." }) {}
+        )
         7 -> listOf(
             SItem("Save backup file", { "Playlists, logins, favourites, progress, guide links and settings – password protected" }) { BackupUi.saveToFile(this) },
             SItem("Send to another box", { "Direct transfer over your home Wi-Fi / network" }) { BackupUi.sendToBox(this) },
