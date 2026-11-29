@@ -36,7 +36,42 @@
             <TextView android:id="@+id/vodEnds" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
                 android:textColor="#B3FFFFFF" android:textSize="14sp" />
             <TextView android:id="@+id/vodHint" android:layout_width="wrap_content" android:layout_height="wrap_content"
-                android:textColor="#80FFFFFF" android:textSize="13sp" android:text="OK  pause   •   ◀ ▶  seek   •   MENU  audio / subtitles" />
+                android:textColor="#80FFFFFF" android:textSize="13sp" android:text="OK  pause   •   ◀ ▶  seek   •   ▼  more" />
+        </LinearLayout>
+        <LinearLayout android:id="@+id/vodBtns" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="16dp"
+            android:orientation="horizontal">
+            <LinearLayout android:id="@+id/bPlay" style="@style/ZVodBtn">
+                <ImageView android:id="@+id/bPlayImg" style="@style/ZVodBtnIcon" android:src="@drawable/ic_pause_big" />
+                <TextView android:id="@+id/bPlayTxt" style="@style/ZVodBtnText" android:text="Pause" />
+            </LinearLayout>
+            <LinearLayout android:id="@+id/bRestart" style="@style/ZVodBtn">
+                <ImageView android:id="@+id/bRestartImg" style="@style/ZVodBtnIcon" android:src="@drawable/ic_replay" />
+                <TextView android:id="@+id/bRestartTxt" style="@style/ZVodBtnText" android:text="From start" />
+            </LinearLayout>
+            <LinearLayout android:id="@+id/bAudio" style="@style/ZVodBtn">
+                <ImageView android:id="@+id/bAudioImg" style="@style/ZVodBtnIcon" android:src="@drawable/ic_audio" />
+                <TextView android:id="@+id/bAudioTxt" style="@style/ZVodBtnText" android:text="Audio" />
+            </LinearLayout>
+            <LinearLayout android:id="@+id/bSubs" style="@style/ZVodBtn">
+                <ImageView android:id="@+id/bSubsImg" style="@style/ZVodBtnIcon" android:src="@drawable/ic_subtitles" />
+                <TextView android:id="@+id/bSubsTxt" style="@style/ZVodBtnText" android:text="Subtitles" />
+            </LinearLayout>
+            <LinearLayout android:id="@+id/bFind" style="@style/ZVodBtn">
+                <ImageView android:id="@+id/bFindImg" style="@style/ZVodBtnIcon" android:src="@drawable/ic_find_subs" />
+                <TextView android:id="@+id/bFindTxt" style="@style/ZVodBtnText" android:text="Find subtitles" />
+            </LinearLayout>
+            <LinearLayout android:id="@+id/bSpeed" style="@style/ZVodBtn">
+                <ImageView android:id="@+id/bSpeedImg" style="@style/ZVodBtnIcon" android:src="@drawable/ic_speed" />
+                <TextView android:id="@+id/bSpeedTxt" style="@style/ZVodBtnText" android:text="Speed" />
+            </LinearLayout>
+            <LinearLayout android:id="@+id/bAspect" style="@style/ZVodBtn">
+                <ImageView android:id="@+id/bAspectImg" style="@style/ZVodBtnIcon" android:src="@drawable/ic_aspect" />
+                <TextView android:id="@+id/bAspectTxt" style="@style/ZVodBtnText" android:text="Picture" />
+            </LinearLayout>
+            <LinearLayout android:id="@+id/bNext" style="@style/ZVodBtn">
+                <ImageView android:id="@+id/bNextImg" style="@style/ZVodBtnIcon" android:src="@drawable/ic_next" />
+                <TextView android:id="@+id/bNextTxt" style="@style/ZVodBtnText" android:text="Next episode" />
+            </LinearLayout>
         </LinearLayout>
     </LinearLayout>
 

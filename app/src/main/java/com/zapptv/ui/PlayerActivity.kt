@@ -72,6 +72,7 @@ class PlayerActivity : BaseActivity() {
         pv.useController = false           // our own clean info panel instead of the stock controls
         pv.resizeMode = when (Prefs.aspectMode) { 1 -> AspectRatioFrameLayout.RESIZE_MODE_FILL; 2 -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM; else -> AspectRatioFrameLayout.RESIZE_MODE_FIT }
         pv.subtitleView?.let { SubStyle.apply(it) }
+        setupButtons()
         PlayerHub.player().addListener(listener)
 
         lifecycleScope.launch {
@@ -205,7 +206,19 @@ class PlayerActivity : BaseActivity() {
                 if (Keys.isOk(k)) { nextJob?.cancel(); findViewById<TextView>(R.id.nextBox).show(false); index++; lifecycleScope.launch { playCurrent(false) }; return true }
                 if (k == KeyEvent.KEYCODE_BACK) { nextJob?.cancel(); findViewById<TextView>(R.id.nextBox).show(false); return true }
             }
+            val btns = findViewById<android.view.View>(R.id.vodBtns)
+            val inBtns = currentFocus?.let { f -> f.parent === btns } == true
+            if (inBtns) {
+                // the icon row: LEFT / RIGHT / OK work on the buttons, UP or BACK return to the timeline
+                showInfo()
+                when (k) {
+                    KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_BACK -> { currentFocus?.clearFocus(); return true }
+                    KeyEvent.KEYCODE_DPAD_DOWN -> return true
+                }
+                if (k != KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) return super.dispatchKeyEvent(event)
+            }
             when {
+                Keys.isDown(k) && infoVisible() -> { findViewById<android.view.View>(R.id.bPlay).requestFocus(); return true }
                 k == KeyEvent.KEYCODE_DPAD_LEFT || k == KeyEvent.KEYCODE_MEDIA_REWIND -> { showSeek(-10_000); showInfo(); return true }
                 k == KeyEvent.KEYCODE_DPAD_RIGHT || k == KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> { showSeek(30_000); showInfo(); return true }
                 // first OK shows what you are watching and where you are, the second OK pauses / plays
@@ -226,6 +239,7 @@ class PlayerActivity : BaseActivity() {
 
     private fun showInfo() {
         val v = findViewById<android.view.View>(R.id.vodInfo)
+        refreshButtons()
         if (!infoVisible()) {
             v.show(true)
             if (Prefs.animations) { v.alpha = 0f; v.animate().alpha(1f).setDuration(150).withLayer().start() }
@@ -237,6 +251,8 @@ class PlayerActivity : BaseActivity() {
                 updateInfo()
                 delay(500)
                 // stays while paused, otherwise disappears after 5 s
+                val inBtns = currentFocus?.parent === findViewById<android.view.View>(R.id.vodBtns)
+                if (inBtns) idle = 0
                 if (PlayerHub.player().playWhenReady && ++idle >= 10 && seekJob?.isActive != true) { hideInfo(); break }
                 if (!PlayerHub.player().playWhenReady) idle = 0
             }
@@ -245,6 +261,7 @@ class PlayerActivity : BaseActivity() {
 
     private fun hideInfo() {
         infoJob?.cancel()
+        currentFocus?.clearFocus()
         findViewById<android.view.View>(R.id.vodInfo).show(false)
     }
 
@@ -273,8 +290,36 @@ class PlayerActivity : BaseActivity() {
         showInfo()
     }
 
+    private fun setupButtons() {
+        findViewById<android.view.View>(R.id.bPlay).setOnClickListener { togglePause() }
+        findViewById<android.view.View>(R.id.bRestart).setOnClickListener { PlayerHub.player().seekTo(0); PlayerHub.player().playWhenReady = true; showInfo() }
+        findViewById<android.view.View>(R.id.bAudio).setOnClickListener { TrackUi.audio(this) }
+        findViewById<android.view.View>(R.id.bSubs).setOnClickListener { TrackUi.subtitles(this) { onlineSubs() } }
+        findViewById<android.view.View>(R.id.bFind).setOnClickListener { onlineSubs() }
+        findViewById<android.view.View>(R.id.bSpeed).setOnClickListener {
+            val speeds = listOf(0.75f, 1f, 1.25f, 1.5f, 2f)
+            val cur = speeds.indexOfFirst { it == PlayerHub.player().playbackParameters.speed }
+            Dialogs.choose(this, "Playback speed", speeds.map { if (it == 1f) "Normal" else "${it}x" }, cur) { i -> PlayerHub.player().playbackParameters = PlaybackParameters(speeds[i]) }
+        }
+        findViewById<android.view.View>(R.id.bAspect).setOnClickListener {
+            Dialogs.choose(this, "Picture", listOf("Fit (original)", "Stretch to screen", "Zoom / crop"), Prefs.aspectMode) { a ->
+                Prefs.aspectMode = a
+                pv.resizeMode = when (a) { 1 -> AspectRatioFrameLayout.RESIZE_MODE_FILL; 2 -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM; else -> AspectRatioFrameLayout.RESIZE_MODE_FIT }
+            }
+        }
+        findViewById<android.view.View>(R.id.bNext).setOnClickListener { lifecycleScope.launch { saveProgress(); index++; playCurrent(false) } }
+    }
+
+    private fun refreshButtons() {
+        val paused = !PlayerHub.player().playWhenReady
+        findViewById<android.widget.ImageView>(R.id.bPlayImg).setImageResource(if (paused) R.drawable.ic_play_big else R.drawable.ic_pause_big)
+        findViewById<TextView>(R.id.bPlayTxt).text = if (paused) "Play" else "Pause"
+        findViewById<android.view.View>(R.id.bNext).show(index + 1 < queue.size)
+    }
+
     private var iconJob: Job? = null
     private fun showPauseState() {
+        refreshButtons()
         val paused = !PlayerHub.player().playWhenReady
         val box = findViewById<android.view.View>(R.id.centerIcon)
         findViewById<android.widget.ImageView>(R.id.centerImg).setImageResource(if (paused) R.drawable.ic_pause_big else R.drawable.ic_play_big)

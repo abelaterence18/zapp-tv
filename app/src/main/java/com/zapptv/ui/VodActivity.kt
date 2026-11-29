@@ -72,9 +72,26 @@ class VodActivity : BaseActivity() {
     private fun askRemove(name: String, remove: suspend () -> Unit) {
         Dialogs.choose(this, name, listOf("Remove from Continue watching", "Cancel")) { w ->
             if (w != 0) return@choose
+            val pos = grid.focusedChild?.let { grid.getChildAdapterPosition(it) }?.takeIf { it >= 0 } ?: 0
             lifecycleScope.launch {
                 remove()
-                if (kind == Kind.MOVIE) movieAdapter.refresh() else seriesAdapter.refresh()
+                val a: androidx.paging.PagingDataAdapter<*, *> = if (kind == Kind.MOVIE) movieAdapter else seriesAdapter
+                // after the list reloads: the title that moved into this place gets the focus, or the folder if the list is empty
+                lateinit var once: () -> Unit
+                once = {
+                    a.removeOnPagesUpdatedListener(once)
+                    grid.post {
+                        if (a.itemCount == 0) focusCats()
+                        else {
+                            val t = minOf(pos, a.itemCount - 1)
+                            grid.scrollToPosition(t)
+                            grid.post { grid.findViewHolderForAdapterPosition(t)?.itemView?.requestFocus() ?: focusCats() }
+                        }
+                    }
+                }
+                a.addOnPagesUpdatedListener(once)
+                grid.requestFocus()
+                a.refresh()
                 toast("Removed – it will start from the beginning next time")
             }
         }
