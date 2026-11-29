@@ -31,7 +31,7 @@ import kotlinx.coroutines.launch
 class SettingsActivity : BaseActivity() {
     private class SItem(val title: String, val value: () -> String, val action: () -> Unit)
 
-    private val sections = listOf("Playlists", "Automatic updates", "Live TV", "Player", "TV Guide (EPG)", "Subtitles", "Appearance", "Backup & transfer", "AI-SR upscaling", "About & updates")
+    private val sections = listOf("Playlists", "Automatic Updates", "Live TV", "Player", "TV Guide (EPG)", "Subtitles", "Appearance", "Backup & Transfer", "AI-SR Upscaling", "About & Updates")
     private var section = 0
     private var shownSection = -1
     private var items: List<SItem> = emptyList()
@@ -180,10 +180,10 @@ class SettingsActivity : BaseActivity() {
                 val err = if (p.lastError.isNotEmpty()) " • last update failed: ${p.lastError}" else ""
                 "$exp${"%,d".format(p.liveCount)} live • ${"%,d".format(p.movieCount)} movies • ${"%,d".format(p.seriesCount)} series\nLast updated ${if (p.lastUpdated > 0) Fmt.dayTime(p.lastUpdated) else "never"} (${Fmt.ago(p.lastUpdated)})${if (p.maxConn > 0) " • ${p.maxConn} connection(s)" else ""}$err"
             }) { playlistMenu(p) }
-        } + SItem("+  Add playlist", { "Xtream Codes login or M3U link" }) { startActivity(Intent(this, AddPlaylistActivity::class.java)) }
+        } + SItem("+  Add Playlist", { "Xtream Codes login or M3U link" }) { startActivity(Intent(this, AddPlaylistActivity::class.java)) }
 
         1 -> listOf(
-            SItem("Update schedule", { if (Prefs.updateMode == 1) "Every day at ${hhmm(Prefs.updateAtMinutes)}" else "Every ${Prefs.updateHours} hours" }) {
+            SItem("Update Schedule", { if (Prefs.updateMode == 1) "Every day at ${hhmm(Prefs.updateAtMinutes)}" else "Every ${Prefs.updateHours} hours" }) {
                 Dialogs.choose(this, "Update schedule", listOf("Every 6 hours", "Every 12 hours", "Every 24 hours", "Every 48 hours", "Every day at a set time…")) { w ->
                     when (w) {
                         4 -> Dialogs.time(this, "Update every day at", Prefs.updateAtMinutes) { m -> Prefs.updateMode = 1; Prefs.updateAtMinutes = m; Scheduler.schedule(this); showSection(1) }
@@ -191,34 +191,34 @@ class SettingsActivity : BaseActivity() {
                     }
                 }
             },
-            SItem("Also update the TV Guide", { onOff(Prefs.updateEpgToo) }) { Prefs.updateEpgToo = !Prefs.updateEpgToo; refresh() },
-            SItem("Update everything now", { val s = Importer.state.value; if (s.running) s.stage else "Playlists + TV Guide" }) {
+            SItem("Also Update the TV Guide", { onOff(Prefs.updateEpgToo) }) { Prefs.updateEpgToo = !Prefs.updateEpgToo; refresh() },
+            SItem("Update Everything Now", { val s = Importer.state.value; if (s.running) s.stage else "Playlists + TV Guide" }) {
                 RefreshUi.run(this)
             },
             SItem("Note", { "If the box was switched off at the scheduled time, Zapp TV catches up as soon as it is opened." }) {}
         )
 
         2 -> listOf(
-            SItem("Stream format", { if (Prefs.liveFormat == "m3u8") "HLS (.m3u8)" else "MPEG-TS (.ts) – fastest" }) {
+            SItem("Stream Format", { if (Prefs.liveFormat == "m3u8") "HLS (.m3u8)" else "MPEG-TS (.ts) – fastest" }) {
                 Dialogs.choose(this, "Live stream format", listOf("MPEG-TS (.ts) – fastest zapping", "HLS (.m3u8) – try if TS stutters"), if (Prefs.liveFormat == "m3u8") 1 else 0) { Prefs.liveFormat = if (it == 1) "m3u8" else "ts"; refresh() }
             },
-            SItem("OK on a channel", { if (Prefs.clickFullscreen) "Opens full screen" else "Preview first, OK again for full screen" }) { Prefs.clickFullscreen = !Prefs.clickFullscreen; refresh() },
-            SItem("Zapping delay (channel up/down)", { if (Prefs.zapDelayMs == 0) "Instant" else "${Prefs.zapDelayMs} ms" }) {
+            SItem("OK on a Channel", { if (Prefs.clickFullscreen) "Opens full screen" else "Preview first, OK again for full screen" }) { Prefs.clickFullscreen = !Prefs.clickFullscreen; refresh() },
+            SItem("Zapping Delay (Channel Up/Down)", { if (Prefs.zapDelayMs == 0) "Instant" else "${Prefs.zapDelayMs} ms" }) {
                 val v = listOf(0, 150, 250, 400, 600)
                 Dialogs.choose(this, "Wait before tuning while flicking channels", v.map { if (it == 0) "Instant" else "$it ms" }, v.indexOf(Prefs.zapDelayMs)) { Prefs.zapDelayMs = v[it]; refresh() }
             },
-            SItem("Auto-reconnect dead streams", { if (Prefs.autoReconnect) "On – keeps retrying until the channel is back" else "Off" }) { Prefs.autoReconnect = !Prefs.autoReconnect; refresh() },
-            SItem("Freeze detection", { "Reconnect after ${Prefs.stallTimeoutSec} s without picture" }) {
+            SItem("Auto-Reconnect Dead Streams", { if (Prefs.autoReconnect) "On – keeps retrying until the channel is back" else "Off" }) { Prefs.autoReconnect = !Prefs.autoReconnect; refresh() },
+            SItem("Freeze Detection", { "Reconnect after ${Prefs.stallTimeoutSec} s without picture" }) {
                 val v = listOf(6, 8, 12, 20, 30)
                 Dialogs.choose(this, "Reconnect after", v.map { "$it seconds" }, v.indexOf(Prefs.stallTimeoutSec)) { Prefs.stallTimeoutSec = v[it]; refresh() }
             },
-            SItem("Start with last channel", { onOff(Prefs.resumeLastChannel) }) { Prefs.resumeLastChannel = !Prefs.resumeLastChannel; refresh() },
-            SItem("Hidden channels", { if (hiddenChannels == 0) "None" else "$hiddenChannels hidden – press to show them again" }) {
+            SItem("Start with Last Channel", { onOff(Prefs.resumeLastChannel) }) { Prefs.resumeLastChannel = !Prefs.resumeLastChannel; refresh() },
+            SItem("Hidden Channels", { if (hiddenChannels == 0) "None" else "$hiddenChannels hidden – press to show them again" }) {
                 lifecycleScope.launch { Repo.db.user().unhideAllChannels(); hiddenChannels = 0; refresh(); toast("All channels visible again") }
             },
-            SItem("Hidden categories", { val n = Prefs.hiddenCats.split('\n').count { it.isNotEmpty() }; if (n == 0) "None" else "$n hidden – press to show all again" }) { Prefs.hiddenCats = ""; refresh(); toast("All categories visible again") },
-            SItem("Lock adult categories", { onOff(Prefs.lockAdult) }) { Dialogs.pin(this) { Prefs.lockAdult = !Prefs.lockAdult; refresh() } },
-            SItem("Change parental PIN", { "Default PIN is 0000" }) {
+            SItem("Hidden Categories", { val n = Prefs.hiddenCats.split('\n').count { it.isNotEmpty() }; if (n == 0) "None" else "$n hidden – press to show all again" }) { Prefs.hiddenCats = ""; refresh(); toast("All categories visible again") },
+            SItem("Lock Adult Categories", { onOff(Prefs.lockAdult) }) { Dialogs.pin(this) { Prefs.lockAdult = !Prefs.lockAdult; refresh() } },
+            SItem("Change Parental PIN", { "Default PIN is 0000" }) {
                 Dialogs.pin(this, "Current PIN") {
                     Dialogs.input(this, "New 4-digit PIN", "", "", number = true) { n ->
                         if (n.length < 4) toast("PIN must have 4 digits") else { Prefs.parentalPinEnc = CryptoBox.encrypt(n); toast("PIN changed") }
@@ -231,25 +231,25 @@ class SettingsActivity : BaseActivity() {
             SItem("Buffer", { listOf("Fast zapping (small buffer)", "Balanced (recommended)", "Stable (slow / unstable internet)")[Prefs.bufferProfile] }) {
                 Dialogs.choose(this, "Buffer", listOf("Fast zapping (small buffer)", "Balanced (recommended)", "Stable (slow / unstable internet)"), Prefs.bufferProfile) { Prefs.bufferProfile = it; PlayerHub.rebuild(); refresh() }
             },
-            SItem("Video decoder", { if (Prefs.softwareDecoder) "Software (compatibility)" else "Hardware (fastest, recommended)" }) { Prefs.softwareDecoder = !Prefs.softwareDecoder; PlayerHub.rebuild(); refresh() },
-            SItem("Limit video to 1080p", { if (Prefs.limit1080) "On – smoother on weak boxes" else "Off" }) { Prefs.limit1080 = !Prefs.limit1080; PlayerHub.rebuild(); refresh() },
-            SItem("Tunneled playback", { if (Prefs.tunneling) "On" else "Off (turn on only if your box supports it)" }) { Prefs.tunneling = !Prefs.tunneling; PlayerHub.rebuild(); refresh() },
-            SItem("Aspect ratio", { listOf("Fit", "Stretch", "Zoom")[Prefs.aspectMode] }) { Dialogs.choose(this, "Aspect ratio", listOf("Fit", "Stretch", "Zoom"), Prefs.aspectMode) { Prefs.aspectMode = it; refresh() } },
-            SItem("Preferred audio language", { Prefs.audioLang.ifEmpty { "Stream default" } }) {
+            SItem("Video Decoder", { if (Prefs.softwareDecoder) "Software (compatibility)" else "Hardware (fastest, recommended)" }) { Prefs.softwareDecoder = !Prefs.softwareDecoder; PlayerHub.rebuild(); refresh() },
+            SItem("Limit Video to 1080p", { if (Prefs.limit1080) "On – smoother on weak boxes" else "Off" }) { Prefs.limit1080 = !Prefs.limit1080; PlayerHub.rebuild(); refresh() },
+            SItem("Tunneled Playback", { if (Prefs.tunneling) "On" else "Off (turn on only if your box supports it)" }) { Prefs.tunneling = !Prefs.tunneling; PlayerHub.rebuild(); refresh() },
+            SItem("Aspect Ratio", { listOf("Fit", "Stretch", "Zoom")[Prefs.aspectMode] }) { Dialogs.choose(this, "Aspect ratio", listOf("Fit", "Stretch", "Zoom"), Prefs.aspectMode) { Prefs.aspectMode = it; refresh() } },
+            SItem("Preferred Audio Language", { Prefs.audioLang.ifEmpty { "Stream default" } }) {
                 val langs = listOf("" to "Stream default") + Subtitles.LANGS
                 Dialogs.choose(this, "Audio language", langs.map { it.second }) { Prefs.audioLang = langs[it].first; PlayerHub.rebuild(); refresh() }
             },
-            SItem("User agent", { Prefs.userAgent }) { Dialogs.input(this, "HTTP user agent", Prefs.userAgent) { if (it.isNotBlank()) { Prefs.userAgent = it.trim(); PlayerHub.rebuild(); refresh() } } }
+            SItem("User Agent", { Prefs.userAgent }) { Dialogs.input(this, "HTTP user agent", Prefs.userAgent) { if (it.isNotBlank()) { Prefs.userAgent = it.trim(); PlayerHub.rebuild(); refresh() } } }
         )
 
         4 -> listOf(
             SItem("Status", { epgStats }) {},
-            SItem("Guide sources & priority", {
+            SItem("Guide Sources & Priority", {
                 val on = EpgSources.list().filter { it.enabled }
                 if (on.isEmpty()) "None" else on.mapIndexed { n, e -> (if (n == 0) "Primary: " else if (n == 1) "Secondary: " else "Backup: ") + EpgSources.nice(e, on).first }.take(3).joinToString("   •   ")
             }) { manageSources() },
-            SItem("+  Add guide link (XMLTV URL)", { "Any .xml or .xml.gz link – add as many as you like" }) { addGuideLink() },
-            SItem("+  Add free country guide", { "Generated per country – UK, Italy, Spain, Germany, France…" }) {
+            SItem("+  Add Guide Link (XMLTV URL)", { "Any .xml or .xml.gz link – add as many as you like" }) { addGuideLink() },
+            SItem("+  Add Free Country Guide", { "Generated per country – UK, Italy, Spain, Germany, France…" }) {
                 val l = EpgSources.list()
                 val have = l.filter { it.type == EpgSources.PRESET }.map { it.value }.toSet()
                 val all = EpgPresets.ALL
@@ -259,70 +259,70 @@ class SettingsActivity : BaseActivity() {
                     EpgSources.save(keep); refresh(); askEpgUpdate()
                 }
             },
-            SItem("Days to load", { "${Prefs.epgDays} days" }) { val v = (1..7).toList(); Dialogs.choose(this, "Days of guide to keep", v.map { "$it days" }, v.indexOf(Prefs.epgDays)) { Prefs.epgDays = v[it]; refresh() } },
-            SItem("Time shift", { val m = Prefs.epgOffsetMin; if (m == 0) "None" else "${if (m > 0) "+" else ""}${m / 60} h" }) {
+            SItem("Days to Load", { "${Prefs.epgDays} days" }) { val v = (1..7).toList(); Dialogs.choose(this, "Days of guide to keep", v.map { "$it days" }, v.indexOf(Prefs.epgDays)) { Prefs.epgDays = v[it]; refresh() } },
+            SItem("Time Shift", { val m = Prefs.epgOffsetMin; if (m == 0) "None" else "${if (m > 0) "+" else ""}${m / 60} h" }) {
                 val v = (-12..12).toList()
                 Dialogs.choose(this, "Shift all guide times by", v.map { if (it == 0) "None" else "${if (it > 0) "+" else ""}$it h" }, v.indexOf(Prefs.epgOffsetMin / 60)) { Prefs.epgOffsetMin = v[it] * 60; refresh(); askEpgUpdate() }
             },
-            SItem("Auto-update", { "The guide updates automatically together with the playlist (see Automatic updates). Unchanged sources are skipped, so it is fast." }) {},
-            SItem("Update TV Guide now", { val s = EpgImporter.state.value; if (s.running) s.stage else if (s.error.isNotEmpty()) "Last run: ${s.stage} – ${s.error.take(120)}" else s.stage.ifEmpty { "Download and link all guide sources" } }) {
+            SItem("Auto-Update", { "The guide updates automatically together with the playlist (see Automatic updates). Unchanged sources are skipped, so it is fast." }) {},
+            SItem("Update TV Guide Now", { val s = EpgImporter.state.value; if (s.running) s.stage else if (s.error.isNotEmpty()) "Last run: ${s.stage} – ${s.error.take(120)}" else s.stage.ifEmpty { "Download and link all guide sources" } }) {
                 val ctx = applicationContext
                 ProcessLifecycleOwner.get().lifecycleScope.launch { EpgImporter.importAll(ctx, force = true) }
                 toast("Updating TV Guide in the background")
             },
-            SItem("Re-link channels automatically", { "Runs the name matcher again (your manual links are kept)" }) {
+            SItem("Re-Link Channels Automatically", { "Runs the name matcher again (your manual links are kept)" }) {
                 lifecycleScope.launch { EpgImporter.rematch(); toast("Channels re-linked"); showSection(4) }
             }
         )
 
         5 -> listOf(
-            SItem("Automatic subtitles", { if (Prefs.subsAuto) "On – downloads subtitles when a movie has none in your language" else "Off" }) { Prefs.subsAuto = !Prefs.subsAuto; refresh() },
-            SItem("Subtitle language", { Subtitles.LANGS.firstOrNull { it.first == Prefs.subsLang }?.second ?: Prefs.subsLang }) {
+            SItem("Automatic Subtitles", { if (Prefs.subsAuto) "On – downloads subtitles when a movie has none in your language" else "Off" }) { Prefs.subsAuto = !Prefs.subsAuto; refresh() },
+            SItem("Subtitle Language", { Subtitles.LANGS.firstOrNull { it.first == Prefs.subsLang }?.second ?: Prefs.subsLang }) {
                 val l = Subtitles.LANGS
                 Dialogs.choose(this, "Subtitle language", l.map { it.second }, l.indexOfFirst { it.first == Prefs.subsLang }) { Prefs.subsLang = l[it].first; PlayerHub.rebuild(); refresh() }
             },
-            SItem("Subtitle size", { listOf("Small", "Normal", "Large", "Extra large")[Prefs.subsSize] }) {
+            SItem("Subtitle Size", { listOf("Small", "Normal", "Large", "Extra large")[Prefs.subsSize] }) {
                 Dialogs.choose(this, "Subtitle size", listOf("Small", "Normal", "Large", "Extra large"), Prefs.subsSize) { Prefs.subsSize = it; refresh() }
             },
-            SItem("Subtitle style", { SubStyle.NAMES[Prefs.subsStyle] }) {
+            SItem("Subtitle Style", { SubStyle.NAMES[Prefs.subsStyle] }) {
                 Dialogs.choose(this, "Subtitle style", SubStyle.NAMES, Prefs.subsStyle) { Prefs.subsStyle = it; refresh() }
             },
-            SItem("Subtitle position", { SubStyle.POSITIONS[Prefs.subsPosition] }) {
+            SItem("Subtitle Position", { SubStyle.POSITIONS[Prefs.subsPosition] }) {
                 Dialogs.choose(this, "Subtitle position", SubStyle.POSITIONS, Prefs.subsPosition) { Prefs.subsPosition = it; refresh() }
             },
-            SItem("OpenSubtitles API key", { if (Prefs.osApiKey.isEmpty()) "Not set – free at opensubtitles.com → API consumers" else "Set (${Prefs.osApiKey.take(4)}…)" }) {
+            SItem("OpenSubtitles API Key", { if (Prefs.osApiKey.isEmpty()) "Not set – free at opensubtitles.com → API consumers" else "Set (${Prefs.osApiKey.take(4)}…)" }) {
                 Dialogs.input(this, "OpenSubtitles API key", Prefs.osApiKey) { Prefs.osApiKey = it.trim(); refresh() }
             },
-            SItem("OpenSubtitles username (optional)", { Prefs.osUser.ifEmpty { "Not set – raises the daily download limit" } }) {
+            SItem("OpenSubtitles Username (Optional)", { Prefs.osUser.ifEmpty { "Not set – raises the daily download limit" } }) {
                 Dialogs.input(this, "OpenSubtitles username", Prefs.osUser) { Prefs.osUser = it.trim(); refresh() }
             },
-            SItem("OpenSubtitles password", { if (Prefs.osPassEnc.isEmpty()) "Not set" else "••••••  (encrypted)" }) {
+            SItem("OpenSubtitles Password", { if (Prefs.osPassEnc.isEmpty()) "Not set" else "••••••  (encrypted)" }) {
                 Dialogs.input(this, "OpenSubtitles password", "", "", password = true) { Prefs.osPassEnc = CryptoBox.encrypt(it); refresh() }
             }
         )
 
         6 -> listOf(
-            SItem("Colour theme", { Themes.NAMES[Prefs.theme] }) { Dialogs.choose(this, "Theme", Themes.NAMES, Prefs.theme) { Prefs.theme = it; recreate() } },
-            SItem("24-hour clock", { onOff(Prefs.clock24) }) { Prefs.clock24 = !Prefs.clock24; refresh() },
-            SItem("Live preview on home screen", { if (Prefs.homePreview) "On – your last channel plays silently in the Live card" else "Off" }) { Prefs.homePreview = !Prefs.homePreview; refresh() },
+            SItem("Colour Theme", { Themes.NAMES[Prefs.theme] }) { Dialogs.choose(this, "Theme", Themes.NAMES, Prefs.theme) { Prefs.theme = it; recreate() } },
+            SItem("24-Hour Clock", { onOff(Prefs.clock24) }) { Prefs.clock24 = !Prefs.clock24; refresh() },
+            SItem("Live Preview on Home Screen", { if (Prefs.homePreview) "On – your last channel plays silently in the Live card" else "Off" }) { Prefs.homePreview = !Prefs.homePreview; refresh() },
             SItem("Animations", { if (Prefs.animations) "On" else "Off (for very slow boxes)" }) { Prefs.animations = !Prefs.animations; refresh() }
         )
 
         8 -> listOf(
-            SItem("AI-SR picture upscaling", { aiSrSummary() }) { aiSrClick() },
-            SItem("Check this box for AI-SR", { "Finds out if this box can use AI super resolution (AI-SR)" }) { aiSrCheck() },
-            SItem("Show AI-SR sign on screen", { if (Prefs.aiSrBadge) "On – small sign while the picture is being upscaled" else "Off" }) { Prefs.aiSrBadge = !Prefs.aiSrBadge; refresh() },
-            SItem("What is AI-SR?", { "The box's AI chip sharpens lower-resolution video (720p / 1080p) to look closer to 4K on a 4K TV. Only some boxes have it." }) {}
+            SItem("AI-SR Picture Upscaling", { aiSrSummary() }) { aiSrClick() },
+            SItem("Check This Box for AI-SR", { "Finds out if this box can use AI super resolution (AI-SR)" }) { aiSrCheck() },
+            SItem("Show AI-SR Sign on Screen", { if (Prefs.aiSrBadge) "On – small sign while the picture is being upscaled" else "Off" }) { Prefs.aiSrBadge = !Prefs.aiSrBadge; refresh() },
+            SItem("What Is AI-SR?", { "The box's AI chip sharpens lower-resolution video (720p / 1080p) to look closer to 4K on a 4K TV. Only some boxes have it." }) {}
         )
         7 -> listOf(
-            SItem("Save backup file", { "Playlists, logins, favourites, progress, guide links and settings – password protected" }) { BackupUi.saveToFile(this) },
-            SItem("Send to another box", { "Direct transfer over your home Wi-Fi / network" }) { BackupUi.sendToBox(this) },
-            SItem("Restore backup", { "From another box, a file or a link" }) { BackupUi.restoreMenu(this) { showSection(0) } }
+            SItem("Save Backup File", { "Playlists, logins, favourites, progress, guide links and settings – password protected" }) { BackupUi.saveToFile(this) },
+            SItem("Send to Another Box", { "Direct transfer over your home Wi-Fi / network" }) { BackupUi.sendToBox(this) },
+            SItem("Restore Backup", { "From another box, a file or a link" }) { BackupUi.restoreMenu(this) { showSection(0) } }
         )
 
         else -> listOf(
             SItem("Version", { "Zapp ${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE})" }) {},
-            SItem("Last error report", { val f = java.io.File(filesDir, "last_crash.txt"); if (f.exists()) f.readLines().firstOrNull().orEmpty() else "No errors – all good" }) {
+            SItem("Last Error Report", { val f = java.io.File(filesDir, "last_crash.txt"); if (f.exists()) f.readLines().firstOrNull().orEmpty() else "No errors – all good" }) {
                 val f = java.io.File(filesDir, "last_crash.txt")
                 if (!f.exists()) { toast("No errors recorded"); return@SItem }
                 androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Last error")
@@ -330,13 +330,13 @@ class SettingsActivity : BaseActivity() {
                     .setPositiveButton("Close", null)
                     .setNegativeButton("Clear") { _, _ -> f.delete(); refresh() }.show()
             },
-            SItem("Check for app update", { "Download link: github.com/${BuildConfig.REPO_SLUG}/releases" }) {
+            SItem("Check for App Update", { "Download link: github.com/${BuildConfig.REPO_SLUG}/releases" }) {
                 lifecycleScope.launch {
                     val r = AppUpdater.newer()
                     if (r == null) toast("You have the latest version") else Dialogs.confirm(this@SettingsActivity, "Update available", "${r.name} is ready.", "Install") { UpdateUi.install(this@SettingsActivity, r) }
                 }
             },
-            SItem("Clear image cache", { "Frees storage used by logos and posters" }) {
+            SItem("Clear Image Cache", { "Frees storage used by logos and posters" }) {
                 imageLoader.memoryCache?.clear(); cacheDir.resolve("img").deleteRecursively(); toast("Image cache cleared")
             },
             SItem("Exit Zapp", { "Stops playback and closes the app completely (or press BACK twice on the home screen)" }) { AppExit.quit(this) },
