@@ -173,7 +173,7 @@ object PlayerHub {
     }
 
     private fun expectFrame() {
-        measuredFps = 0; fpsFrames = -1 frameSeen = false; frameWaitSince = System.currentTimeMillis(); blackFixes = 0; ensureWatchdog() }
+        measuredFps = 0; fpsFrames = -1; frameSeen = false; frameWaitSince = System.currentTimeMillis(); blackFixes = 0; ensureWatchdog() }
 
     private fun hasVideo(p: ExoPlayer) = try { p.currentTracks.isTypeSelected(C.TRACK_TYPE_VIDEO) } catch (_: Exception) { false }
 
