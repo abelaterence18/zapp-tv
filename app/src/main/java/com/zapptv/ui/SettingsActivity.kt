@@ -231,6 +231,7 @@ class SettingsActivity : BaseActivity() {
                     Prefs.footballLeagues = all.filterIndexed { idx, _ -> !sel[idx] }.joinToString(",") { it.slug }; refresh()
                 }
             },
+            SItem("Use LiveOnSat listings (free)", { if (Prefs.useLiveOnSat) "On – channels for every match of the top leagues, UCL & UEL (cached 3 h)" else "Off" }) { Prefs.useLiveOnSat = !Prefs.useLiveOnSat; refresh() },
             SItem("TheSportsDB API key (live TV listings)", { if (Prefs.tsdbKey.isEmpty()) "Not set – premium key from thesportsdb.com/pricing gives channel + country for every match" else "Set (${Prefs.tsdbKey.take(3)}…) – press to change" }) {
                 Dialogs.input(this, "TheSportsDB premium API key", Prefs.tsdbKey) { Prefs.tsdbKey = it.trim(); refresh() }
             },
@@ -239,7 +240,7 @@ class SettingsActivity : BaseActivity() {
             },
             SItem("Use LiveSoccerTV listings", { if (Prefs.useLstv) "On – broadcasters per country from livesoccertv.com (cached 6 h)" else "Off" }) { Prefs.useLstv = !Prefs.useLstv; refresh() },
             SItem("Channel order", { "English football: English channels first. LaLiga / Bundesliga / Ligue 1: English first, then Spanish / German / French. Serie A: Italian first, then English." }) {},
-            SItem("How channels are found", { "📌 pinned  •  ✓ TV guide shows the match  •  📺 TheSportsDB / LiveSoccerTV listing  •  then known rights holders" }) {}
+            SItem("How channels are found", { "📌 pinned  •  ✓ TV guide shows the match  •  📺 LiveOnSat / TheSportsDB / LiveSoccerTV listing  •  then known rights holders" }) {}
         )
 
         7 -> listOf(

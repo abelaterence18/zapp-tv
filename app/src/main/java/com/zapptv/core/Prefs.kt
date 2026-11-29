@@ -65,6 +65,7 @@ object Prefs {
     var footballCountries: String get() = s("fbCountries", "GB,IT,MT"); set(v) = sp.edit().putString("fbCountries", v).apply()
     var footballLeagues: String get() = s("fbLeagues", ""); set(v) = sp.edit().putString("fbLeagues", v).apply()
     var tsdbKey: String get() = s("tsdbKey", ""); set(v) = sp.edit().putString("tsdbKey", v).apply()
+    var useLiveOnSat: Boolean get() = b("useLos", true); set(v) = sp.edit().putBoolean("useLos", v).apply()
     var useLstv: Boolean get() = b("useLstv", true); set(v) = sp.edit().putBoolean("useLstv", v).apply()
     var rightsJson: String get() = s("rightsJson", ""); set(v) = sp.edit().putString("rightsJson", v).apply()
     var rightsChecked: Long get() = l("rightsChecked", 0); set(v) = sp.edit().putLong("rightsChecked", v).apply()

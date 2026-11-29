@@ -245,8 +245,11 @@ object Football {
         val chCache = HashMap<String, List<LiveChannel>>()
         val site: Map<String, List<LiveSoccerTv.Listing>> = if (Prefs.useLstv) try { LiveSoccerTv.listings(ctx, matches) } catch (_: Exception) { emptyMap() } else emptyMap()
         val api: Map<String, List<LiveSoccerTv.Listing>> = try { SportsDbTv.listings(matches) } catch (_: Exception) { emptyMap() }
-        // live API data first, website listings added after
-        val lstv: Map<String, List<LiveSoccerTv.Listing>> = (site.keys + api.keys).associateWith { k -> (api[k].orEmpty() + site[k].orEmpty()).distinctBy { it.country + it.key } }
+        val los: Map<String, List<LiveSoccerTv.Listing>> = if (Prefs.useLiveOnSat) try { LiveOnSat.listings(matches) } catch (_: Exception) { emptyMap() } else emptyMap()
+        // LiveOnSat first (free, complete), then the paid API, then LiveSoccerTV
+        val lstv: Map<String, List<LiveSoccerTv.Listing>> = (los.keys + site.keys + api.keys).associateWith { k ->
+            (los[k].orEmpty() + api[k].orEmpty() + site[k].orEmpty()).distinctBy { it.country + it.key }
+        }
         val keyIdx = if (lstv.values.any { it.isNotEmpty() }) keyIndex(pl, catNames) else HashMap()
         val patternCache = HashMap<String, List<LiveChannel>>()
 
@@ -284,10 +287,11 @@ object Football {
             // --- LiveSoccerTV listings (per country, in language order)
             var lstvFound = false
             lstv[m.id]?.let { ls ->
-                for (cc in countries) {
+                // listings without a country in the name (e.g. "Ziggo Sport 5") come last
+                for (cc in countries + "") {
                     for (l in ls) {
                         if (l.country != cc) continue
-                        val cands = keyIdx[l.key]?.filter { it.second == cc || it.second.isEmpty() }?.take(2) ?: continue
+                        val cands = keyIdx[l.key]?.filter { cc.isEmpty() || it.second == cc || it.second.isEmpty() }?.take(2) ?: continue
                         for ((sid, _) in cands) db.live().get(pl.id, sid)?.let { add(it, Hit.LSTV, "${l.channel} ($cc)"); lstvFound = true }
                     }
                 }
