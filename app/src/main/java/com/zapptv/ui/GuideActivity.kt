@@ -209,7 +209,7 @@ class GuideActivity : BaseActivity() {
             if (c == null) { h.num.text = ""; h.name.text = ""; h.logo.setImageDrawable(null); h.row.programmes = emptyList(); return }
             h.num.text = c.num.toString()
             h.name.text = c.name
-            h.logo.load(c.logo.ifEmpty { null }) { size(100, 68); error(R.drawable.ic_tv) }
+            h.logo.load(c.logo.ifEmpty { null }) { size(100 * 2, 68 * 2); scale(coil.size.Scale.FIT); precision(coil.size.Precision.INEXACT); error(R.drawable.ic_tv) }
             h.bindProgrammes()
         }
     }

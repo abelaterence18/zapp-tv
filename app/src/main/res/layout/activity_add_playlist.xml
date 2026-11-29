@@ -5,7 +5,7 @@
 
     <LinearLayout android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="0.8"
         android:orientation="vertical" android:paddingEnd="40dp">
-        <ImageView android:layout_width="84dp" android:layout_height="84dp" android:src="@mipmap/ic_launcher" />
+        <ImageView android:layout_width="84dp" android:layout_height="84dp" android:src="@mipmap/ic_zapp" />
         <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="18dp"
             android:text="Add your playlist" android:textColor="?attr/zText" android:textSize="30sp" android:textStyle="bold" />
         <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="10dp"

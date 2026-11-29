@@ -60,6 +60,12 @@ object PlayerHub {
 
     fun init(ctx: Context) { app = ctx.applicationContext }
 
+    /** The screen that currently uses the player. A screen that is closing only stops playback if it is still the owner,
+     *  so going back from Live TV to the home preview never cuts the picture. */
+    @Volatile private var owner: Any? = null
+    fun claim(o: Any) { owner = o }
+    fun stopIfOwner(o: Any) { if (owner === o) { owner = null; stop() } }
+
     fun player(): ExoPlayer = exo ?: build().also { exo = it }
 
     fun trackSelector(): DefaultTrackSelector? = trackSelector
@@ -83,7 +89,7 @@ object PlayerHub {
         val (minB, maxB, playB, rebufB) = when (Prefs.bufferProfile) {
             0 -> listOf(6_000, 25_000, 500, 1_500)      // fastest zapping
             2 -> listOf(30_000, 90_000, 2_500, 5_000)   // most stable (weak connections)
-            else -> listOf(15_000, 50_000, 1_000, 2_500) // balanced
+            else -> listOf(15_000, 50_000, 700, 2_000)   // balanced
         }
         val lc = DefaultLoadControl.Builder()
             .setBufferDurationsMs(minB, maxB, playB, rebufB)

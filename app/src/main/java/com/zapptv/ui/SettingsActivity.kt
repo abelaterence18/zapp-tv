@@ -31,7 +31,7 @@ import kotlinx.coroutines.launch
 class SettingsActivity : BaseActivity() {
     private class SItem(val title: String, val value: () -> String, val action: () -> Unit)
 
-    private val sections = listOf("Playlists", "Automatic updates", "Live TV", "Player", "TV Guide (EPG)", "Subtitles", "Football", "Appearance", "Backup & transfer", "About & updates")
+    private val sections = listOf("Playlists", "Automatic updates", "Live TV", "Player", "TV Guide (EPG)", "Subtitles", "Appearance", "Backup & transfer", "About & updates")
     private var section = 0
     private var shownSection = -1
     private var items: List<SItem> = emptyList()
@@ -229,42 +229,13 @@ class SettingsActivity : BaseActivity() {
         )
 
         6 -> listOf(
-            SItem("TV channels from countries", { Prefs.footballCountries.ifEmpty { "None" } }) {
-                val codes = listOf("GB", "IE", "IT", "MT", "ES", "DE", "AT", "FR", "PT", "NL", "US")
-                val names = listOf("United Kingdom", "Ireland", "Italy", "Malta", "Spain", "Germany", "Austria", "France", "Portugal", "Netherlands", "USA")
-                val cur = Prefs.footballCountries.split(',').toSet()
-                Dialogs.multi(this, "Find match channels from", names, BooleanArray(codes.size) { codes[it] in cur }) { sel ->
-                    Prefs.footballCountries = codes.filterIndexed { idx, _ -> sel[idx] }.joinToString(","); refresh()
-                }
-            },
-            SItem("Competitions", { val off = Prefs.footballLeagues.split(',').count { it.isNotEmpty() }; "${Football.LEAGUES.size - off} of ${Football.LEAGUES.size} shown" }) {
-                val off = Prefs.footballLeagues.split(',').filter { it.isNotEmpty() }.toSet()
-                val all = Football.LEAGUES
-                Dialogs.multi(this, "Competitions", all.map { it.name }, BooleanArray(all.size) { all[it].slug !in off }) { sel ->
-                    Prefs.footballLeagues = all.filterIndexed { idx, _ -> !sel[idx] }.joinToString(",") { it.slug }; refresh()
-                }
-            },
-            SItem("Show Football on home screen", { if (Prefs.showFootball) "On" else "Off (hidden)" }) { Prefs.showFootball = !Prefs.showFootball; refresh() },
-            SItem("Use LiveOnSat listings (free)", { if (Prefs.useLiveOnSat) "On – channels for every match of the top leagues, UCL & UEL (cached 3 h)" else "Off" }) { Prefs.useLiveOnSat = !Prefs.useLiveOnSat; refresh() },
-            SItem("TheSportsDB API key (live TV listings)", { if (Prefs.tsdbKey.isEmpty()) "Not set – premium key from thesportsdb.com/pricing gives channel + country for every match" else "Set (${Prefs.tsdbKey.take(3)}…) – press to change" }) {
-                Dialogs.input(this, "TheSportsDB premium API key", Prefs.tsdbKey) { Prefs.tsdbKey = it.trim(); refresh() }
-            },
-            SItem("Test TheSportsDB connection", { "Checks the key and counts today's televised matches" }) {
-                if (Prefs.tsdbKey.isEmpty()) toast("Enter the API key first") else lifecycleScope.launch { toast(com.zapptv.football.SportsDbTv.test()) }
-            },
-            SItem("Use LiveSoccerTV listings", { if (Prefs.useLstv) "On – broadcasters per country from livesoccertv.com (cached 6 h)" else "Off" }) { Prefs.useLstv = !Prefs.useLstv; refresh() },
-            SItem("Channel order", { "English football: English channels first. LaLiga / Bundesliga / Ligue 1: English first, then Spanish / German / French. Serie A: Italian first, then English." }) {},
-            SItem("How channels are found", { "📌 pinned  •  ✓ TV guide shows the match  •  📺 LiveOnSat / TheSportsDB / LiveSoccerTV listing  •  then known rights holders" }) {}
-        )
-
-        7 -> listOf(
             SItem("Colour theme", { Themes.NAMES[Prefs.theme] }) { Dialogs.choose(this, "Theme", Themes.NAMES, Prefs.theme) { Prefs.theme = it; recreate() } },
             SItem("24-hour clock", { onOff(Prefs.clock24) }) { Prefs.clock24 = !Prefs.clock24; refresh() },
             SItem("Live preview on home screen", { if (Prefs.homePreview) "On – your last channel plays silently in the Live card" else "Off" }) { Prefs.homePreview = !Prefs.homePreview; refresh() },
             SItem("Animations", { if (Prefs.animations) "On" else "Off (for very slow boxes)" }) { Prefs.animations = !Prefs.animations; refresh() }
         )
 
-        8 -> listOf(
+        7 -> listOf(
             SItem("Save backup file", { "Playlists, logins, favourites, progress, guide links and settings – password protected" }) { BackupUi.saveToFile(this) },
             SItem("Send to another box", { "Direct transfer over your home Wi-Fi / network" }) { BackupUi.sendToBox(this) },
             SItem("Restore backup", { "From another box, a file or a link" }) { BackupUi.restoreMenu(this) { showSection(0) } }

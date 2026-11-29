@@ -6,7 +6,7 @@
         android:background="@drawable/focus_item" android:duplicateParentState="true" android:gravity="center_vertical" android:paddingStart="6dp">
         <TextView android:id="@+id/num" android:layout_width="38dp" android:layout_height="wrap_content" android:gravity="center"
             android:textColor="?attr/zTextDim" android:textSize="13sp" />
-        <ImageView android:id="@+id/logo" android:layout_width="50dp" android:layout_height="34dp" android:scaleType="fitCenter" />
+        <ImageView android:id="@+id/logo" android:layout_width="50dp" android:layout_height="34dp" android:scaleType="fitCenter" android:background="@drawable/logo_plate" android:padding="4dp" />
         <TextView android:id="@+id/name" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginStart="6dp"
             android:layout_weight="1" android:ellipsize="end" android:maxLines="2" android:textColor="?attr/zText" android:textSize="13sp" />
     </LinearLayout>

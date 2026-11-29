@@ -67,6 +67,7 @@ class PlayerActivity : BaseActivity() {
         setContentView(R.layout.activity_player)
         pv = findViewById(R.id.player)
         pv.player = PlayerHub.player()
+        PlayerHub.claim(this)
         PlayerHub.player().volume = 1f
         pv.controllerShowTimeoutMs = 4000
         pv.controllerAutoShow = false      // pausing must not pin the full menu on screen
@@ -292,7 +293,7 @@ class PlayerActivity : BaseActivity() {
         }
         saveJob?.cancel()
         PlayerHub.player().removeListener(listener)
-        PlayerHub.stop()
+        PlayerHub.stopIfOwner(this)
         pv.player = null
         finish()
     }

@@ -150,6 +150,8 @@ class HomeActivity : BaseActivity() {
         super.onStart()
         if (pendingAutoLive) return       // the app is reopening straight on the last channel
         launchingLive = false
+        // take over the player right away so the channel coming back from Live TV keeps playing without a gap
+        if (Prefs.homePreview && Prefs.lastChannel.isNotEmpty()) { PlayerHub.claim(this); PlayerHub.player().volume = 0f }
         startPreview()
     }
 
@@ -157,7 +159,7 @@ class HomeActivity : BaseActivity() {
         super.onStop()
         previewJob?.cancel()
         findViewById<androidx.media3.ui.PlayerView>(R.id.homePlayer).player = null
-        if (!launchingLive) PlayerHub.stop()
+        if (!launchingLive) PlayerHub.stopIfOwner(this)
         pendingAutoLive = false
     }
 
@@ -175,6 +177,7 @@ class HomeActivity : BaseActivity() {
             if (Prefs.homePreview) {
                 icon.show(false)
                 val pv = findViewById<androidx.media3.ui.PlayerView>(R.id.homePlayer)
+                PlayerHub.claim(this@HomeActivity)
                 PlayerHub.player().volume = 0f
                 pv.player = PlayerHub.player()
                 PlayerHub.playLive(Repo.liveUrl(p, ch), ch.name)

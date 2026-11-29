@@ -106,18 +106,30 @@ object Fmt {
 
 /** D-pad friendly dialogs. */
 object Dialogs {
+    /** Makes the focused option of a list dialog clearly visible on a TV. */
+    fun styled(d: AlertDialog): AlertDialog {
+        d.listView?.let { lv ->
+            lv.selector = androidx.core.content.ContextCompat.getDrawable(d.context, R.drawable.dialog_selector)
+            lv.setDrawSelectorOnTop(false)
+            lv.divider = null
+            lv.isFocusable = true
+            lv.post { if (lv.selectedItemPosition < 0) lv.setSelection(0); lv.requestFocus() }
+        }
+        return d
+    }
+
     fun choose(a: Activity, title: String, items: List<String>, checked: Int = -1, onPick: (Int) -> Unit) {
         val b = AlertDialog.Builder(a).setTitle(title)
         if (checked >= 0) b.setSingleChoiceItems(items.toTypedArray(), checked) { d, w -> d.dismiss(); onPick(w) }
         else b.setItems(items.toTypedArray()) { d, w -> d.dismiss(); onPick(w) }
-        b.setNegativeButton("Cancel", null).show()
+        styled(b.setNegativeButton("Cancel", null).show())
     }
 
     fun chooseOrCancel(a: Activity, title: String, items: List<String>, onCancel: () -> Unit, onPick: (Int) -> Unit) {
-        AlertDialog.Builder(a).setTitle(title)
+        styled(AlertDialog.Builder(a).setTitle(title)
             .setItems(items.toTypedArray()) { d, w -> d.dismiss(); onPick(w) }
             .setOnCancelListener { onCancel() }
-            .show()
+            .show())
     }
 
     fun multi(a: Activity, title: String, items: List<String>, checked: BooleanArray, onDone: (BooleanArray) -> Unit) {
@@ -125,7 +137,7 @@ object Dialogs {
         AlertDialog.Builder(a).setTitle(title)
             .setMultiChoiceItems(items.toTypedArray(), state) { _, w, c -> state[w] = c }
             .setPositiveButton("OK") { _, _ -> onDone(state) }
-            .setNegativeButton("Cancel", null).show()
+            .setNegativeButton("Cancel", null).show().also { styled(it) }
     }
 
     fun input(a: Activity, title: String, initial: String = "", hint: String = "", password: Boolean = false, number: Boolean = false, onOk: (String) -> Unit) {

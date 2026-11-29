@@ -7,6 +7,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.ImageView
+import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
 import androidx.lifecycle.Lifecycle
@@ -177,6 +178,7 @@ class LiveActivity : BaseActivity() {
 
     override fun onStart() {
         super.onStart()
+        PlayerHub.claim(this)
         PlayerHub.player().volume = 1f
         playerView.player = PlayerHub.player()
         if (PlayerHub.current == null) playing?.let { PlayerHub.playLive(Repo.liveUrl(pl, it), it.name) }
@@ -184,7 +186,7 @@ class LiveActivity : BaseActivity() {
 
     override fun onStop() {
         super.onStop()
-        PlayerHub.stop()
+        PlayerHub.stopIfOwner(this)
         playerView.player = null
     }
 
@@ -216,7 +218,7 @@ class LiveActivity : BaseActivity() {
     // ------------------------------------------------------------------ modes & layout
     private fun setMode(m: Int) {
         mode = m
-        suppressCatFocusUntil = System.currentTimeMillis() + 1500
+        suppressCatFocusUntil = System.currentTimeMillis() + 500
         when (m) {
             BROWSE -> {
                 root.setBackgroundResource(R.drawable.bg_screen)
@@ -281,9 +283,10 @@ class LiveActivity : BaseActivity() {
 
     private fun renderStatus(s: PStatus) {
         when (s.state) {
-            PStatus.RECONNECTING -> { statusBox.show(true); statusText.text = "Reconnecting… (attempt ${s.attempt})\n${s.message}" }
-            PStatus.ERROR -> { statusBox.show(true); statusText.text = s.message }
-            PStatus.LOADING -> { statusBox.show(mode != BROWSE); statusText.text = "" }
+            PStatus.RECONNECTING -> { statusBox.show(true); statusText.show(true); statusText.text = "Reconnecting… ${s.attempt}" }
+            PStatus.ERROR -> { statusBox.show(true); statusText.show(true); statusText.text = s.message }
+            // while a channel starts: only a tiny spinner in the corner, the last picture stays on screen
+            PStatus.LOADING -> { statusBox.show(mode != BROWSE); statusText.show(false) }
             else -> statusBox.show(false)
         }
     }
@@ -335,7 +338,7 @@ class LiveActivity : BaseActivity() {
             lifecycleScope.launch {
                 delay(250)
                 val pos = positionOf(playing, id)
-                if (pos >= 0) { chView.scrollToPosition(pos); pendingFocusId = playing?.streamId }
+                if (pos >= 0) pendingFocusId = playing?.streamId
                 focusChannelAt(if (pos >= 0) pos else 0)
             }
         }
@@ -352,10 +355,15 @@ class LiveActivity : BaseActivity() {
 
     private fun focusChannelAt(pos: Int) {
         chView.post {
+            // keep the channel in the middle of the list, not stuck at the bottom edge
+            val itemH = dp(56)
+            (chView.layoutManager as LinearLayoutManager).scrollToPositionWithOffset(pos, maxOf(0, chView.height / 2 - itemH / 2))
+        }
+        chView.postDelayed({
             val vh = chView.findViewHolderForAdapterPosition(pos)
             if (vh != null) vh.itemView.requestFocus()
-            else { chView.scrollToPosition(pos); chView.postDelayed({ chView.findViewHolderForAdapterPosition(pos)?.itemView?.requestFocus() ?: chView.getChildAt(0)?.requestFocus() }, 120) }
-        }
+            else chView.postDelayed({ chView.findViewHolderForAdapterPosition(pos)?.itemView?.requestFocus() ?: chView.getChildAt(0)?.requestFocus() }, 150)
+        }, 60)
     }
 
     private fun focusPlaying() {
@@ -406,21 +414,25 @@ class LiveActivity : BaseActivity() {
             zapTarget = next
             showInfo(next)
             zapJob?.cancel()
+            val now = System.currentTimeMillis()
+            val flicking = now - lastZapKey < 450
+            lastZapKey = now
             zapJob = launch {
-                delay(Prefs.zapDelayMs.toLong())
+                if (flicking) delay(maxOf(Prefs.zapDelayMs.toLong(), 280))
                 play(next, playCat)
                 showInfo(next)
             }
         }
     }
 
+    private var lastZapKey = 0L
     private var infoHide: Job? = null
     private fun showInfo(ch: LiveChannel?) {
         ch ?: return
         if (mode == BROWSE) return
         infoBar.show(true)
         findViewById<TextView>(R.id.infoName).text = "${ch.num}  ${ch.name}"
-        findViewById<ImageView>(R.id.infoLogo).load(ch.logo.ifEmpty { null }) { size(192, 128); error(R.drawable.ic_tv) }
+        findViewById<ImageView>(R.id.infoLogo).load(ch.logo.ifEmpty { null }) { size(192 * 2, 128 * 2); scale(coil.size.Scale.FIT); precision(coil.size.Precision.INEXACT); error(R.drawable.ic_tv) }
         val nowV = findViewById<TextView>(R.id.infoNow); val nextV = findViewById<TextView>(R.id.infoNext)
         val prog = findViewById<ProgressBar>(R.id.infoProg)
         nowV.text = ""; nextV.text = ""; prog.progress = 0
@@ -439,24 +451,44 @@ class LiveActivity : BaseActivity() {
 
     private fun updateEpgPanel(ch: LiveChannel) {
         epgJob?.cancel()
+        findViewById<TextView>(R.id.epgChannel).text = "${ch.num}   ${ch.name}"
+        findViewById<ImageView>(R.id.epgLogo).load(ch.logo.ifEmpty { null }) { size(216, 144); scale(coil.size.Scale.FIT); precision(coil.size.Precision.INEXACT); error(R.drawable.ic_tv) }
         epgJob = lifecycleScope.launch {
-            delay(120)
-            findViewById<TextView>(R.id.epgChannel).text = "${ch.num}. ${ch.name}"
+            delay(80)
             val titleV = findViewById<TextView>(R.id.epgNowTitle); val timeV = findViewById<TextView>(R.id.epgNowTime)
-            val descV = findViewById<TextView>(R.id.epgDesc); val nextV = findViewById<TextView>(R.id.epgNext)
-            val prog = findViewById<ProgressBar>(R.id.epgProg)
+            val descV = findViewById<TextView>(R.id.epgDesc); val rows = findViewById<LinearLayout>(R.id.epgNextRows)
+            val prog = findViewById<ProgressBar>(R.id.epgProg); val pill = findViewById<View>(R.id.epgNowPill)
+            val nextLabel = findViewById<View>(R.id.epgNextLabel)
             val l = EpgRepo.upcoming(ch.epgId, 5)
             val nowMs = System.currentTimeMillis()
             val now = l.firstOrNull { it.start <= nowMs }
             if (now != null) {
-                titleV.text = now.title; timeV.text = "${Fmt.time(now.start)} – ${Fmt.time(now.stop)}"
-                descV.text = now.descr; prog.progress = EpgRepo.progress(now); prog.show(true)
+                val left = ((now.stop - nowMs) / 60000).coerceAtLeast(0)
+                pill.show(true); prog.show(true)
+                titleV.text = now.title
+                timeV.text = "${Fmt.time(now.start)} – ${Fmt.time(now.stop)}   •   $left min left"
+                descV.text = now.descr
+                prog.progress = EpgRepo.progress(now)
             } else {
-                titleV.text = if (ch.epgId.isEmpty()) "No TV guide linked" else "No programme information"
-                timeV.text = if (ch.epgId.isEmpty()) "Press MENU → Set TV guide channel" else ""
-                descV.text = ""; prog.show(false)
+                pill.show(false); prog.show(false)
+                titleV.text = if (ch.epgId.isEmpty()) "No TV guide for this channel" else "No programme information"
+                timeV.text = ""
+                descV.text = if (ch.epgId.isEmpty()) "Press MENU → Set TV guide channel to link it." else ""
             }
-            nextV.text = l.filter { it.start > nowMs }.take(3).joinToString("\n") { "${Fmt.time(it.start)}  ${it.title}" }
+            rows.removeAllViews()
+            val next = l.filter { it.start > nowMs }.take(3)
+            nextLabel.show(next.isNotEmpty())
+            for (p in next) {
+                val row = LinearLayout(this@LiveActivity).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(3), 0, dp(3)) }
+                row.addView(TextView(this@LiveActivity).apply {
+                    text = Fmt.time(p.start); setTextColor(attrColor(R.attr.zAccent)); textSize = 13f; width = dp(58)
+                })
+                row.addView(TextView(this@LiveActivity).apply {
+                    text = p.title; setTextColor(attrColor(R.attr.zText)); textSize = 13f; maxLines = 1
+                    ellipsize = android.text.TextUtils.TruncateAt.END
+                }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                rows.addView(row)
+            }
         }
     }
 
@@ -481,16 +513,16 @@ class LiveActivity : BaseActivity() {
         }
         if (mode == FULL) {
             when {
-                Keys.isUp(keyCode) -> { zap(-1); return true }
-                Keys.isDown(keyCode) -> { zap(+1); return true }
+                Keys.isUp(keyCode) -> { zap(+1); return true }
+                Keys.isDown(keyCode) -> { zap(-1); return true }
                 Keys.isOk(keyCode) || keyCode == KeyEvent.KEYCODE_DPAD_LEFT -> { setMode(OVERLAY); return true }
                 keyCode == KeyEvent.KEYCODE_DPAD_RIGHT -> { showInfo(playing); return true }
                 Keys.isMenu(keyCode) -> { playing?.let { channelMenu(it) }; return true }
                 keyCode == KeyEvent.KEYCODE_LAST_CHANNEL -> { return true }
             }
         } else {
-            if (keyCode == KeyEvent.KEYCODE_CHANNEL_UP) { zap(-1); return true }
-            if (keyCode == KeyEvent.KEYCODE_CHANNEL_DOWN) { zap(+1); return true }
+            if (keyCode == KeyEvent.KEYCODE_CHANNEL_UP) { zap(+1); return true }
+            if (keyCode == KeyEvent.KEYCODE_CHANNEL_DOWN) { zap(-1); return true }
             if (Keys.isMenu(keyCode)) {
                 val focused = currentFocus
                 val ch = (focused?.getTag(R.id.name) as? LiveChannel) ?: playing
@@ -562,7 +594,7 @@ class LiveActivity : BaseActivity() {
     /** Moves the focus to the folder you are browsing (never to a random one). */
     private fun focusCurrentFolder() {
         if (catsView.visibility != View.VISIBLE) catsView.visibility = View.VISIBLE
-        suppressCatFocusUntil = System.currentTimeMillis() + 1200
+        suppressCatFocusUntil = System.currentTimeMillis() + 500
         val i = cats.indexOfFirst { it.catId == browseCat }.coerceAtLeast(0)
         val vh = catsView.findViewHolderForAdapterPosition(i)
         if (vh != null) vh.itemView.requestFocus()
@@ -628,7 +660,7 @@ class LiveActivity : BaseActivity() {
             val ch = items[pos]
             h.num.text = ch.num.toString(); h.name.text = ch.name
             h.now.text = catName(ch.categoryId); h.prog.show(false)
-            h.logo.load(ch.logo.ifEmpty { null }) { size(116, 76); error(R.drawable.ic_tv) }
+            h.logo.load(ch.logo.ifEmpty { null }) { size(116 * 2, 76 * 2); scale(coil.size.Scale.FIT); precision(coil.size.Precision.INEXACT); error(R.drawable.ic_tv) }
             h.itemView.setOnClickListener {
                 searching = false
                 findViewById<View>(R.id.searchBar).show(false)
@@ -678,9 +710,11 @@ class LiveActivity : BaseActivity() {
             h.itemView.isActivated = c.catId == browseCat && !catsFocused
             h.itemView.setOnClickListener { catSelectJob?.cancel(); selectCategory(c.catId, focusList = true) }
             h.itemView.setOnFocusChangeListener { _, has ->
-                if (has && mode != FULL && c.catId != browseCat && !isLocked(c) && System.currentTimeMillis() > suppressCatFocusUntil) {
+                if (!has) { catSelectJob?.cancel(); return@setOnFocusChangeListener }
+                if (mode != FULL && c.catId != browseCat && !isLocked(c) && System.currentTimeMillis() > suppressCatFocusUntil) {
                     catSelectJob?.cancel()
-                    catSelectJob = lifecycleScope.launch { delay(350); selectCategory(c.catId, focusList = false) }
+                    findViewById<TextView>(R.id.catTitle).text = c.name
+                    catSelectJob = lifecycleScope.launch { delay(110); selectCategory(c.catId, focusList = false) }
                 }
             }
             h.itemView.setOnKeyListener { _, k, e ->
@@ -721,10 +755,14 @@ class LiveActivity : BaseActivity() {
                 if (has) (vh.itemView.getTag(R.id.name) as? LiveChannel)?.let { if (mode == BROWSE) updateEpgPanel(it) }
             }
             vh.itemView.setOnKeyListener { _, k, e ->
-                if (e.action == KeyEvent.ACTION_DOWN && k == KeyEvent.KEYCODE_DPAD_LEFT && !searching) {
-                    focusCurrentFolder()
-                    true
-                } else false
+                if (e.action != KeyEvent.ACTION_DOWN) return@setOnKeyListener false
+                val pos = vh.bindingAdapterPosition
+                when {
+                    k == KeyEvent.KEYCODE_DPAD_LEFT && !searching -> { focusCurrentFolder(); true }
+                    k == KeyEvent.KEYCODE_DPAD_UP && pos == 0 -> true
+                    k == KeyEvent.KEYCODE_DPAD_DOWN && pos == chAdapter.itemCount - 1 -> true
+                    else -> false
+                }
             }
             return vh
         }
@@ -752,7 +790,7 @@ class LiveActivity : BaseActivity() {
             h.name.text = ch.name
             h.fav.show(ch.streamId in favIds)
             h.on.show(ch.streamId == playing?.streamId)
-            h.logo.load(ch.logo.ifEmpty { null }) { size(116, 76); error(R.drawable.ic_tv) }
+            h.logo.load(ch.logo.ifEmpty { null }) { size(116 * 2, 76 * 2); scale(coil.size.Scale.FIT); precision(coil.size.Precision.INEXACT); error(R.drawable.ic_tv) }
             val cached = EpgRepo.cachedNow(ch.epgId)
             if (cached != null) { h.now.text = cached.title; h.prog.progress = EpgRepo.progress(cached); h.prog.show(true) }
             else {
