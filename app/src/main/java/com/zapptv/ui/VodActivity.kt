@@ -72,7 +72,7 @@ class VodActivity : BaseActivity() {
         findViewById<android.view.View>(R.id.searchBtn).setOnClickListener {
             startActivity(Intent(this, SearchActivity::class.java).putExtra("kind", kind))
         }
-        catsView.layoutManager = LinearLayoutManager(this)
+        catsView.layoutManager = CenterLayoutManager(this)
         catsView.adapter = catAdapter
         window.decorView.viewTreeObserver.addOnGlobalFocusChangeListener { _, now ->
             catAdapter.focusInside = now != null && isInside(now, catsView)

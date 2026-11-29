@@ -45,6 +45,11 @@ class HomeActivity : BaseActivity() {
         status = findViewById(R.id.statusLine)
 
         findViewById<View>(R.id.tileLive).setOnClickListener { openLive() }
+        // rounded corners over the video: the mask takes the colour of the frame around it
+        val mask = findViewById<CornerMaskView>(R.id.liveMask)
+        mask.color = attrColor(R.attr.zPanel2)
+        findViewById<View>(R.id.tileLive).setOnFocusChangeListener { _, has -> mask.color = if (has) attrColor(R.attr.zAccent) else blendBg() }
+        mask.color = blendBg()
         findViewById<View>(R.id.tileMovies).setOnClickListener { startActivity(Intent(this, VodActivity::class.java).putExtra("kind", Kind.MOVIE)) }
         findViewById<View>(R.id.tileSeries).setOnClickListener { startActivity(Intent(this, VodActivity::class.java).putExtra("kind", Kind.SERIES)) }
         findViewById<View>(R.id.footballBtn).setOnClickListener { startActivity(Intent(this, FootballActivity::class.java)) }
@@ -112,6 +117,14 @@ class HomeActivity : BaseActivity() {
             Football.refreshRights()
         }
         checkAppUpdate()
+    }
+
+    /** colour of the card frame when not selected (theme background lightened like the frame) */
+    private fun blendBg(): Int {
+        val b = attrColor(R.attr.zBg)
+        fun ch(x: Int, sh: Int) = (x shr sh) and 0xFF
+        fun mix(c: Int) = (c + (255 - c) * 0.08).toInt()
+        return (0xFF shl 24) or (mix(ch(b, 16)) shl 16) or (mix(ch(b, 8)) shl 8) or mix(ch(b, 0))
     }
 
     /** Tiles slide in once when the home screen opens (GPU-only, ~300 ms). */

@@ -90,6 +90,7 @@ object Importer {
         val ui = o.optJSONObject("user_info") ?: return null
         if (ui.optString("auth") == "0") throw IOException("Login failed – check username and password")
         val exp = ui.optString("exp_date").toLongOrNull()?.let { it * 1000 } ?: 0L
+        o.optJSONObject("server_info")?.optString("timezone")?.takeIf { it.isNotEmpty() }?.let { Prefs.setServerTz(p.id, it) }
         return Account(ui.optString("status"), exp, ui.optString("max_connections").toIntOrNull() ?: 0)
     }
 

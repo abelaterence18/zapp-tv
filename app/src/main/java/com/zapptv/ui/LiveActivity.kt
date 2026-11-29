@@ -35,6 +35,7 @@ import com.zapptv.data.Repo
 import com.zapptv.epg.EpgRepo
 import com.zapptv.player.PStatus
 import com.zapptv.player.PlayerHub
+import com.zapptv.player.CatchUp
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
@@ -107,7 +108,7 @@ class LiveActivity : BaseActivity() {
         statusBox = findViewById(R.id.statusBox)
         statusText = findViewById(R.id.statusText)
 
-        catsView.layoutManager = LinearLayoutManager(this)
+        catsView.layoutManager = CenterLayoutManager(this)
         catsView.adapter = catAdapter
         // the "selected folder" marker is hidden while you move through the folders (the focus shows where you are)
         window.decorView.viewTreeObserver.addOnGlobalFocusChangeListener { _, now ->
@@ -126,7 +127,7 @@ class LiveActivity : BaseActivity() {
         })
         q.setOnEditorActionListener { _, _, _ -> chView.post { chView.getChildAt(0)?.requestFocus() }; true }
         catsView.setItemViewCacheSize(20)
-        chView.layoutManager = LinearLayoutManager(this)
+        chView.layoutManager = CenterLayoutManager(this)
         chView.adapter = chAdapter
         chView.setHasFixedSize(true)
         chView.setItemViewCacheSize(24)
@@ -475,6 +476,7 @@ class LiveActivity : BaseActivity() {
                 prog.progress = EpgRepo.progress(now)
             } else nowV.text = if (ch.epgId.isEmpty()) "No TV guide for this channel" else "No information"
             l.firstOrNull { it.start > System.currentTimeMillis() }?.let { nextV.text = "Next: ${Fmt.time(it.start)}  ${it.title}" }
+            if (CatchUp.available(ch)) nextV.text = (nextV.text.toString() + "      ⟲ Catch-up: MENU → start from beginning / past programmes").trim()
         }
         infoHide?.cancel()
         infoHide = lifecycleScope.launch { delay(4500); infoBar.show(false) }
@@ -483,6 +485,7 @@ class LiveActivity : BaseActivity() {
     private fun updateEpgPanel(ch: LiveChannel) {
         epgJob?.cancel()
         findViewById<TextView>(R.id.epgChannel).text = "${ch.num}   ${ch.name}"
+        findViewById<View>(R.id.epgArchive).show(CatchUp.available(ch))
         findViewById<ImageView>(R.id.epgLogo).load(ch.logo.ifEmpty { null }) { size(216, 144); scale(coil.size.Scale.FIT); precision(coil.size.Precision.INEXACT); error(R.drawable.ic_tv) }
         epgJob = lifecycleScope.launch {
             delay(80)
@@ -549,6 +552,7 @@ class LiveActivity : BaseActivity() {
                 Keys.isOk(keyCode) && findViewById<View>(R.id.offlineView).visibility == View.VISIBLE -> { PlayerHub.retryNow(); return true }
                 Keys.isOk(keyCode) || keyCode == KeyEvent.KEYCODE_DPAD_LEFT -> { setMode(OVERLAY); return true }
                 keyCode == KeyEvent.KEYCODE_DPAD_RIGHT -> { showInfo(playing); return true }
+                keyCode == KeyEvent.KEYCODE_MEDIA_REWIND || keyCode == KeyEvent.KEYCODE_MEDIA_PREVIOUS -> { playing?.let { if (CatchUp.available(it)) startFromBeginning(it) }; return true }
                 Keys.isMenu(keyCode) -> { playing?.let { channelMenu(it) }; return true }
                 keyCode == KeyEvent.KEYCODE_LAST_CHANNEL -> { return true }
             }
@@ -581,39 +585,80 @@ class LiveActivity : BaseActivity() {
     // ------------------------------------------------------------------ channel menu
     private fun channelMenu(ch: LiveChannel) {
         val isFav = ch.streamId in favIds
-        val opts = mutableListOf(
-            if (isFav) "Remove from favourites" else "Add to favourites",
-            "Audio track", "Subtitles", "Aspect ratio", "Reload stream", "Set TV guide channel", "Remove TV guide link", "Hide this category"
-        )
-        opts.add("TV guide for this channel")
-        if (pipSupported()) opts.add("Picture-in-picture (small window)")
-        Dialogs.choose(this, ch.name, opts) { w ->
-            when (w) {
-                0 -> lifecycleScope.launch {
-                    if (isFav) { Repo.db.user().removeFav(pl.id, Kind.LIVE, ch.streamId); favIds.remove(ch.streamId) }
-                    else { Repo.db.user().addFav(Favorite(pl.id, Kind.LIVE, ch.streamId, ch.name, ch.logo, System.currentTimeMillis())); favIds.add(ch.streamId) }
-                    chAdapter.notifyItemRangeChanged(0, chAdapter.itemCount, "fav")
-                    toast(if (isFav) "Removed from favourites" else "Added to favourites")
+        val acts = ArrayList<Pair<String, () -> Unit>>()
+        if (CatchUp.available(ch)) {
+            acts.add("⏮   Start this programme from the beginning" to { startFromBeginning(ch) })
+            acts.add("⟲   Catch-up – watch past programmes" to { catchUpList(ch) })
+            acts.add("⏪   Rewind live TV…" to { rewindLive(ch) })
+        }
+        acts.add((if (isFav) "★   Remove from favourites" else "☆   Add to favourites") to {
+            lifecycleScope.launch {
+                if (isFav) { Repo.db.user().removeFav(pl.id, Kind.LIVE, ch.streamId); favIds.remove(ch.streamId) }
+                else { Repo.db.user().addFav(Favorite(pl.id, Kind.LIVE, ch.streamId, ch.name, ch.logo, System.currentTimeMillis())); favIds.add(ch.streamId) }
+                chAdapter.notifyItemRangeChanged(0, chAdapter.itemCount, "fav")
+                toast(if (isFav) "Removed from favourites" else "Added to favourites")
+            }; Unit
+        })
+        acts.add("📅   TV guide for this channel" to { channelGuide(ch) })
+        acts.add("🔊   Audio track" to { TrackUi.audio(this) })
+        acts.add("💬   Subtitles" to { TrackUi.subtitles(this) })
+        acts.add("▭   Aspect ratio" to {
+            Dialogs.choose(this, "Aspect ratio", listOf("Fit (original)", "Stretch to screen", "Zoom / crop"), Prefs.aspectMode) { Prefs.aspectMode = it; applyAspect() }
+        })
+        acts.add("↻   Reload stream" to { playing?.let { PlayerHub.stop(); play(it, playCat) }; Unit })
+        acts.add("🔗   Set TV guide channel" to { EpgPicker.pick(this, pl, ch) { updateEpgPanel(ch); chAdapter.notifyItemRangeChanged(0, chAdapter.itemCount) } })
+        acts.add("✕   Remove TV guide link" to {
+            lifecycleScope.launch {
+                Repo.db.user().putOverride(com.zapptv.data.EpgOverride(pl.id, ch.streamId, ""))
+                Repo.db.live().setEpg(pl.id, ch.streamId, ""); toast("TV guide link removed")
+            }; Unit
+        })
+        acts.add("🙈   Hide this category" to {
+            val key = "${pl.id}:${ch.categoryId}"
+            Prefs.hiddenCats = (Prefs.hiddenCats.split('\n').filter { it.isNotEmpty() } + key).joinToString("\n")
+            lifecycleScope.launch { loadCategories(); toast("Category hidden (restore in Settings → Live TV)") }; Unit
+        })
+        if (pipSupported()) acts.add("⧉   Picture-in-picture (small window)" to { if (playing == null) play(ch, browseCat); enterPip(); Unit })
+        Dialogs.choose(this, ch.name, acts.map { it.first }) { w -> acts[w].second() }
+    }
+
+    // ------------------------------------------------------------------ catch-up / replay
+    private fun playCatchUp(ch: LiveChannel, title: String, startMs: Long, minutes: Int) {
+        val url = CatchUp.url(pl, ch, startMs, minutes)
+        PlayerActivity.start(this, listOf(VodItem(Kind.CATCHUP, ch.streamId, "${ch.name}  •  $title", ch.logo, url, "", 0, 0, "")), 0, 2)
+    }
+
+    private fun startFromBeginning(ch: LiveChannel) {
+        lifecycleScope.launch {
+            val now = System.currentTimeMillis()
+            val cur = EpgRepo.upcoming(ch.epgId).firstOrNull { it.start <= now && it.stop > now }
+                ?: CatchUp.programmes(pl, ch).firstOrNull { it.start <= now && it.stop > now }?.let {
+                    com.zapptv.data.EpgProgramme(0, "", it.start, it.stop, it.title, it.desc)
                 }
-                1 -> TrackUi.audio(this)
-                2 -> TrackUi.subtitles(this)
-                3 -> Dialogs.choose(this, "Aspect ratio", listOf("Fit (original)", "Stretch to screen", "Zoom / crop"), Prefs.aspectMode) {
-                    Prefs.aspectMode = it; applyAspect()
-                }
-                4 -> if (playing != null) play(playing!!, playCat)
-                5 -> EpgPicker.pick(this, pl, ch) { updateEpgPanel(ch); chAdapter.notifyItemRangeChanged(0, chAdapter.itemCount) }
-                6 -> lifecycleScope.launch {
-                    Repo.db.user().putOverride(com.zapptv.data.EpgOverride(pl.id, ch.streamId, ""))
-                    Repo.db.live().setEpg(pl.id, ch.streamId, ""); toast("TV guide link removed")
-                }
-                7 -> {
-                    val key = "${pl.id}:${ch.categoryId}"
-                    Prefs.hiddenCats = (Prefs.hiddenCats.split('\n').filter { it.isNotEmpty() } + key).joinToString("\n")
-                    lifecycleScope.launch { loadCategories(); toast("Category hidden (restore in Settings → Live TV)") }
-                }
-                8 -> channelGuide(ch)
-                9 -> { if (playing == null) play(ch, browseCat); enterPip() }
+            if (cur == null) { toast("No programme information – use Rewind live TV instead"); return@launch }
+            val minutes = ((cur.stop - cur.start) / 60000).toInt() + 5
+            playCatchUp(ch, cur.title, cur.start, minutes)
+        }
+    }
+
+    private fun catchUpList(ch: LiveChannel) {
+        lifecycleScope.launch {
+            toast("Loading recordings…")
+            val list = CatchUp.programmes(pl, ch)
+            if (list.isEmpty()) { toast("No recordings available for ${ch.name}"); return@launch }
+            val labels = list.map { p -> "${Fmt.day(p.start)}   ${Fmt.time(p.start)}–${Fmt.time(p.stop)}    ${p.title}" }
+            Dialogs.choose(this@LiveActivity, "${ch.name} – catch-up", labels) { i ->
+                val p = list[i]
+                playCatchUp(ch, p.title, p.start, ((p.stop - p.start) / 60000).toInt() + 5)
             }
+        }
+    }
+
+    private fun rewindLive(ch: LiveChannel) {
+        val opts = listOf(15, 30, 60, 120, 180)
+        Dialogs.choose(this, "Rewind ${ch.name}", opts.map { if (it < 60) "⏪   $it minutes back" else "⏪   ${it / 60} hour${if (it > 60) "s" else ""} back" }) { i ->
+            val m = opts[i]
+            playCatchUp(ch, "from $m min ago", System.currentTimeMillis() - m * 60_000L, m + 5)
         }
     }
 
@@ -820,6 +865,7 @@ class LiveActivity : BaseActivity() {
             }
             h.num.text = ch.num.toString()
             h.name.text = ch.name
+            h.itemView.findViewById<View>(R.id.archive)?.show(CatchUp.available(ch))
             h.fav.show(ch.streamId in favIds)
             h.on.show(ch.streamId == playing?.streamId)
             h.logo.load(ch.logo.ifEmpty { null }) { size(116 * 2, 76 * 2); scale(coil.size.Scale.FIT); precision(coil.size.Precision.INEXACT); error(R.drawable.ic_tv) }

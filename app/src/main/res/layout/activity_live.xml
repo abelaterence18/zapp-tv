@@ -77,6 +77,9 @@
                             android:background="@drawable/logo_plate" android:padding="4dp" />
                         <TextView android:id="@+id/epgChannel" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginStart="10dp"
                             android:layout_weight="1" android:singleLine="true" android:ellipsize="end" android:textColor="?attr/zText" android:textSize="15sp" android:textStyle="bold" />
+                        <TextView android:id="@+id/epgArchive" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="6dp"
+                            android:background="@drawable/archive_badge" android:paddingStart="7dp" android:paddingEnd="7dp" android:paddingTop="2dp" android:paddingBottom="2dp"
+                            android:text="⟲ CATCH-UP" android:textColor="#FFFFFFFF" android:textSize="10sp" android:textStyle="bold" android:visibility="gone" />
                     </LinearLayout>
                     <View android:layout_width="match_parent" android:layout_height="1dp" android:layout_marginTop="10dp" android:background="#1FFFFFFF" />
                     <!-- now -->

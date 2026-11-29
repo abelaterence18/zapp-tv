@@ -171,6 +171,7 @@ class PlayerActivity : BaseActivity() {
 
     private suspend fun saveProgress(finished: Boolean = false) {
         val it = item ?: return
+        if (it.kind == Kind.CATCHUP) return
         val p = PlayerHub.player()
         val dur = p.duration.takeIf { d -> d > 0 } ?: 0L
         val pos = if (finished || (dur > 0 && p.currentPosition > dur * 0.95)) -1L else p.currentPosition
@@ -280,7 +281,7 @@ class PlayerActivity : BaseActivity() {
     override fun onStop() {
         super.onStop()
         val it = item
-        if (it != null && ::pl.isInitialized) {
+        if (it != null && it.kind != Kind.CATCHUP && ::pl.isInitialized) {
             val p = PlayerHub.player()
             val dur = p.duration.takeIf { d -> d > 0 } ?: 0L
             val pos = if (dur > 0 && p.currentPosition > dur * 0.95) -1L else p.currentPosition

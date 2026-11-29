@@ -87,6 +87,9 @@ object Prefs {
     fun sig(pid: Long, kind: String): String = s("sig_${pid}_$kind", "")
     fun setSig(pid: Long, kind: String, v: String) = sp.edit().putString("sig_${pid}_$kind", v).apply()
 
+    fun serverTz(pid: Long): String = s("tz_$pid", "")
+    fun setServerTz(pid: Long, v: String) = sp.edit().putString("tz_$pid", v).apply()
+
     fun pin(): String = CryptoBox.decrypt(parentalPinEnc).ifEmpty { "0000" }
 
     /** Everything except secrets, for backups. */

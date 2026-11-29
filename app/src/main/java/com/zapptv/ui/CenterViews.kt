@@ -1,0 +1,44 @@
+package com.zapptv.ui
+
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.Rect
+import android.graphics.RectF
+import android.util.AttributeSet
+import android.view.View
+import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
+
+/**
+ * Keeps the focused row in the middle of the list while you scroll with the remote,
+ * so you always see the next channels below (and above) the one you are on.
+ */
+class CenterLayoutManager(ctx: Context) : LinearLayoutManager(ctx) {
+    override fun requestChildRectangleOnScreen(parent: RecyclerView, child: View, rect: Rect, immediate: Boolean, focusedChildVisible: Boolean): Boolean {
+        val dy = (child.top + child.height / 2) - parent.height / 2
+        if (dy == 0) return false
+        if (immediate) parent.scrollBy(0, dy) else parent.smoothScrollBy(0, dy)
+        return true
+    }
+}
+
+/** Paints the four corners in [color] so a square video looks rounded (SurfaceView cannot be clipped cheaply). */
+class CornerMaskView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = null) : View(ctx, attrs) {
+    var radius = 18f * ctx.resources.displayMetrics.density
+    var color = 0xFF0B1424.toInt()
+        set(v) { field = v; paint.color = v; invalidate() }
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = this@CornerMaskView.color }
+    private val path = Path()
+    private val r = RectF()
+
+    override fun onDraw(c: Canvas) {
+        path.reset()
+        path.fillType = Path.FillType.EVEN_ODD
+        r.set(0f, 0f, width.toFloat(), height.toFloat())
+        path.addRect(r, Path.Direction.CW)
+        path.addRoundRect(r, radius, radius, Path.Direction.CW)
+        c.drawPath(path, paint)
+    }
+}

@@ -15,6 +15,9 @@
         <ProgressBar android:id="@+id/prog" style="?android:attr/progressBarStyleHorizontal" android:layout_width="match_parent"
             android:layout_height="3dp" android:layout_marginTop="2dp" android:max="100" android:progressDrawable="@drawable/progress_epg" />
     </LinearLayout>
+    <TextView android:id="@+id/archive" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="6dp"
+        android:background="@drawable/archive_badge" android:paddingStart="5dp" android:paddingEnd="5dp" android:text="⟲"
+        android:textColor="#FFFFFFFF" android:textSize="11sp" android:textStyle="bold" android:visibility="gone" />
     <ImageView android:id="@+id/fav" android:layout_width="16dp" android:layout_height="16dp" android:layout_marginStart="6dp"
         android:src="@drawable/ic_star" android:visibility="gone" />
     <TextView android:id="@+id/playing" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="6dp"
