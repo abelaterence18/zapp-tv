@@ -257,7 +257,8 @@ class LiveActivity : BaseActivity() {
                 root.setBackgroundColor(0xFF000000.toInt())
                 fullPlayer()
                 hidePanelsUntilFocused()
-                panels.setBackgroundResource(R.drawable.scrim_left)
+                // no full-screen shading over the video: only the list itself has a background (much less work per frame)
+                panels.background = null
                 rightCol.visibility = View.INVISIBLE
                 // picture stays visible: a see-through list of the playing folder along the left, full height
                 catsView.visibility = View.GONE

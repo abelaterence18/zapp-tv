@@ -18,10 +18,19 @@ import androidx.recyclerview.widget.RecyclerView
 class CenterLayoutManager(ctx: Context) : LinearLayoutManager(ctx) {
     /** while set, focus placed by the app snaps into place instead of gliding (no up/down wobble when a menu opens) */
     var snapUntil = 0L
+    private var lastMove = 0L
+    private val decel = android.view.animation.DecelerateInterpolator(1.6f)
     override fun requestChildRectangleOnScreen(parent: RecyclerView, child: View, rect: Rect, immediate: Boolean, focusedChildVisible: Boolean): Boolean {
         val dy = (child.top + child.height / 2) - parent.height / 2
         if (dy == 0) return false
-        if (immediate || System.currentTimeMillis() < snapUntil) parent.scrollBy(0, dy) else parent.smoothScrollBy(0, dy)
+        val now = System.currentTimeMillis()
+        when {
+            immediate || now < snapUntil -> parent.scrollBy(0, dy)
+            // remote key held down / pressed quickly: jump row by row, a glide would fall behind and stutter
+            now - lastMove < 140 || parent.scrollState != RecyclerView.SCROLL_STATE_IDLE -> { parent.stopScroll(); parent.scrollBy(0, dy) }
+            else -> parent.smoothScrollBy(0, dy, decel, 130)
+        }
+        lastMove = now
         return true
     }
 }
