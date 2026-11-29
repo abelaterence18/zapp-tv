@@ -199,8 +199,11 @@ class PlayerActivity : BaseActivity() {
         }
     }
 
+    private var lastKey = 0L
+
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (event.action == KeyEvent.ACTION_DOWN) {
+            lastKey = System.currentTimeMillis()
             val k = event.keyCode
             if (nextJob?.isActive == true) {
                 if (Keys.isOk(k)) { nextJob?.cancel(); findViewById<TextView>(R.id.nextBox).show(false); index++; lifecycleScope.launch { playCurrent(false) }; return true }
@@ -212,7 +215,8 @@ class PlayerActivity : BaseActivity() {
                 // the icon row: LEFT / RIGHT / OK work on the buttons, UP or BACK return to the timeline
                 showInfo()
                 when (k) {
-                    KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_BACK -> { currentFocus?.clearFocus(); return true }
+                    KeyEvent.KEYCODE_DPAD_UP -> { currentFocus?.clearFocus(); return true }
+                    KeyEvent.KEYCODE_BACK -> { hideInfo(); return true }
                     KeyEvent.KEYCODE_DPAD_DOWN -> return true
                 }
                 if (k != KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) return super.dispatchKeyEvent(event)
@@ -226,7 +230,8 @@ class PlayerActivity : BaseActivity() {
                 k == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE || k == KeyEvent.KEYCODE_MEDIA_PLAY || k == KeyEvent.KEYCODE_MEDIA_PAUSE -> { togglePause(); return true }
                 Keys.isUp(k) || Keys.isDown(k) -> { showInfo(); return true }
                 Keys.isMenu(k) -> { menu(); return true }
-                k == KeyEvent.KEYCODE_BACK && infoVisible() && PlayerHub.player().playWhenReady -> { hideInfo(); return true }
+                // BACK first removes the panel (the movie keeps playing / stays paused), the next BACK leaves
+                k == KeyEvent.KEYCODE_BACK && infoVisible() -> { hideInfo(); return true }
                 k == KeyEvent.KEYCODE_BACK -> { leave(); return true }
             }
         }
@@ -238,6 +243,7 @@ class PlayerActivity : BaseActivity() {
     private fun infoVisible() = findViewById<android.view.View>(R.id.vodInfo).visibility == android.view.View.VISIBLE
 
     private fun showInfo() {
+        lastKey = maxOf(lastKey, System.currentTimeMillis())
         val v = findViewById<android.view.View>(R.id.vodInfo)
         refreshButtons()
         if (!infoVisible()) {
@@ -246,15 +252,12 @@ class PlayerActivity : BaseActivity() {
         }
         infoJob?.cancel()
         infoJob = lifecycleScope.launch {
-            var idle = 0
             while (isActive) {
                 updateInfo()
-                delay(500)
-                // stays while paused, otherwise disappears after 5 s
-                val inBtns = currentFocus?.parent === findViewById<android.view.View>(R.id.vodBtns)
-                if (inBtns) idle = 0
-                if (PlayerHub.player().playWhenReady && ++idle >= 10 && seekJob?.isActive != true) { hideInfo(); break }
-                if (!PlayerHub.player().playWhenReady) idle = 0
+                delay(250)
+                // while playing it goes away 2.5 s after the last button press; while paused it stays
+                if (PlayerHub.player().playWhenReady && seekJob?.isActive != true &&
+                    System.currentTimeMillis() - lastKey > 2500) { hideInfo(); break }
             }
         }
     }
