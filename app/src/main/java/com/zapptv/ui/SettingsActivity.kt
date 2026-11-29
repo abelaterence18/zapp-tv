@@ -52,6 +52,11 @@ class SettingsActivity : BaseActivity() {
         itemsView.layoutManager = LinearLayoutManager(this)
         itemsView.adapter = itemAdapter
         secView.adapter = SecAdapter()
+        var wasInSections = true
+        window.decorView.viewTreeObserver.addOnGlobalFocusChangeListener { _, now ->
+            val inSec = now != null && now.parent === secView
+            if (inSec != wasInSections) { wasInSections = inSec; secView.adapter?.notifyItemRangeChanged(0, sections.size, "act") }
+        }
         secView.post { secView.findViewHolderForAdapterPosition(0)?.itemView?.requestFocus() }
         showSection(0)
     }
@@ -69,9 +74,23 @@ class SettingsActivity : BaseActivity() {
     /** Repaints values in place so the focused row keeps its focus. */
     private fun refresh() { itemAdapter.notifyItemRangeChanged(0, items.size) }
 
+    private val sectionInfo = listOf(
+        "Your playlists – choose, edit or add one", "When the playlist and TV Guide refresh by themselves",
+        "Channel list, zapping and parental lock", "Buffer, decoder and picture options",
+        "TV Guide sources, linking and updates", "Subtitle language, size and online search",
+        "Theme, animations and home screen", "Move your setup to another box", "AI super resolution on supported boxes",
+        "Version, updates and help")
+    private var sectionJob: kotlinx.coroutines.Job? = null
+
     private fun showSection(i: Int) {
+        val oldSection = section
         section = i
-        lifecycleScope.launch {
+        // the "selected" mark moves at once (no half-highlighted section left behind)
+        if (oldSection != i) { secView.adapter?.notifyItemChanged(oldSection, "act"); secView.adapter?.notifyItemChanged(i, "act") }
+        findViewById<TextView>(R.id.secTitle).text = sections[i]
+        findViewById<TextView>(R.id.secDesc).text = sectionInfo.getOrElse(i) { "" }
+        sectionJob?.cancel()
+        sectionJob = lifecycleScope.launch {
             if (i == 0) playlistsCache = Repo.db.playlists().all()
             if (i == 4) {
                 val db = Repo.db
@@ -91,12 +110,7 @@ class SettingsActivity : BaseActivity() {
                 // keep the focus on the sections column when browsing sections
                 if (itemsView.hasFocus()) itemsView.post { itemsView.getChildAt(0)?.requestFocus() }
             }
-            if (shownSection != i) {
-                val old = shownSection
-                shownSection = i
-                if (old >= 0) secView.adapter?.notifyItemChanged(old, "act")
-                secView.adapter?.notifyItemChanged(i, "act")
-            }
+            shownSection = i
         }
     }
 
@@ -414,13 +428,13 @@ class SettingsActivity : BaseActivity() {
             object : RecyclerView.ViewHolder(LayoutInflater.from(parent.context).inflate(R.layout.item_category, parent, false)) {}
         override fun getItemCount() = sections.size
         override fun onBindViewHolder(h: RecyclerView.ViewHolder, pos: Int, payloads: MutableList<Any>) {
-            if (payloads.isNotEmpty()) { h.itemView.isActivated = pos == section; return }
+            if (payloads.isNotEmpty()) { h.itemView.isActivated = pos == section && !secView.hasFocus(); return }
             onBindViewHolder(h, pos)
         }
         override fun onBindViewHolder(h: RecyclerView.ViewHolder, pos: Int) {
             h.itemView.findViewById<TextView>(R.id.name).text = sections[pos]
             h.itemView.findViewById<TextView>(R.id.count).text = ""
-            h.itemView.isActivated = pos == section
+            h.itemView.isActivated = pos == section && !secView.hasFocus()
             h.itemView.setOnFocusChangeListener { _, has -> if (has && pos != section) showSection(pos) }
             h.itemView.setOnClickListener { showSection(pos); itemsView.post { itemsView.getChildAt(0)?.requestFocus() } }
             h.itemView.setOnKeyListener { _, k, e ->

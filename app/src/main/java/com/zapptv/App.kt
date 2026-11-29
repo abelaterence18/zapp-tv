@@ -30,7 +30,8 @@ class App : Application(), ImageLoaderFactory {
         Prefs.init(this)
         Repo.init(this)
         PlayerHub.init(this)
-        try { Scheduler.schedule(this) } catch (_: Exception) {}
+        // background scheduling does not need to hold up the first screen
+        Thread { try { Scheduler.schedule(this) } catch (_: Exception) {} }.apply { priority = Thread.MIN_PRIORITY }.start()
     }
 
     /** Image loading tuned for low-memory TV boxes: RGB_565, small caches, shared HTTP client. */

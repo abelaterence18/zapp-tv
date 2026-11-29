@@ -1,0 +1,12 @@
+# Compile all of Zapp ahead of time (small app): no warm-up stutter in lists, zapping and menus on slow boxes
+HSPLcom/zapptv/**;->**(**)**
+Lcom/zapptv/**;
+HSPLandroidx/recyclerview/widget/**;->**(**)**
+Landroidx/recyclerview/widget/**;
+HSPLandroidx/paging/**;->**(**)**
+Landroidx/paging/**;
+HSPLandroidx/media3/exoplayer/**;->**(**)**
+Landroidx/media3/exoplayer/**;
+HSPLandroidx/media3/ui/**;->**(**)**
+HSPLcoil/**;->**(**)**
+Lcoil/**;
