@@ -349,9 +349,9 @@ class LiveActivity : BaseActivity() {
         val hidden = Prefs.hiddenCats.split('\n').toSet()
         val real = Repo.db.categories().list(pl.id, Kind.LIVE).filter { "${pl.id}:${it.catId}" !in hidden }
         val virtual = listOf(
-            Category(pl.id, Kind.LIVE, CAT_ALL, "All channels", -3, pl.liveCount),
+            Category(pl.id, Kind.LIVE, CAT_ALL, "All Channels", -3, pl.liveCount),
             Category(pl.id, Kind.LIVE, CAT_FAV, "★ Favourites", -2, favIds.size),
-            Category(pl.id, Kind.LIVE, CAT_RECENT, "Recently watched", -1, 0)
+            Category(pl.id, Kind.LIVE, CAT_RECENT, "Recently Watched", -1, 0)
         )
         cats = virtual + real
         catAdapter.notifyDataSetChanged()
@@ -407,6 +407,7 @@ class LiveActivity : BaseActivity() {
     }
 
     private fun focusChannelAt(pos: Int) {
+        (chView.layoutManager as CenterLayoutManager).snapUntil = System.currentTimeMillis() + 400
         chView.post {
             // keep the channel in the middle of the list, not stuck at the bottom edge
             val itemH = dp(56)
@@ -536,6 +537,7 @@ class LiveActivity : BaseActivity() {
                 tags.add(when { h >= 2000 -> "4K"; h >= 1400 -> "1440p"; h >= 1000 -> "1080p"; h >= 700 -> "720p"; h >= 560 -> "576p"; else -> "${v.height}p" })
                 if (v.frameRate > 0) tags.add("${Math.round(v.frameRate)} FPS")
             }
+            if (v != null && v.height > 0) playing?.let { Prefs.setQuality(it.streamId, tags.filter { t -> t != "REPLAY" }.joinToString(" · ")) }
             if (a != null && a.channelCount > 0) tags.add(when { a.channelCount >= 6 -> "5.1"; a.channelCount == 1 -> "MONO"; else -> "STEREO" })
             for (t in tags) box.addView(TextView(this).apply {
                 text = t; textSize = 11f; setTypeface(null, android.graphics.Typeface.BOLD)
@@ -761,6 +763,7 @@ class LiveActivity : BaseActivity() {
                 v.findViewById<ImageView>(R.id.logo).load(c.logo.ifEmpty { null }) { crossfade(false); size(300, 160); scale(coil.size.Scale.FIT); error(R.drawable.ic_tv) }
                 val n = EpgRepo.cachedNow(c.epgId)
                 v.findViewById<TextView>(R.id.name).text = n?.title ?: c.name
+                v.findViewById<TextView>(R.id.quality).apply { text = Prefs.quality(c.streamId); show(text.isNotEmpty()) }
                 v.findViewById<ProgressBar>(R.id.prog).apply { show(n != null); progress = n?.let { EpgRepo.progress(it) } ?: 0 }
                 v.setOnClickListener {
                     closePanel(); infoHide?.cancel()
@@ -993,7 +996,6 @@ class LiveActivity : BaseActivity() {
                 toast(if (isFav) "Removed from favourites" else "Added to favourites")
             }; Unit
         })
-        acts.add("📅   TV guide for this channel" to { openGuide(ch) })
         acts.add("🔊   Audio track" to { TrackUi.audio(this) })
         acts.add("💬   Subtitles" to { TrackUi.subtitles(this) })
         acts.add("▭   Aspect ratio" to {
@@ -1229,7 +1231,9 @@ class LiveActivity : BaseActivity() {
                 }
             }
             h.itemView.setOnKeyListener { _, k, e ->
-                if (e.action == KeyEvent.ACTION_DOWN && k == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                if (e.action == KeyEvent.ACTION_DOWN && k == KeyEvent.KEYCODE_DPAD_UP && h.bindingAdapterPosition == 0 && mode == BROWSE) {
+                    findViewById<View>(R.id.liveSearchBtn).requestFocus(); true
+                } else if (e.action == KeyEvent.ACTION_DOWN && k == KeyEvent.KEYCODE_DPAD_RIGHT) {
                     catSelectJob?.cancel()
                     if (c.catId != browseCat) selectCategory(c.catId, focusList = true)
                     else lifecycleScope.launch { val p = positionOf(playing, browseCat); focusChannelAt(if (p >= 0) p else firstVisible()) }
@@ -1271,7 +1275,7 @@ class LiveActivity : BaseActivity() {
                 val pos = vh.bindingAdapterPosition
                 when {
                     k == KeyEvent.KEYCODE_DPAD_LEFT && !searching -> { focusCurrentFolder(); true }
-                    k == KeyEvent.KEYCODE_DPAD_UP && pos == 0 -> true
+                    k == KeyEvent.KEYCODE_DPAD_UP && pos == 0 -> { if (mode == BROWSE && !searching) findViewById<View>(R.id.liveSearchBtn).requestFocus(); true }
                     k == KeyEvent.KEYCODE_DPAD_DOWN && pos == chAdapter.itemCount - 1 -> true
                     else -> false
                 }

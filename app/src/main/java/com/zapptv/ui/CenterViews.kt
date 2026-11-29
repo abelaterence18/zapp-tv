@@ -16,10 +16,12 @@ import androidx.recyclerview.widget.RecyclerView
  * so you always see the next channels below (and above) the one you are on.
  */
 class CenterLayoutManager(ctx: Context) : LinearLayoutManager(ctx) {
+    /** while set, focus placed by the app snaps into place instead of gliding (no up/down wobble when a menu opens) */
+    var snapUntil = 0L
     override fun requestChildRectangleOnScreen(parent: RecyclerView, child: View, rect: Rect, immediate: Boolean, focusedChildVisible: Boolean): Boolean {
         val dy = (child.top + child.height / 2) - parent.height / 2
         if (dy == 0) return false
-        if (immediate) parent.scrollBy(0, dy) else parent.smoothScrollBy(0, dy)
+        if (immediate || System.currentTimeMillis() < snapUntil) parent.scrollBy(0, dy) else parent.smoothScrollBy(0, dy)
         return true
     }
 }

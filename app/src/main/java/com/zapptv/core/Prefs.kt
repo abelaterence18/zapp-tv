@@ -129,4 +129,7 @@ object Prefs {
         o.optString("__osPass").takeIf { it.isNotEmpty() }?.let { osPassEnc = CryptoBox.encrypt(it) }
         o.optString("__pin").takeIf { it.isNotEmpty() }?.let { parentalPinEnc = CryptoBox.encrypt(it) }
     }
+    /** last seen picture quality per channel, e.g. "1080p · 50 FPS · STEREO" */
+    fun quality(id: String): String = sp.getString("q_$id", "") ?: ""
+    fun setQuality(id: String, q: String) { if (q.isNotEmpty() && quality(id) != q) sp.edit().putString("q_$id", q).apply() }
 }

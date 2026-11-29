@@ -155,7 +155,7 @@
                 <LinearLayout android:id="@+id/cardRow" android:layout_width="wrap_content" android:layout_height="wrap_content" android:orientation="horizontal"
                     android:clipChildren="false" android:paddingTop="6dp" android:paddingBottom="6dp">
                     <LinearLayout android:id="@+id/btnLive" style="@style/ZInfoCard" android:visibility="gone">
-                        <View android:layout_width="16dp" android:layout_height="16dp" android:background="@drawable/red_dot" />
+                        <View android:layout_width="12dp" android:layout_height="12dp" android:layout_marginTop="4dp" android:background="@drawable/red_dot" />
                         <TextView style="@style/ZInfoCardText" android:text="Back to live" />
                     </LinearLayout>
                     <LinearLayout android:id="@+id/btnGuide" style="@style/ZInfoCard">

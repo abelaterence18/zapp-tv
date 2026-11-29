@@ -71,7 +71,7 @@ class GuideActivity : BaseActivity() {
         lifecycleScope.launch {
             pl = Repo.active() ?: run { finish(); return@launch }
             cats = listOf(
-                Category(pl.id, Kind.LIVE, LiveActivity.CAT_ALL, "All channels", 0, 0),
+                Category(pl.id, Kind.LIVE, LiveActivity.CAT_ALL, "All Channels", 0, 0),
                 Category(pl.id, Kind.LIVE, LiveActivity.CAT_FAV, "★ Favourites", 0, 0)
             ) + Repo.db.categories().list(pl.id, Kind.LIVE)
             if (Repo.db.epg().programmeCount() == 0) info.text = "No TV guide data yet. It loads automatically after a playlist update, or go to Settings → TV Guide → Update now."
@@ -95,7 +95,7 @@ class GuideActivity : BaseActivity() {
     private fun updateDay() { findViewById<TextView>(R.id.dayLabel).text = Fmt.day(st.start + step) }
 
     private fun load() {
-        findViewById<Button>(R.id.catBtn).text = cats.firstOrNull { it.catId == cat }?.name ?: "All channels"
+        findViewById<Button>(R.id.catBtn).text = cats.firstOrNull { it.catId == cat }?.name ?: "All Channels"
         pageJob?.cancel()
         val pid = pl.id
         val d = Repo.db.live()

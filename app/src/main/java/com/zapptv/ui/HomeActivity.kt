@@ -267,11 +267,11 @@ class HomeActivity : BaseActivity() {
             plInfo.setTextColor(if (days in 0..7) 0xFFFFB74D.toInt() else attrColor(R.attr.zTextDim))
             lastUpdatedText = Fmt.ago(p.lastUpdated)
             if (!Importer.state.value.running && !EpgImporter.state.value.running) status.text = statusIdle()
-            findViewById<TextView>(R.id.countLive).text = "${"%,d".format(p.liveCount)} channels"
+            findViewById<TextView>(R.id.countLive).text = "${"%,d".format(p.liveCount)} Channels"
             val lm = Repo.db.movies().latest(p.id, 5)
             val ls = Repo.db.series().latest(p.id, 5)
-            fillCard(R.id.tileMovies, "${"%,d".format(p.movieCount)} movies", lm.map { it.cover }, lm.firstOrNull()?.name.orEmpty())
-            fillCard(R.id.tileSeries, "${"%,d".format(p.seriesCount)} series", ls.map { it.cover }, ls.firstOrNull()?.name.orEmpty())
+            fillCard(R.id.tileMovies, "${"%,d".format(p.movieCount)} Movies", lm.map { it.cover }, lm.firstOrNull()?.name.orEmpty())
+            fillCard(R.id.tileSeries, "${"%,d".format(p.seriesCount)} Series", ls.map { it.cover }, ls.firstOrNull()?.name.orEmpty())
         }
     }
 

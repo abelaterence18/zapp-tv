@@ -1,13 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- recently watched channel: logo, what is on, last seen quality / FPS -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:layout_width="170dp" android:layout_height="118dp" android:layout_marginEnd="12dp" android:background="@drawable/info_card_bg"
+    android:layout_width="136dp" android:layout_height="78dp" android:layout_marginEnd="10dp" android:background="@drawable/info_card_bg"
     android:focusable="true" android:clickable="true" android:stateListAnimator="@animator/focus_lift">
-    <ImageView android:id="@+id/logo" android:layout_width="match_parent" android:layout_height="match_parent" android:layout_marginBottom="30dp"
-        android:padding="14dp" android:scaleType="fitCenter" />
+    <ImageView android:id="@+id/logo" android:layout_width="match_parent" android:layout_height="match_parent" android:layout_marginTop="4dp"
+        android:layout_marginBottom="24dp" android:paddingStart="16dp" android:paddingEnd="16dp" android:paddingTop="6dp" android:scaleType="fitCenter" />
+    <TextView android:id="@+id/quality" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_gravity="top|end"
+        android:layout_marginTop="5dp" android:layout_marginEnd="5dp" android:background="@drawable/quality_chip"
+        android:paddingStart="4dp" android:paddingEnd="4dp" android:textColor="#E6FFFFFF" android:textSize="8sp" android:textStyle="bold" android:visibility="gone" />
     <TextView android:id="@+id/name" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_gravity="bottom"
-        android:layout_marginStart="10dp" android:layout_marginEnd="10dp" android:layout_marginBottom="12dp" android:singleLine="true" android:ellipsize="end"
-        android:textColor="#CCFFFFFF" android:textSize="12sp" />
-    <ProgressBar android:id="@+id/prog" style="?android:attr/progressBarStyleHorizontal" android:layout_width="match_parent" android:layout_height="3dp"
-        android:layout_gravity="bottom" android:layout_marginStart="10dp" android:layout_marginEnd="10dp" android:layout_marginBottom="6dp"
+        android:layout_marginStart="8dp" android:layout_marginEnd="8dp" android:layout_marginBottom="9dp" android:singleLine="true" android:ellipsize="end"
+        android:gravity="center" android:textColor="#CCFFFFFF" android:textSize="10sp" />
+    <ProgressBar android:id="@+id/prog" style="?android:attr/progressBarStyleHorizontal" android:layout_width="match_parent" android:layout_height="2dp"
+        android:layout_gravity="bottom" android:layout_marginStart="8dp" android:layout_marginEnd="8dp" android:layout_marginBottom="5dp"
         android:max="100" android:progressDrawable="@drawable/progress_mini" />
 </FrameLayout>
