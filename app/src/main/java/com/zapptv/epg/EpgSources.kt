@@ -13,7 +13,7 @@ import java.security.MessageDigest
 object EpgSources {
     const val PROVIDER = "provider"; const val PRESET = "preset"; const val URL = "url"
 
-    data class Entry(val type: String, val value: String, val enabled: Boolean = true)
+    data class Entry(val type: String, val value: String, val enabled: Boolean = true, val name: String = "")
 
     /** A concrete downloadable source. key is stable and prefixes every guide channel id. */
     data class Source(val key: String, val url: String, val country: String, val label: String, val priority: Int)
@@ -25,7 +25,7 @@ object EpgSources {
                 val a = JSONArray(raw)
                 return MutableList(a.length()) { i ->
                     val o = a.getJSONObject(i)
-                    Entry(o.optString("t"), o.optString("v"), o.optBoolean("e", true))
+                    Entry(o.optString("t"), o.optString("v"), o.optBoolean("e", true), o.optString("n"))
                 }
             } catch (_: Exception) {}
         }
@@ -40,7 +40,7 @@ object EpgSources {
 
     fun save(list: List<Entry>) {
         val a = JSONArray()
-        list.forEach { a.put(JSONObject().put("t", it.type).put("v", it.value).put("e", it.enabled)) }
+        list.forEach { a.put(JSONObject().put("t", it.type).put("v", it.value).put("e", it.enabled).put("n", it.name)) }
         Prefs.epgSourceList = a.toString()
         // keep the country preference used by the matcher in sync
         Prefs.epgCountries = list.filter { it.type == PRESET && it.enabled && it.value.length == 2 }.joinToString(",") { it.value }
@@ -52,16 +52,24 @@ object EpgSources {
         else -> e.value.removePrefix("https://").removePrefix("http://").let { if (it.length > 48) it.take(45) + "…" else it }
     }
 
-    /** Friendly name + detail line for lists: "myepg.app" / "https://myepg.app/…/guide.xml.gz". */
-    fun nice(e: Entry): Pair<String, String> = when (e.type) {
-        PROVIDER -> "My provider's guide" to "Included with your playlist login"
-        PRESET -> (EpgPresets.byCode(e.value)?.name ?: e.value) to "Free country guide (epgshare01)"
+    /** Friendly name + detail line for lists, e.g. "Myepg guide 2" / "myepg.top  ·  …/gRUwNb4rk". */
+    fun nice(e: Entry, all: List<Entry> = list()): Pair<String, String> = when (e.type) {
+        PROVIDER -> (e.name.ifEmpty { "My provider's guide" }) to "Included with your playlist login"
+        PRESET -> (e.name.ifEmpty { EpgPresets.byCode(e.value)?.name ?: e.value }) to "Free country guide"
         else -> {
-            val host = try { java.net.URI(e.value).host.orEmpty().removePrefix("www.") } catch (_: Exception) { "" }
-            val file = e.value.substringBefore('?').substringAfterLast('/')
-            (host.ifEmpty { "Custom guide" } + if (file.isNotEmpty() && file.length < 40) "  ·  $file" else "") to e.value
+            val host = hostOf(e.value)
+            val tail = e.value.substringBefore('?').trimEnd('/').substringAfterLast('/')
+            val sub = host.ifEmpty { "link" } + if (tail.isNotEmpty() && tail != host) "  ·  …/$tail" else ""
+            if (e.name.isNotEmpty()) e.name to sub
+            else {
+                val base = host.substringBeforeLast('.').substringAfterLast('.').replaceFirstChar { it.uppercase() }.ifEmpty { "Custom" } + " guide"
+                val same = all.filter { it.type == URL && it.name.isEmpty() && hostOf(it.value) == host }
+                (if (same.size > 1) "$base ${same.indexOfFirst { it.value == e.value } + 1}" else base) to sub
+            }
         }
     }
+
+    private fun hostOf(u: String) = try { java.net.URI(u).host.orEmpty().removePrefix("www.") } catch (_: Exception) { "" }
 
     private fun short(s: String): String {
         val d = MessageDigest.getInstance("MD5").digest(s.toByteArray())

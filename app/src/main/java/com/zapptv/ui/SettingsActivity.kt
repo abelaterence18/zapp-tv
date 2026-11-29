@@ -166,7 +166,7 @@ class SettingsActivity : BaseActivity() {
             SItem("Status", { epgStats }) {},
             SItem("Guide sources & priority", {
                 val on = EpgSources.list().filter { it.enabled }
-                if (on.isEmpty()) "None" else on.mapIndexed { n, e -> (if (n == 0) "PRIMARY: " else if (n == 1) "secondary: " else "backup: ") + EpgSources.nice(e).first }.take(3).joinToString("   •   ")
+                if (on.isEmpty()) "None" else on.mapIndexed { n, e -> (if (n == 0) "Primary: " else if (n == 1) "Secondary: " else "Backup: ") + EpgSources.nice(e, on).first }.take(3).joinToString("   •   ")
             }) { manageSources() },
             SItem("+  Add guide link (XMLTV URL)", { "Any .xml or .xml.gz link – add as many as you like" }) { addGuideLink() },
             SItem("+  Add free country guide", { "Generated per country – UK, Italy, Spain, Germany, France…" }) {
@@ -265,11 +265,11 @@ class SettingsActivity : BaseActivity() {
         if (l.isEmpty()) { toast("No guide sources yet – add a link or a country guide"); return }
         var rank = 0
         val rows = l.map { e ->
-            val (title, sub) = EpgSources.nice(e)
+            val (title, sub) = EpgSources.nice(e, l)
             if (!e.enabled) Dialogs.Row(title, sub, "Off", Dialogs.BADGE_DIM, rank = "–")
             else {
                 val r = rank++
-                val badge = when (r) { 0 -> "PRIMARY"; 1 -> "secondary"; else -> "backup" }
+                val badge = when (r) { 0 -> "Primary"; 1 -> "Secondary"; else -> "Backup" }
                 Dialogs.Row(title, sub, badge, if (r == 0) Dialogs.BADGE_PRIMARY else Dialogs.BADGE_OUTLINE, rank = "${r + 1}")
             }
         }
@@ -279,16 +279,23 @@ class SettingsActivity : BaseActivity() {
                 if (w > 0) add("Make primary")
                 if (w > 0) add("Move up")
                 if (w < l.size - 1) add("Move down")
+                add("Rename")
                 add(if (e.enabled) "Turn off" else "Turn on")
                 add(if (e.type == EpgSources.PROVIDER) "Remove (turns it off)" else "Remove")
             }
-            Dialogs.choose(this, EpgSources.nice(e).first, acts) { a ->
+            Dialogs.choose(this, EpgSources.nice(e, l).first, acts) { a ->
                 var at = w
                 when (acts[a]) {
                     "Make primary" -> { l.removeAt(w); l.add(0, e); at = 0 }
                     "Move up" -> { l.removeAt(w); l.add(w - 1, e); at = w - 1 }
                     "Move down" -> { l.removeAt(w); l.add(w + 1, e); at = w + 1 }
                     "Turn off", "Turn on" -> l[w] = e.copy(enabled = !e.enabled)
+                    "Rename" -> {
+                        Dialogs.input(this, "Name for this guide", EpgSources.nice(e, l).first) { n ->
+                            l[w] = e.copy(name = n.trim()); EpgSources.save(l); refresh(); manageSources(w)
+                        }
+                        return@choose
+                    }
                     else -> if (e.type == EpgSources.PROVIDER) { l[w] = e.copy(enabled = false); toast("Provider guide turned off (it cannot be removed)") } else { l.removeAt(w); at = 0 }
                 }
                 EpgSources.save(l)

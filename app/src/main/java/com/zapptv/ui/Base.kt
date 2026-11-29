@@ -178,8 +178,8 @@ object Dialogs {
                     show(r.badge.isNotEmpty()); text = r.badge
                     when (r.badgeStyle) {
                         BADGE_PRIMARY -> { setBackgroundResource(R.drawable.role_primary); setTypeface(null, android.graphics.Typeface.BOLD); alpha = 1f }
-                        BADGE_OUTLINE -> { setBackgroundResource(R.drawable.role_outline); setTypeface(null, android.graphics.Typeface.NORMAL); alpha = 1f }
-                        else -> { setBackgroundResource(R.drawable.role_outline); setTypeface(null, android.graphics.Typeface.NORMAL); alpha = 0.55f }
+                        BADGE_OUTLINE -> { setBackgroundResource(R.drawable.role_outline); setTypeface(null, android.graphics.Typeface.BOLD); alpha = 1f }
+                        else -> { setBackgroundResource(R.drawable.role_outline); setTypeface(null, android.graphics.Typeface.BOLD); alpha = 0.5f }
                     }
                 }
                 v.setOnClickListener { dialog?.dismiss(); onPick(pos) }
