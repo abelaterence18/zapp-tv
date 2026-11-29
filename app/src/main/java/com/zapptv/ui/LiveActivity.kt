@@ -126,7 +126,15 @@ class LiveActivity : BaseActivity() {
             override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
             override fun afterTextChanged(e: android.text.Editable?) { runSearch(e?.toString().orEmpty()) }
         })
-        q.setOnEditorActionListener { _, _, _ -> chView.post { chView.getChildAt(0)?.requestFocus() }; true }
+        // leaving the search box (DOWN to the results) always closes the keyboard
+        q.setOnFocusChangeListener { _, has ->
+            if (!has) (getSystemService(INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager).hideSoftInputFromWindow(q.windowToken, 0)
+        }
+        q.setOnEditorActionListener { _, _, _ ->
+            (getSystemService(INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager).hideSoftInputFromWindow(q.windowToken, 0)
+            q.clearFocus()
+            chView.post { chView.getChildAt(0)?.requestFocus() }; true
+        }
         catsView.setItemViewCacheSize(20)
         chView.layoutManager = CenterLayoutManager(this)
         chView.adapter = chAdapter
@@ -220,7 +228,9 @@ class LiveActivity : BaseActivity() {
 
     // ------------------------------------------------------------------ modes & layout
     private fun setMode(m: Int) {
+        val numbersChange = (mode == BROWSE) != (m == BROWSE)
         mode = m
+        if (numbersChange) chAdapter.notifyItemRangeChanged(0, chAdapter.itemCount, "mode")
         suppressCatFocusUntil = System.currentTimeMillis() + 500
         if (m != GUIDE) findViewById<View>(R.id.guideView).show(false)
         when (m) {
@@ -353,7 +363,7 @@ class LiveActivity : BaseActivity() {
         setOffline(offline, s)
         if (offline) { statusBox.show(false); return }
         when (s.state) {
-            PStatus.RECONNECTING -> { statusBox.show(true); statusText.show(true); statusText.text = "Reconnecting… ${s.attempt}" }
+            PStatus.RECONNECTING -> { statusBox.show(true); statusText.show(true); statusText.text = "Reconnecting…" }
             PStatus.ERROR -> { statusBox.show(true); statusText.show(true); statusText.text = s.message }
             // while a channel starts: only a tiny spinner in the corner, the last picture stays on screen
             PStatus.LOADING -> { statusBox.show(mode == FULL || mode == OVERLAY); statusText.show(false) }
@@ -1252,7 +1262,9 @@ class LiveActivity : BaseActivity() {
                 }
             }
             h.itemView.setOnKeyListener { _, k, e ->
-                if (e.action == KeyEvent.ACTION_DOWN && k == KeyEvent.KEYCODE_DPAD_UP && h.bindingAdapterPosition == 0 && mode == BROWSE) {
+                val fast = holdStep(e, k)
+                if (fast != 0) { jumpTo(catsView, (h.bindingAdapterPosition + fast).coerceIn(0, cats.size - 1)); true }
+                else if (e.action == KeyEvent.ACTION_DOWN && k == KeyEvent.KEYCODE_DPAD_UP && h.bindingAdapterPosition == 0 && mode == BROWSE) {
                     findViewById<View>(R.id.liveSearchBtn).requestFocus(); true
                 } else if (e.action == KeyEvent.ACTION_DOWN && k == KeyEvent.KEYCODE_DPAD_RIGHT) {
                     catSelectJob?.cancel()
@@ -1262,6 +1274,22 @@ class LiveActivity : BaseActivity() {
                 } else false
             }
         }
+    }
+
+    /** Holding UP / DOWN: after 2 s the list moves 3 rows per step, after 4 s 8 rows – to reach the bottom folders quickly. */
+    private fun holdStep(e: KeyEvent, k: Int): Int {
+        if (e.action != KeyEvent.ACTION_DOWN || e.repeatCount == 0) return 0
+        val dir = when (k) { KeyEvent.KEYCODE_DPAD_DOWN -> 1; KeyEvent.KEYCODE_DPAD_UP -> -1; else -> return 0 }
+        val held = e.eventTime - e.downTime
+        return when { held > 4000 -> 8 * dir; held > 2000 -> 3 * dir; else -> 0 }
+    }
+
+    private fun jumpTo(rv: RecyclerView, target: Int) {
+        val lm = rv.layoutManager as LinearLayoutManager
+        (lm as? CenterLayoutManager)?.snapUntil = System.currentTimeMillis() + 250
+        rv.findViewHolderForAdapterPosition(target)?.itemView?.let { it.requestFocus(); return }
+        lm.scrollToPositionWithOffset(target, rv.height / 2 - dp(28))
+        rv.post { rv.findViewHolderForAdapterPosition(target)?.itemView?.requestFocus() }
     }
 
     private fun firstVisible(): Int = (chView.layoutManager as LinearLayoutManager).findFirstVisibleItemPosition().coerceAtLeast(0)
@@ -1294,7 +1322,9 @@ class LiveActivity : BaseActivity() {
             vh.itemView.setOnKeyListener { _, k, e ->
                 if (e.action != KeyEvent.ACTION_DOWN) return@setOnKeyListener false
                 val pos = vh.bindingAdapterPosition
+                val fast = holdStep(e, k)
                 when {
+                    fast != 0 -> { jumpTo(chView, (pos + fast).coerceIn(0, chView.adapter!!.itemCount - 1)); true }
                     k == KeyEvent.KEYCODE_DPAD_LEFT && !searching -> { focusCurrentFolder(); true }
                     k == KeyEvent.KEYCODE_DPAD_UP && pos == 0 -> { if (mode == BROWSE && !searching) findViewById<View>(R.id.liveSearchBtn).requestFocus(); true }
                     k == KeyEvent.KEYCODE_DPAD_DOWN && pos == chAdapter.itemCount - 1 -> true
@@ -1307,6 +1337,7 @@ class LiveActivity : BaseActivity() {
         override fun onBindViewHolder(h: VH, pos: Int, payloads: MutableList<Any>) {
             val ch = getItem(pos)
             if (payloads.isNotEmpty() && ch != null) {
+                h.num.show(mode != BROWSE)
                 h.on.show(ch.streamId == playing?.streamId)
                 h.fav.show(ch.streamId in favIds)
                 return
@@ -1324,6 +1355,7 @@ class LiveActivity : BaseActivity() {
                 return
             }
             h.num.text = ch.num.toString()
+            h.num.show(mode != BROWSE)
             h.name.text = ch.name
             h.archive.show(CatchUp.available(ch))
             h.fav.show(ch.streamId in favIds)

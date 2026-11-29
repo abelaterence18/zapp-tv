@@ -172,7 +172,11 @@ object PlayerHub {
         }
     }
 
+    private var lastRendered = -1L
+    private var renderedAt = 0L
+
     private fun expectFrame() {
+        lastRendered = -1L; renderedAt = System.currentTimeMillis()
         measuredFps = 0; fpsFrames = -1; frameSeen = false; frameWaitSince = System.currentTimeMillis(); blackFixes = 0; ensureWatchdog() }
 
     private fun hasVideo(p: ExoPlayer) = try { p.currentTracks.isTypeSelected(C.TRACK_TYPE_VIDEO) } catch (_: Exception) { false }
@@ -216,7 +220,9 @@ object PlayerHub {
         else -> e.errorCodeName
     }
 
+    private var retryPending = false
     private val retryRunnable = Runnable {
+        retryPending = false
         val p = exo ?: return@Runnable
         val item = current ?: return@Runnable
         if (isLive) p.setMediaItem(item) else p.setMediaItem(item, lastPos)
@@ -252,6 +258,7 @@ object PlayerHub {
         attempts++
         _status.value = PStatus(PStatus.RECONNECTING, attempts, reason)
         handler.removeCallbacks(retryRunnable)
+        retryPending = true
         val delay = if (attempts == 1) 300L else minOf(1000L * (attempts - 1), 5000L)
         handler.postDelayed(retryRunnable, delay)
     }
@@ -263,14 +270,23 @@ object PlayerHub {
                 val now = System.currentTimeMillis()
                 when (p.playbackState) {
                     Player.STATE_BUFFERING -> {
-                        if (bufferingSince > 0 && now - bufferingSince > Prefs.stallTimeoutSec * 1000L &&
-                            _status.value.state != PStatus.RECONNECTING) {
+                        if (bufferingSince > 0 && now - bufferingSince > Prefs.stallTimeoutSec * 1000L && !retryPending) {
                             bufferingSince = now
                             retry("Stream stalled")
                         }
                     }
                     Player.STATE_READY -> {
                         if (p.isPlaying) sampleFps(p, now)
+                        // frozen picture with sound still going: no new video frame for 6 s -> reconnect
+                        if (p.isPlaying && hasVideo(p)) {
+                            val c = p.videoDecoderCounters
+                            if (c != null) {
+                                c.ensureUpdated()
+                                val r = c.renderedOutputBufferCount.toLong()
+                                if (r != lastRendered) { lastRendered = r; renderedAt = now }
+                                else if (renderedAt > 0 && measuredFps >= 10 && now - renderedAt > 6000 && !retryPending) { renderedAt = now; retry("Picture froze") }
+                            }
+                        } else renderedAt = now
                         if (!frameSeen && frameWaitSince > 0 && now - frameWaitSince > 3500 && p.isPlaying && hasVideo(p) && blackFixes < 2) {
                             blackFixes++; frameWaitSince = now
                             reopen()

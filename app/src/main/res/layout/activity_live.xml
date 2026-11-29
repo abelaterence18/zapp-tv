@@ -44,9 +44,7 @@
                 android:background="@drawable/button_bg" android:focusable="true" android:clickable="true" android:gravity="center"
                 android:stateListAnimator="@animator/focus_lift_small" android:paddingStart="16dp" android:paddingEnd="18dp"
                 android:drawableStart="@drawable/ic_search_small" android:drawablePadding="8dp"
-                android:text="Search channels" android:textColor="?attr/zText" android:textSize="14sp" />
-            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginEnd="18dp"
-                android:text="MENU options  •  0-9 number" android:textColor="?attr/zTextDim" android:textSize="12sp" />
+                android:text="Search Channels" android:textColor="?attr/zText" android:textSize="14sp" />
             <TextClock style="@style/ZHeaderClock" />
         </LinearLayout>
 
@@ -114,7 +112,7 @@
         android:textColor="#FFFFFFFF" android:textSize="13sp" android:textStyle="bold" android:visibility="gone" />
 
     <LinearLayout android:id="@+id/infoBar" android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:layout_gravity="bottom" android:background="@drawable/info_panel_bg" android:orientation="vertical"
+        android:layout_gravity="bottom" android:background="@drawable/info_panel_bg" android:orientation="vertical" android:clipChildren="false" android:clipToPadding="false"
         android:paddingStart="48dp" android:paddingTop="80dp" android:paddingEnd="48dp" android:paddingBottom="26dp" android:visibility="gone">
         <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal">
             <ImageView android:id="@+id/infoLogo" android:layout_width="150dp" android:layout_height="92dp" android:scaleType="fitCenter"
@@ -147,11 +145,12 @@
             <TextClock style="@style/ZHeaderClock" android:layout_marginStart="18dp" android:layout_gravity="top" android:textColor="#FFFFFFFF" android:textSize="26sp" />
         </LinearLayout>
         <!-- expanded part (OK): timeline and the card row (guide, history, recent channels) -->
-        <LinearLayout android:id="@+id/infoMore" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:visibility="gone">
+        <LinearLayout android:id="@+id/infoMore" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:clipChildren="false" android:clipToPadding="false" android:visibility="gone">
             <com.zapptv.ui.TimelineBar android:id="@+id/timeline" android:layout_width="match_parent" android:layout_height="62dp" android:layout_marginTop="8dp"
                 android:focusable="true" />
-            <HorizontalScrollView android:id="@+id/cardScroll" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="10dp"
-                android:clipChildren="false" android:clipToPadding="false" android:scrollbars="none" android:overScrollMode="never">
+            <HorizontalScrollView android:id="@+id/cardScroll" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="2dp"
+                android:clipChildren="false" android:clipToPadding="false" android:scrollbars="none" android:overScrollMode="never"
+                android:paddingTop="10dp" android:paddingBottom="10dp" android:paddingStart="8dp" android:paddingEnd="8dp">
                 <LinearLayout android:id="@+id/cardRow" android:layout_width="wrap_content" android:layout_height="wrap_content" android:orientation="horizontal"
                     android:clipChildren="false" android:paddingTop="6dp" android:paddingBottom="6dp">
                     <LinearLayout android:id="@+id/btnLive" style="@style/ZInfoCard" android:visibility="gone">
