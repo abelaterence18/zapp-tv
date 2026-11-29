@@ -180,7 +180,18 @@ class HomeActivity : BaseActivity() {
             val ch = if (id.isNotEmpty()) Repo.db.live().get(p.id, id) else null
             val icon = findViewById<View>(R.id.liveIcon)
             val badge = findViewById<View>(R.id.liveBadge)
-            if (ch == null) { icon.show(true); badge.show(false); findViewById<TextView>(R.id.liveName).text = "Open Live TV"; return@launch }
+            if (ch == null) {
+                // clean empty state with a gently pulsing play button
+                icon.show(true); badge.show(false)
+                findViewById<TextView>(R.id.liveName).text = ""
+                findViewById<TextView>(R.id.liveNow).text = ""
+                findViewById<View>(R.id.liveProg).show(false)
+                val play = findViewById<View>(R.id.livePlayBig)
+                if (Prefs.animations) play.animate().scaleX(1.08f).scaleY(1.08f).setDuration(900).withEndAction {
+                    play.animate().scaleX(1f).scaleY(1f).setDuration(900).start()
+                }.start()
+                return@launch
+            }
             findViewById<TextView>(R.id.liveName).text = ch.name
             badge.show(true)
             if (Prefs.homePreview) {
@@ -190,7 +201,7 @@ class HomeActivity : BaseActivity() {
                 PlayerHub.player().volume = 1f
                 pv.player = PlayerHub.player()
                 PlayerHub.playLive(Repo.liveUrl(p, ch), ch.name)
-            } else icon.show(true)
+            } else icon.show(false)
             while (true) {
                 val now = com.zapptv.epg.EpgRepo.upcoming(ch.epgId).firstOrNull { it.start <= System.currentTimeMillis() }
                 findViewById<TextView>(R.id.liveNow).text = now?.let { "Now: ${it.title}  •  until ${Fmt.time(it.stop)}" } ?: "Press OK to continue watching"

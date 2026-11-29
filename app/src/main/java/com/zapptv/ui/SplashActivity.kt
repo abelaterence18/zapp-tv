@@ -14,7 +14,7 @@ class SplashActivity : BaseActivity() {
         lifecycleScope.launch {
             val p = Repo.active()
             if (p == null) startActivity(Intent(this@SplashActivity, AddPlaylistActivity::class.java).putExtra("first", true))
-            else startActivity(Intent(this@SplashActivity, HomeActivity::class.java).putExtra("resumeLive", true))
+            else startActivity(Intent(this@SplashActivity, HomeActivity::class.java))
             finish()
         }
     }
