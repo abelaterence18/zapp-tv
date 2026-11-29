@@ -435,6 +435,10 @@ class LiveActivity : BaseActivity() {
 
     private fun focusChannelAt(pos: Int) {
         (chView.layoutManager as CenterLayoutManager).snapUntil = System.currentTimeMillis() + 400
+        // already on screen: move the highlight in one step (no scroll-then-focus twitch)
+        chView.findViewHolderForAdapterPosition(pos)?.itemView?.let { v ->
+            if (v.top >= 0 && v.bottom <= chView.height) { (chView.layoutManager as CenterLayoutManager).holdUntil = System.currentTimeMillis() + 300; v.requestFocus(); chView.postDelayed({ revealPanels() }, 40); return }
+        }
         chView.post {
             // keep the channel in the middle of the list, not stuck at the bottom edge
             val itemH = dp(56)
@@ -1140,10 +1144,11 @@ class LiveActivity : BaseActivity() {
         if (catsView.visibility != View.VISIBLE) catsView.visibility = View.VISIBLE
         suppressCatFocusUntil = System.currentTimeMillis() + 500
         val i = cats.indexOfFirst { it.catId == browseCat }.coerceAtLeast(0)
+        (catsView.layoutManager as CenterLayoutManager).snapUntil = System.currentTimeMillis() + 400
         val vh = catsView.findViewHolderForAdapterPosition(i)
-        if (vh != null) vh.itemView.requestFocus()
+        if (vh != null) { (catsView.layoutManager as CenterLayoutManager).holdUntil = System.currentTimeMillis() + 300; vh.itemView.requestFocus() }
         else {
-            (catsView.layoutManager as LinearLayoutManager).scrollToPositionWithOffset(i, catsView.height / 3)
+            (catsView.layoutManager as LinearLayoutManager).scrollToPositionWithOffset(i, maxOf(0, catsView.height / 2 - dp(26)))
             catsView.post { catsView.findViewHolderForAdapterPosition(i)?.itemView?.requestFocus() }
         }
     }
