@@ -1289,16 +1289,17 @@ class LiveActivity : BaseActivity() {
         return when { held > 4000 -> 8 * dir; held > 2000 -> 3 * dir; else -> 0 }
     }
 
+    /** Moves the highlight several rows at once, but never past the rows already on screen,
+     *  so the selected row is never thrown away while you hold the button. */
     private fun jumpTo(rv: RecyclerView, target: Int) {
-        (rv.layoutManager as? CenterLayoutManager)?.snapUntil = System.currentTimeMillis() + 250
-        rv.findViewHolderForAdapterPosition(target)?.itemView?.let { it.requestFocus(); return }
-        // scroll first (laid out at once), then move the focus – the focus never leaves the list
-        val cur = rv.focusedChild
-        val from = cur?.let { rv.getChildAdapterPosition(it) } ?: return
-        rv.scrollBy(0, (target - from) * (cur.height.takeIf { it > 0 } ?: dp(56)))
-        val v = rv.findViewHolderForAdapterPosition(target)?.itemView
-        if (v != null) v.requestFocus()
-        else rv.findChildViewUnder(rv.width / 2f, rv.height / 2f)?.requestFocus()
+        val lm = rv.layoutManager as LinearLayoutManager
+        val cur = rv.focusedChild ?: return
+        val from = rv.getChildAdapterPosition(cur)
+        if (from == RecyclerView.NO_POSITION) return
+        val to = if (target > from) minOf(target, lm.findLastVisibleItemPosition()) else maxOf(target, lm.findFirstVisibleItemPosition())
+        if (to == RecyclerView.NO_POSITION || to == from) return
+        (lm as? CenterLayoutManager)?.snapUntil = System.currentTimeMillis() + 250
+        rv.findViewHolderForAdapterPosition(to)?.itemView?.requestFocus()
     }
 
     private fun firstVisible(): Int = (chView.layoutManager as LinearLayoutManager).findFirstVisibleItemPosition().coerceAtLeast(0)

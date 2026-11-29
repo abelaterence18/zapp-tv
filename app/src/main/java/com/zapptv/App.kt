@@ -17,6 +17,15 @@ import com.zapptv.player.PlayerHub
 class App : Application(), ImageLoaderFactory {
     override fun onCreate() {
         super.onCreate()
+        // keep the last crash report (Settings → About → Last error) so problems can be fixed precisely
+        val prev = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { t, e ->
+            try {
+                val sw = java.io.StringWriter(); e.printStackTrace(java.io.PrintWriter(sw))
+                java.io.File(filesDir, "last_crash.txt").writeText("Zapp ${BuildConfig.VERSION_NAME}  •  ${java.util.Date()}\n\n$sw")
+            } catch (_: Throwable) {}
+            prev?.uncaughtException(t, e)
+        }
         CryptoBox.init(this)
         Prefs.init(this)
         Repo.init(this)

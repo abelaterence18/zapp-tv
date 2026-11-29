@@ -236,6 +236,14 @@ class SettingsActivity : BaseActivity() {
 
         else -> listOf(
             SItem("Version", { "Zapp ${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE})" }) {},
+            SItem("Last error report", { val f = java.io.File(filesDir, "last_crash.txt"); if (f.exists()) f.readLines().firstOrNull().orEmpty() else "No errors – all good" }) {
+                val f = java.io.File(filesDir, "last_crash.txt")
+                if (!f.exists()) { toast("No errors recorded"); return@SItem }
+                androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Last error")
+                    .setMessage(f.readText().take(3000))
+                    .setPositiveButton("Close", null)
+                    .setNegativeButton("Clear") { _, _ -> f.delete(); refresh() }.show()
+            },
             SItem("Check for app update", { "Download link: github.com/${BuildConfig.REPO_SLUG}/releases" }) {
                 lifecycleScope.launch {
                     val r = AppUpdater.newer()

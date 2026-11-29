@@ -28,6 +28,8 @@ class CenterLayoutManager(ctx: Context) : LinearLayoutManager(ctx) {
         // focus placed by the app on a row that is already fully visible: the list stays still
         if (now < holdUntil && child.top >= 0 && child.bottom <= parent.height) return false
         when {
+            // never scroll in the middle of a layout pass (RecyclerView restoring focus): do it right after
+            parent.isComputingLayout -> parent.post { parent.scrollBy(0, (child.top + child.height / 2) - parent.height / 2) }
             immediate || now < snapUntil -> parent.scrollBy(0, dy)
             // remote key held down / pressed quickly: jump row by row, a glide would fall behind and stutter
             now - lastMove < 140 || parent.scrollState != RecyclerView.SCROLL_STATE_IDLE -> { parent.stopScroll(); parent.scrollBy(0, dy) }
