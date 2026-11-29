@@ -81,6 +81,7 @@ interface MovieDao {
     fun pageContinue(p: Long): PagingSource<Int, Movie>
     @Query("SELECT * FROM movie WHERE playlistId = :p AND search LIKE :q ORDER BY sortIdx LIMIT :limit") suspend fun search(p: Long, q: String, limit: Int): List<Movie>
     @Query("SELECT * FROM movie WHERE playlistId = :p AND streamId = :id") suspend fun get(p: Long, id: String): Movie?
+    @Query("SELECT * FROM movie WHERE playlistId = :p AND cover != '' ORDER BY added DESC LIMIT :n") suspend fun latest(p: Long, n: Int): List<Movie>
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertAll(list: List<Movie>)
     @Query("DELETE FROM movie WHERE playlistId = :p") suspend fun clear(p: Long)
 }
@@ -96,6 +97,7 @@ interface SeriesDao {
     fun pageContinue(p: Long): PagingSource<Int, Series>
     @Query("SELECT * FROM series WHERE playlistId = :p AND search LIKE :q ORDER BY sortIdx LIMIT :limit") suspend fun search(p: Long, q: String, limit: Int): List<Series>
     @Query("SELECT * FROM series WHERE playlistId = :p AND seriesId = :id") suspend fun get(p: Long, id: String): Series?
+    @Query("SELECT * FROM series WHERE playlistId = :p AND cover != '' ORDER BY added DESC LIMIT :n") suspend fun latest(p: Long, n: Int): List<Series>
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertAll(list: List<Series>)
     @Query("DELETE FROM series WHERE playlistId = :p") suspend fun clear(p: Long)
 

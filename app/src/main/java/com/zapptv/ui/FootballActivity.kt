@@ -48,6 +48,7 @@ class FootballActivity : BaseActivity() {
     private var days = 4
     private val adapter = MatchAdapter()
     private var loadJob: Job? = null
+    private var channelsDone = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -88,7 +89,11 @@ class FootballActivity : BaseActivity() {
             buildRows()
             if (matches.isEmpty()) { info.text = "No matches found for these days (check your internet connection or the competitions filter)."; return@launch }
             info.text = "${matches.size} matches • finding channels in your playlist…"
-            hits = Football.findChannels(applicationContext, pl, matches)
+            channelsDone = false
+            hits = try {
+                kotlinx.coroutines.withTimeoutOrNull(60_000) { Football.findChannels(applicationContext, pl, matches) } ?: emptyMap()
+            } catch (e: Exception) { emptyMap() }
+            channelsDone = true
             adapter.notifyDataSetChanged()
             val found = hits.values.count { it.isNotEmpty() }
             val epgNote = if (Prefs.epgLastUpdated == 0L) "  •  Tip: load the TV guide (Settings → TV Guide) for exact channel matches." else ""
@@ -208,7 +213,7 @@ class FootballActivity : BaseActivity() {
             val inf = LayoutInflater.from(g.chips.context)
             if (found.isEmpty()) {
                 val t = inf.inflate(R.layout.item_chip, g.chips, false) as TextView
-                t.text = if (hits.isEmpty()) "Searching…" else "🔍  Find channel"
+                t.text = if (!channelsDone) "Searching…" else "🔍  Find channel"
                 t.setOnClickListener { pickChannel(m) }
                 g.chips.addView(t)
             } else {

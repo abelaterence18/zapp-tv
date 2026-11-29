@@ -84,6 +84,12 @@ class LiveActivity : BaseActivity() {
     private var zapJob: Job? = null
     private var numberBuf = ""
     private var pendingFocusId: String? = null
+    /** focus that arrives on a folder by itself (screen change, programmatic) must not switch folders */
+    private var suppressCatFocusUntil = 0L
+    private var catsFocused = false
+    private var searching = false
+    private val searchAdapter = SearchAdapter()
+    private var searchJob: Job? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -102,6 +108,22 @@ class LiveActivity : BaseActivity() {
 
         catsView.layoutManager = LinearLayoutManager(this)
         catsView.adapter = catAdapter
+        // the "selected folder" marker is hidden while you move through the folders (the focus shows where you are)
+        window.decorView.viewTreeObserver.addOnGlobalFocusChangeListener { _, now ->
+            val inCats = now != null && isInside(now, catsView)
+            if (inCats != catsFocused) {
+                catsFocused = inCats
+                cats.indexOfFirst { it.catId == browseCat }.let { if (it >= 0) catAdapter.notifyItemChanged(it, "act") }
+            }
+        }
+        findViewById<View>(R.id.liveSearchBtn).setOnClickListener { openSearch() }
+        val q = findViewById<android.widget.EditText>(R.id.liveQuery)
+        q.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun afterTextChanged(e: android.text.Editable?) { runSearch(e?.toString().orEmpty()) }
+        })
+        q.setOnEditorActionListener { _, _, _ -> chView.post { chView.getChildAt(0)?.requestFocus() }; true }
         catsView.setItemViewCacheSize(20)
         chView.layoutManager = LinearLayoutManager(this)
         chView.adapter = chAdapter
@@ -130,11 +152,18 @@ class LiveActivity : BaseActivity() {
             selectCategory(startCat, focusList = false)
             if (directId != null) {
                 Repo.db.live().get(pl.id, directId)?.let { ch ->
-                    play(ch, CAT_ALL)
+                    val ctxCat = intent.getStringExtra("playCat") ?: CAT_ALL
+                    if (ctxCat != CAT_ALL && cats.any { it.catId == ctxCat }) selectCategory(ctxCat, focusList = false)
+                    play(ch, ctxCat)
                     if (intent.getBooleanExtra("full", true)) setMode(FULL)
                 }
             } else if (Prefs.resumeLastChannel && Prefs.lastChannel.isNotEmpty()) {
-                Repo.db.live().get(pl.id, Prefs.lastChannel)?.let { play(it, CAT_ALL) }
+                Repo.db.live().get(pl.id, Prefs.lastChannel)?.let { ch ->
+                    val c = Prefs.lastCat.takeIf { lc -> cats.any { it.catId == lc } } ?: CAT_ALL
+                    if (c != browseCat) selectCategory(c, focusList = false)
+                    play(ch, c)
+                    focusPlaying()
+                }
             }
             setMode(mode)
         }
@@ -148,6 +177,7 @@ class LiveActivity : BaseActivity() {
 
     override fun onStart() {
         super.onStart()
+        PlayerHub.player().volume = 1f
         playerView.player = PlayerHub.player()
         if (PlayerHub.current == null) playing?.let { PlayerHub.playLive(Repo.liveUrl(pl, it), it.name) }
     }
@@ -186,11 +216,14 @@ class LiveActivity : BaseActivity() {
     // ------------------------------------------------------------------ modes & layout
     private fun setMode(m: Int) {
         mode = m
+        suppressCatFocusUntil = System.currentTimeMillis() + 1500
         when (m) {
             BROWSE -> {
                 root.setBackgroundResource(R.drawable.bg_screen)
                 panels.show(true); panels.background = null; rightCol.visibility = View.VISIBLE
                 catsView.visibility = View.VISIBLE
+                catsView.setBackgroundResource(R.drawable.panel_bg)
+                findViewById<View>(R.id.chCol).setBackgroundResource(R.drawable.panel_bg)
                 findViewById<View>(R.id.header).visibility = View.VISIBLE
                 placePlayer()
                 infoBar.show(false)
@@ -207,9 +240,11 @@ class LiveActivity : BaseActivity() {
                 panels.show(true)
                 panels.setBackgroundResource(R.drawable.scrim_left)
                 rightCol.visibility = View.INVISIBLE
-                // picture stays visible: only the channel list is shown, over the left part of the video
+                // picture stays visible: a see-through list of the playing folder along the left, full height
                 catsView.visibility = View.GONE
-                findViewById<View>(R.id.header).visibility = View.INVISIBLE
+                catsView.setBackgroundResource(R.drawable.overlay_panel)
+                findViewById<View>(R.id.chCol).setBackgroundResource(R.drawable.overlay_panel)
+                findViewById<View>(R.id.header).visibility = View.GONE
                 infoBar.show(false)
                 focusPlaying()
             }
@@ -340,6 +375,7 @@ class LiveActivity : BaseActivity() {
         playCat = context
         PlayerHub.playLive(Repo.liveUrl(pl, ch), ch.name)
         Prefs.lastChannel = ch.streamId
+        Prefs.lastCat = context
         chAdapter.notifyItemRangeChanged(0, chAdapter.itemCount, "playing")
         updateEpgPanel(ch)
         lifecycleScope.launch {
@@ -427,6 +463,7 @@ class LiveActivity : BaseActivity() {
     // ------------------------------------------------------------------ keys
     private var numberJob: Job? = null
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        if (searching && currentFocus is android.widget.EditText) return super.onKeyDown(keyCode, event)
         val digit = Keys.digit(keyCode)
         if (digit >= 0) {
             numberBuf = (numberBuf + digit).takeLast(5)
@@ -466,16 +503,13 @@ class LiveActivity : BaseActivity() {
 
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
+        if (searching) { closeSearch(); return }
         when (mode) {
             FULL -> { setMode(BROWSE); focusPlaying() }
             OVERLAY -> setMode(FULL)
             else -> if (catsView.hasFocus() || playing == null) super.onBackPressed() else {
                 // first back from the channel list goes to the categories, like most IPTV apps
-                if (chView.hasFocus()) {
-                    val i = cats.indexOfFirst { it.catId == browseCat }
-                    catsView.scrollToPosition(maxOf(i, 0))
-                    catsView.post { catsView.findViewHolderForAdapterPosition(maxOf(i, 0))?.itemView?.requestFocus() }
-                } else super.onBackPressed()
+                if (chView.hasFocus()) focusCurrentFolder() else super.onBackPressed()
             }
         }
     }
@@ -519,6 +553,94 @@ class LiveActivity : BaseActivity() {
         }
     }
 
+    private fun isInside(v: View, parent: View): Boolean {
+        var p: android.view.ViewParent? = v.parent
+        while (p != null) { if (p === parent) return true; p = p.parent }
+        return false
+    }
+
+    /** Moves the focus to the folder you are browsing (never to a random one). */
+    private fun focusCurrentFolder() {
+        if (catsView.visibility != View.VISIBLE) catsView.visibility = View.VISIBLE
+        suppressCatFocusUntil = System.currentTimeMillis() + 1200
+        val i = cats.indexOfFirst { it.catId == browseCat }.coerceAtLeast(0)
+        val vh = catsView.findViewHolderForAdapterPosition(i)
+        if (vh != null) vh.itemView.requestFocus()
+        else {
+            (catsView.layoutManager as LinearLayoutManager).scrollToPositionWithOffset(i, catsView.height / 3)
+            catsView.post { catsView.findViewHolderForAdapterPosition(i)?.itemView?.requestFocus() }
+        }
+    }
+
+    // ------------------------------------------------------------------ channel search
+    private fun openSearch() {
+        if (mode != BROWSE) setMode(BROWSE)
+        searching = true
+        findViewById<View>(R.id.searchBar).show(true)
+        chView.adapter = searchAdapter
+        searchAdapter.items = emptyList(); searchAdapter.notifyDataSetChanged()
+        findViewById<TextView>(R.id.catTitle).text = "Search"
+        findViewById<TextView>(R.id.catCount).text = ""
+        val q = findViewById<android.widget.EditText>(R.id.liveQuery)
+        q.setText("")
+        q.requestFocus()
+        q.post { (getSystemService(INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager).showSoftInput(q, 0) }
+    }
+
+    private fun closeSearch() {
+        searching = false
+        searchJob?.cancel()
+        val q = findViewById<android.widget.EditText>(R.id.liveQuery)
+        (getSystemService(INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager).hideSoftInputFromWindow(q.windowToken, 0)
+        findViewById<View>(R.id.searchBar).show(false)
+        chView.adapter = chAdapter
+        findViewById<TextView>(R.id.catTitle).text = catName(browseCat).ifEmpty { "Live TV" }
+        focusPlaying()
+    }
+
+    private fun runSearch(text: String) {
+        searchJob?.cancel()
+        val countV = findViewById<TextView>(R.id.searchCount)
+        val key = Norm.searchKey(text)
+        if (key.isEmpty()) { searchAdapter.items = emptyList(); searchAdapter.notifyDataSetChanged(); countV.text = ""; return }
+        searchJob = lifecycleScope.launch {
+            delay(250)
+            val num = text.trim().toIntOrNull()
+            val res = ArrayList<LiveChannel>()
+            if (num != null) Repo.db.live().byNum(pl.id, num)?.let { res.add(it) }
+            res.addAll(Repo.db.live().search(pl.id, "%" + key.replace(" ", "%") + "%", 300).filter { r -> res.none { it.streamId == r.streamId } })
+            searchAdapter.items = res
+            searchAdapter.notifyDataSetChanged()
+            countV.text = if (res.size >= 300) "300+" else "${res.size} found"
+        }
+    }
+
+    inner class SearchAdapter : RecyclerView.Adapter<SearchAdapter.VH>() {
+        var items: List<LiveChannel> = emptyList()
+        inner class VH(v: View) : RecyclerView.ViewHolder(v) {
+            val num: TextView = v.findViewById(R.id.num); val logo: ImageView = v.findViewById(R.id.logo)
+            val name: TextView = v.findViewById(R.id.name); val now: TextView = v.findViewById(R.id.now)
+            val prog: ProgressBar = v.findViewById(R.id.prog)
+        }
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) = VH(LayoutInflater.from(parent.context).inflate(R.layout.item_channel, parent, false))
+        override fun getItemCount() = items.size
+        override fun onBindViewHolder(h: VH, pos: Int) {
+            val ch = items[pos]
+            h.num.text = ch.num.toString(); h.name.text = ch.name
+            h.now.text = catName(ch.categoryId); h.prog.show(false)
+            h.logo.load(ch.logo.ifEmpty { null }) { size(116, 76); error(R.drawable.ic_tv) }
+            h.itemView.setOnClickListener {
+                searching = false
+                findViewById<View>(R.id.searchBar).show(false)
+                chView.adapter = chAdapter
+                if (ch.categoryId.isNotEmpty() && cats.any { it.catId == ch.categoryId }) selectCategory(ch.categoryId, focusList = false)
+                play(ch, if (cats.any { it.catId == ch.categoryId }) ch.categoryId else CAT_ALL)
+                setMode(FULL)
+            }
+            h.itemView.setOnFocusChangeListener { _, has -> if (has) updateEpgPanel(ch) }
+        }
+    }
+
     /** Full programme list for one channel (next 24 hours). */
     private fun channelGuide(ch: LiveChannel) {
         if (ch.epgId.isEmpty()) { toast("No TV guide linked – use MENU → Set TV guide channel"); return }
@@ -546,17 +668,17 @@ class LiveActivity : BaseActivity() {
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) = VH(LayoutInflater.from(parent.context).inflate(R.layout.item_category, parent, false))
         override fun getItemCount() = cats.size
         override fun onBindViewHolder(h: VH, pos: Int, payloads: MutableList<Any>) {
-            if (payloads.isNotEmpty()) { h.itemView.isActivated = cats[pos].catId == browseCat; return }
+            if (payloads.isNotEmpty()) { h.itemView.isActivated = cats[pos].catId == browseCat && !catsFocused; return }
             onBindViewHolder(h, pos)
         }
         override fun onBindViewHolder(h: VH, pos: Int) {
             val c = cats[pos]
             h.name.text = if (Prefs.lockAdult && Norm.isAdult(c.name)) "🔒 ${c.name}" else c.name
             h.count.text = if (c.cnt > 0) c.cnt.toString() else ""
-            h.itemView.isActivated = c.catId == browseCat
+            h.itemView.isActivated = c.catId == browseCat && !catsFocused
             h.itemView.setOnClickListener { catSelectJob?.cancel(); selectCategory(c.catId, focusList = true) }
             h.itemView.setOnFocusChangeListener { _, has ->
-                if (has && mode != FULL && c.catId != browseCat && !isLocked(c)) {
+                if (has && mode != FULL && c.catId != browseCat && !isLocked(c) && System.currentTimeMillis() > suppressCatFocusUntil) {
                     catSelectJob?.cancel()
                     catSelectJob = lifecycleScope.launch { delay(350); selectCategory(c.catId, focusList = false) }
                 }
@@ -599,10 +721,8 @@ class LiveActivity : BaseActivity() {
                 if (has) (vh.itemView.getTag(R.id.name) as? LiveChannel)?.let { if (mode == BROWSE) updateEpgPanel(it) }
             }
             vh.itemView.setOnKeyListener { _, k, e ->
-                if (e.action == KeyEvent.ACTION_DOWN && k == KeyEvent.KEYCODE_DPAD_LEFT) {
-                    if (catsView.visibility != View.VISIBLE) catsView.visibility = View.VISIBLE
-                    val i = cats.indexOfFirst { it.catId == browseCat }.coerceAtLeast(0)
-                    catsView.findViewHolderForAdapterPosition(i)?.itemView?.requestFocus() ?: run { catsView.scrollToPosition(i); catsView.requestFocus() }
+                if (e.action == KeyEvent.ACTION_DOWN && k == KeyEvent.KEYCODE_DPAD_LEFT && !searching) {
+                    focusCurrentFolder()
                     true
                 } else false
             }

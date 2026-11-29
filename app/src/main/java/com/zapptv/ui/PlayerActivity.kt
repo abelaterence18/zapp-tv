@@ -67,7 +67,9 @@ class PlayerActivity : BaseActivity() {
         setContentView(R.layout.activity_player)
         pv = findViewById(R.id.player)
         pv.player = PlayerHub.player()
+        PlayerHub.player().volume = 1f
         pv.controllerShowTimeoutMs = 4000
+        pv.controllerAutoShow = false      // pausing must not pin the full menu on screen
         pv.resizeMode = when (Prefs.aspectMode) { 1 -> AspectRatioFrameLayout.RESIZE_MODE_FILL; 2 -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM; else -> AspectRatioFrameLayout.RESIZE_MODE_FIT }
         pv.setControllerVisibilityListener(PlayerView.ControllerVisibilityListener { v ->
             findViewById<TextView>(R.id.title).visibility = v
@@ -104,10 +106,17 @@ class PlayerActivity : BaseActivity() {
         if (askResume && resumeMode == 1) { resumeMode = 0; start(cur, pos); return }
         if (askResume && resumeMode == 2) { resumeMode = 0; start(cur, 0); return }
         if (askResume && pos > 30_000 && (h?.durationMs ?: 0) > 0 && pos < (h!!.durationMs * 0.95)) {
-            AlertDialog.Builder(this).setTitle(cur.title)
-                .setItems(arrayOf("Resume from ${fmtPos(pos)}", "Start from beginning")) { _, w -> start(cur, if (w == 0) pos else 0) }
-                .setOnCancelListener { start(cur, pos) }
-                .show()
+            val opts = listOf("▶  Resume from ${fmtPos(pos)}", "⟲  Start from the beginning", "✕  Remove from Continue watching")
+            Dialogs.chooseOrCancel(this, cur.title, opts, onCancel = { finish() }) { w ->
+                when (w) {
+                    0 -> start(cur, pos)
+                    1 -> start(cur, 0)
+                    else -> lifecycleScope.launch {
+                        Repo.db.user().removeHistory(pl.id, cur.kind, cur.itemId)
+                        toast("Removed from Continue watching"); finish()
+                    }
+                }
+            }
         } else start(cur, 0)
     }
 
@@ -123,6 +132,9 @@ class PlayerActivity : BaseActivity() {
     }
 
     private val listener = object : Player.Listener {
+        override fun onIsPlayingChanged(isPlaying: Boolean) {
+            if (isPlaying) pv.postDelayed({ if (PlayerHub.player().isPlaying) pv.hideController() }, 1200)
+        }
         override fun onPlaybackStateChanged(state: Int) {
             if (state == Player.STATE_ENDED && !PlayerHub.isLive) onEnded()
         }
@@ -197,13 +209,25 @@ class PlayerActivity : BaseActivity() {
                 when {
                     k == KeyEvent.KEYCODE_DPAD_LEFT || k == KeyEvent.KEYCODE_MEDIA_REWIND -> { showSeek(-10_000); return true }
                     k == KeyEvent.KEYCODE_DPAD_RIGHT || k == KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> { showSeek(30_000); return true }
-                    Keys.isOk(k) -> { pv.showController(); return true }
+                    Keys.isOk(k) || k == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> { togglePause(); return true }
                     Keys.isUp(k) || Keys.isDown(k) -> { pv.showController(); return true }
                 }
             }
             if (Keys.isMenu(k)) { menu(); return true }
+            if (k == KeyEvent.KEYCODE_BACK && pv.isControllerFullyVisible) { pv.hideController(); return true }
         }
         return super.dispatchKeyEvent(event)
+    }
+
+    /** OK = pause / play with a small badge, the movie never stops by itself. */
+    private fun togglePause() {
+        val p = PlayerHub.player()
+        p.playWhenReady = !p.playWhenReady
+        val hint = findViewById<TextView>(R.id.seekHint)
+        hint.text = if (p.playWhenReady) "▶" else "❚❚  Paused – OK to continue"
+        hint.show(true)
+        seekJob?.cancel()
+        if (p.playWhenReady) seekJob = lifecycleScope.launch { delay(900); hint.show(false) }
     }
 
     private fun menu() {

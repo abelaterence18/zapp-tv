@@ -331,8 +331,12 @@ object RefreshUi {
                 while (Importer.state.value.running || EpgImporter.state.value.running) kotlinx.coroutines.delay(500)
             }
             if (playlist) {
-                val all = Repo.db.playlists().all()
-                for (p in all) { val r = Importer.refresh(ctx, p.id); if (r.isFailure) err += "${p.name}: ${r.exceptionOrNull()?.message}\n" }
+                kotlinx.coroutines.coroutineScope {
+                    // the TV guide downloads at the same time as the playlist
+                    if (guide) launch { EpgImporter.prefetch(ctx) }
+                    val all = Repo.db.playlists().all()
+                    for (p in all) { val r = Importer.refresh(ctx, p.id); if (r.isFailure) err += "${p.name}: ${r.exceptionOrNull()?.message}\n" }
+                }
             }
             if (guide) { val r = EpgImporter.importAll(ctx); if (r.isFailure) err += "TV guide: ${r.exceptionOrNull()?.message}\n" }
             val pl = Repo.active()

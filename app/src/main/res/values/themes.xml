@@ -42,6 +42,24 @@
         <item name="zAccentDark">#FF0D47A1</item>
         <item name="zText">#FFFFFFFF</item>
         <item name="zTextDim">#FF9FB3C8</item>
+        <!-- clearly highlight the option the remote is on -->
+        <item name="android:listSelector">@drawable/focus_item</item>
+        <item name="listChoiceBackgroundIndicator">@drawable/focus_item</item>
+        <item name="android:listChoiceBackgroundIndicator">@drawable/focus_item</item>
+        <item name="selectableItemBackground">@drawable/focus_item</item>
+        <item name="android:selectableItemBackground">@drawable/focus_item</item>
+        <item name="buttonBarButtonStyle">@style/ZDialogButton</item>
+        <item name="android:buttonBarButtonStyle">@style/ZDialogButton</item>
+    </style>
+
+    <style name="ZDialogButton" parent="Widget.AppCompat.Button.ButtonBar.AlertDialog">
+        <item name="android:background">@drawable/button_bg</item>
+        <item name="android:textColor">#FFFFFFFF</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="android:layout_marginStart">6dp</item>
+        <item name="android:paddingStart">18dp</item>
+        <item name="android:paddingEnd">18dp</item>
+        <item name="android:minHeight">42dp</item>
     </style>
 
     <!-- Ocean (default, deep blue) -->

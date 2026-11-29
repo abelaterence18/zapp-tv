@@ -26,6 +26,7 @@ import com.zapptv.data.Repo
 import com.zapptv.data.Scheduler
 import com.zapptv.epg.EpgImporter
 import com.zapptv.football.Football
+import com.zapptv.player.PlayerHub
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 
@@ -43,12 +44,16 @@ class HomeActivity : BaseActivity() {
         plInfo = findViewById(R.id.plInfo)
         status = findViewById(R.id.statusLine)
 
-        findViewById<View>(R.id.tileLive).setOnClickListener { startActivity(Intent(this, LiveActivity::class.java)) }
+        findViewById<View>(R.id.tileLive).setOnClickListener { openLive() }
         findViewById<View>(R.id.tileMovies).setOnClickListener { startActivity(Intent(this, VodActivity::class.java).putExtra("kind", Kind.MOVIE)) }
         findViewById<View>(R.id.tileSeries).setOnClickListener { startActivity(Intent(this, VodActivity::class.java).putExtra("kind", Kind.SERIES)) }
-        findViewById<View>(R.id.tileFootball).setOnClickListener { startActivity(Intent(this, FootballActivity::class.java)) }
-        findViewById<View>(R.id.tileFav).setOnClickListener { startActivity(Intent(this, LiveActivity::class.java).putExtra("cat", LiveActivity.CAT_FAV)) }
-        findViewById<View>(R.id.tileSearch).setOnClickListener { startActivity(Intent(this, SearchActivity::class.java)) }
+        findViewById<View>(R.id.footballBtn).setOnClickListener { startActivity(Intent(this, FootballActivity::class.java)) }
+        findViewById<View>(R.id.searchBtn).setOnClickListener { startActivity(Intent(this, SearchActivity::class.java)) }
+        setupCard(R.id.tileMovies, "Movies", R.drawable.ic_movie)
+        setupCard(R.id.tileSeries, "Series", R.drawable.ic_series)
+        // rounded clipping for the live preview and poster cards
+        for (id in intArrayOf(R.id.liveClip)) findViewById<View>(id).apply { outlineProvider = android.view.ViewOutlineProvider.BACKGROUND; clipToOutline = true }
+        for (id in intArrayOf(R.id.tileMovies, R.id.tileSeries)) findViewById<View>(id).findViewById<View>(R.id.clip).apply { outlineProvider = android.view.ViewOutlineProvider.BACKGROUND; clipToOutline = true }
         findViewById<View>(R.id.settingsBtn).setOnClickListener { startActivity(Intent(this, SettingsActivity::class.java)) }
         findViewById<View>(R.id.refreshBtn).setOnClickListener { refreshMenu() }
         findViewById<View>(R.id.accountBtn).setOnClickListener { switchPlaylist() }
@@ -72,6 +77,12 @@ class HomeActivity : BaseActivity() {
         list.layoutManager = LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false)
         list.adapter = continueAdapter
         findViewById<View>(R.id.tileLive).requestFocus()
+        // reopen straight on the channel you watched last (back returns here)
+        if (savedInstanceState == null && intent.getBooleanExtra("resumeLive", false) && Prefs.resumeLastChannel && Prefs.lastChannel.isNotEmpty()) {
+            pendingAutoLive = true; launchingLive = true
+            startActivity(Intent(this, LiveActivity::class.java).putExtra("streamId", Prefs.lastChannel)
+                .putExtra("playCat", Prefs.lastCat).putExtra("full", true))
+        }
         if (Prefs.animations) introAnimation()
 
         lifecycleScope.launch {
@@ -92,7 +103,10 @@ class HomeActivity : BaseActivity() {
         // catch up on missed automatic updates, check app updates & rights table
         ProcessLifecycleOwner.get().lifecycleScope.launch {
             if (Scheduler.isDue() && !Importer.state.value.running) {
-                Importer.refreshAll(applicationContext)
+                kotlinx.coroutines.coroutineScope {
+                    if (Prefs.updateEpgToo) launch { EpgImporter.prefetch(applicationContext) }
+                    Importer.refreshAll(applicationContext)
+                }
                 if (Prefs.updateEpgToo) EpgImporter.importAll(applicationContext)
             } else if (Prefs.epgLastUpdated == 0L || System.currentTimeMillis() - Prefs.epgLastUpdated > Scheduler.intervalMs()) {
                 if (Prefs.updateEpgToo && !EpgImporter.state.value.running) EpgImporter.importAll(applicationContext)
@@ -104,7 +118,7 @@ class HomeActivity : BaseActivity() {
 
     /** Tiles slide in once when the home screen opens (GPU-only, ~300 ms). */
     private fun introAnimation() {
-        val ids = intArrayOf(R.id.tileLive, R.id.tileMovies, R.id.tileSeries, R.id.tileFootball, R.id.tileFav, R.id.tileSearch)
+        val ids = intArrayOf(R.id.tileLive, R.id.tileMovies, R.id.tileSeries, R.id.continueList)
         ids.forEachIndexed { i, id ->
             val v = findViewById<View>(id) ?: return@forEachIndexed
             v.alpha = 0f; v.translationY = dp(24).toFloat()
@@ -122,6 +136,83 @@ class HomeActivity : BaseActivity() {
     override fun onResume() {
         super.onResume()
         loadInfo()
+        findViewById<View>(R.id.footballBtn).show(Prefs.showFootball)
+        val h = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+        findViewById<TextView>(R.id.greeting).text = when (h) { in 5..11 -> "Good morning"; in 12..17 -> "Good afternoon"; else -> "Good evening" }
+    }
+
+    // ------------------------------------------------------------------ live preview inside the Live card
+    private var launchingLive = false
+    private var pendingAutoLive = false
+    private var previewJob: kotlinx.coroutines.Job? = null
+
+    override fun onStart() {
+        super.onStart()
+        if (pendingAutoLive) return       // the app is reopening straight on the last channel
+        launchingLive = false
+        startPreview()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        previewJob?.cancel()
+        findViewById<androidx.media3.ui.PlayerView>(R.id.homePlayer).player = null
+        if (!launchingLive) PlayerHub.stop()
+        pendingAutoLive = false
+    }
+
+    private fun startPreview() {
+        previewJob?.cancel()
+        previewJob = lifecycleScope.launch {
+            val p = Repo.active() ?: return@launch
+            val id = Prefs.lastChannel
+            val ch = if (id.isNotEmpty()) Repo.db.live().get(p.id, id) else null
+            val icon = findViewById<View>(R.id.liveIcon)
+            val badge = findViewById<View>(R.id.liveBadge)
+            if (ch == null) { icon.show(true); badge.show(false); findViewById<TextView>(R.id.liveName).text = "Open Live TV"; return@launch }
+            findViewById<TextView>(R.id.liveName).text = ch.name
+            badge.show(true)
+            if (Prefs.homePreview) {
+                icon.show(false)
+                val pv = findViewById<androidx.media3.ui.PlayerView>(R.id.homePlayer)
+                PlayerHub.player().volume = 0f
+                pv.player = PlayerHub.player()
+                PlayerHub.playLive(Repo.liveUrl(p, ch), ch.name)
+            } else icon.show(true)
+            while (true) {
+                val now = com.zapptv.epg.EpgRepo.upcoming(ch.epgId).firstOrNull { it.start <= System.currentTimeMillis() }
+                findViewById<TextView>(R.id.liveNow).text = now?.let { "Now: ${it.title}  •  until ${Fmt.time(it.stop)}" } ?: "Press OK to continue watching"
+                findViewById<ProgressBar>(R.id.liveProg).apply { show(now != null); progress = now?.let { com.zapptv.epg.EpgRepo.progress(it) } ?: 0 }
+                kotlinx.coroutines.delay(30_000)
+            }
+        }
+    }
+
+    /** Live card: continue the last channel full screen instantly (the preview stream keeps playing). */
+    private fun openLive() {
+        launchingLive = true
+        val i = Intent(this, LiveActivity::class.java)
+        if (Prefs.lastChannel.isNotEmpty()) i.putExtra("streamId", Prefs.lastChannel).putExtra("playCat", Prefs.lastCat).putExtra("full", true)
+        startActivity(i)
+    }
+
+    // ------------------------------------------------------------------ movies / series cards with the newest posters
+    private fun setupCard(id: Int, title: String, icon: Int) {
+        val c = findViewById<View>(id)
+        c.findViewById<TextView>(R.id.title).text = title
+        c.findViewById<ImageView>(R.id.icon).setImageResource(icon)
+    }
+
+    private fun fillCard(id: Int, count: String, covers: List<String>, latest: String) {
+        val c = findViewById<View>(id)
+        c.findViewById<TextView>(R.id.count).text = count
+        c.findViewById<TextView>(R.id.latest).text = if (latest.isNotEmpty()) "New: $latest" else ""
+        val strip = c.findViewById<ViewGroup>(R.id.posters)
+        for (i in 0 until strip.childCount) {
+            val iv = strip.getChildAt(i) as ImageView
+            val url = covers.getOrNull(i)
+            if (url.isNullOrEmpty()) iv.setImageDrawable(null) else iv.load(url) { size(180, 270) }
+        }
     }
 
     private fun loadInfo() {
@@ -136,8 +227,10 @@ class HomeActivity : BaseActivity() {
             lastUpdatedText = Fmt.ago(p.lastUpdated)
             if (!Importer.state.value.running && !EpgImporter.state.value.running) status.text = statusIdle()
             findViewById<TextView>(R.id.countLive).text = "${"%,d".format(p.liveCount)} channels"
-            findViewById<TextView>(R.id.countMovies).text = "${"%,d".format(p.movieCount)} movies"
-            findViewById<TextView>(R.id.countSeries).text = "${"%,d".format(p.seriesCount)} series"
+            val lm = Repo.db.movies().latest(p.id, 5)
+            val ls = Repo.db.series().latest(p.id, 5)
+            fillCard(R.id.tileMovies, "${"%,d".format(p.movieCount)} movies", lm.map { it.cover }, lm.firstOrNull()?.name.orEmpty())
+            fillCard(R.id.tileSeries, "${"%,d".format(p.seriesCount)} series", ls.map { it.cover }, ls.firstOrNull()?.name.orEmpty())
             val hist = Repo.db.user().continueWatching(p.id, 20)
             continueAdapter.items = hist
             continueAdapter.notifyDataSetChanged()
@@ -217,6 +310,14 @@ class HomeActivity : BaseActivity() {
             h.prog.progress = if (hi.durationMs > 0) ((hi.positionMs * 100) / hi.durationMs).toInt() else 0
             h.img.load(hi.image.ifEmpty { null }) { size(120, 170); error(R.drawable.ic_movie) }
             h.itemView.setOnClickListener { resume(hi) }
+            h.itemView.setOnLongClickListener { removeHistory(hi); true }
+            h.itemView.setOnKeyListener { _, k, e -> if (e.action == android.view.KeyEvent.ACTION_DOWN && Keys.isMenu(k)) { removeHistory(hi); true } else false }
+        }
+    }
+
+    private fun removeHistory(h: History) {
+        Dialogs.choose(this, h.name, listOf("▶  Play", "✕  Remove from Continue watching")) { w ->
+            if (w == 0) resume(h) else lifecycleScope.launch { Repo.db.user().removeHistory(h.playlistId, h.kind, h.itemId); loadInfo() }
         }
     }
 

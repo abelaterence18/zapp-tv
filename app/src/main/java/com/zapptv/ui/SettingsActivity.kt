@@ -244,6 +244,7 @@ class SettingsActivity : BaseActivity() {
                     Prefs.footballLeagues = all.filterIndexed { idx, _ -> !sel[idx] }.joinToString(",") { it.slug }; refresh()
                 }
             },
+            SItem("Show Football on home screen", { if (Prefs.showFootball) "On" else "Off (hidden)" }) { Prefs.showFootball = !Prefs.showFootball; refresh() },
             SItem("Use LiveOnSat listings (free)", { if (Prefs.useLiveOnSat) "On – channels for every match of the top leagues, UCL & UEL (cached 3 h)" else "Off" }) { Prefs.useLiveOnSat = !Prefs.useLiveOnSat; refresh() },
             SItem("TheSportsDB API key (live TV listings)", { if (Prefs.tsdbKey.isEmpty()) "Not set – premium key from thesportsdb.com/pricing gives channel + country for every match" else "Set (${Prefs.tsdbKey.take(3)}…) – press to change" }) {
                 Dialogs.input(this, "TheSportsDB premium API key", Prefs.tsdbKey) { Prefs.tsdbKey = it.trim(); refresh() }
@@ -258,7 +259,9 @@ class SettingsActivity : BaseActivity() {
 
         7 -> listOf(
             SItem("Colour theme", { Themes.NAMES[Prefs.theme] }) { Dialogs.choose(this, "Theme", Themes.NAMES, Prefs.theme) { Prefs.theme = it; recreate() } },
-            SItem("24-hour clock", { onOff(Prefs.clock24) }) { Prefs.clock24 = !Prefs.clock24; refresh() }
+            SItem("24-hour clock", { onOff(Prefs.clock24) }) { Prefs.clock24 = !Prefs.clock24; refresh() },
+            SItem("Live preview on home screen", { if (Prefs.homePreview) "On – your last channel plays silently in the Live card" else "Off" }) { Prefs.homePreview = !Prefs.homePreview; refresh() },
+            SItem("Animations", { if (Prefs.animations) "On" else "Off (for very slow boxes)" }) { Prefs.animations = !Prefs.animations; refresh() }
         )
 
         8 -> listOf(

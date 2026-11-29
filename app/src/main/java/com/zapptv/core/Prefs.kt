@@ -29,8 +29,9 @@ object Prefs {
     var zapDelayMs: Int get() = i("zapDelay", 250); set(v) = sp.edit().putInt("zapDelay", v).apply()
     var autoReconnect: Boolean get() = b("autoReconnect", true); set(v) = sp.edit().putBoolean("autoReconnect", v).apply()
     var stallTimeoutSec: Int get() = i("stallTimeout", 12); set(v) = sp.edit().putInt("stallTimeout", v).apply()
-    var resumeLastChannel: Boolean get() = b("resumeLast", false); set(v) = sp.edit().putBoolean("resumeLast", v).apply()
+    var resumeLastChannel: Boolean get() = b("resumeLast2", true); set(v) = sp.edit().putBoolean("resumeLast2", v).apply()
     var lastChannel: String get() = s("lastChannel", ""); set(v) = sp.edit().putString("lastChannel", v).apply()
+    var lastCat: String get() = s("lastCat", ""); set(v) = sp.edit().putString("lastCat", v).apply()
 
     // player
     var bufferProfile: Int get() = i("bufferProfile", 1); set(v) = sp.edit().putInt("bufferProfile", v).apply()
@@ -76,9 +77,15 @@ object Prefs {
     var hiddenCats: String get() = s("hiddenCats", ""); set(v) = sp.edit().putString("hiddenCats", v).apply()
 
     // misc
+    var homePreview: Boolean get() = b("homePreview", true); set(v) = sp.edit().putBoolean("homePreview", v).apply()
+    var showFootball: Boolean get() = b("showFootball", false); set(v) = sp.edit().putBoolean("showFootball", v).apply()
     var animations: Boolean get() = b("anim", true); set(v) = sp.edit().putBoolean("anim", v).apply()
     var clock24: Boolean get() = b("clock24", true); set(v) = sp.edit().putBoolean("clock24", v).apply()
     var lastUpdateCheck: Long get() = l("lastUpdCheck", 0); set(v) = sp.edit().putLong("lastUpdCheck", v).apply()
+
+    /** fingerprints of the last indexed lists (skip re-indexing identical lists) */
+    fun sig(pid: Long, kind: String): String = s("sig_${pid}_$kind", "")
+    fun setSig(pid: Long, kind: String, v: String) = sp.edit().putString("sig_${pid}_$kind", v).apply()
 
     fun pin(): String = CryptoBox.decrypt(parentalPinEnc).ifEmpty { "0000" }
 

@@ -74,6 +74,9 @@ class VodActivity : BaseActivity() {
         }
         catsView.layoutManager = LinearLayoutManager(this)
         catsView.adapter = catAdapter
+        window.decorView.viewTreeObserver.addOnGlobalFocusChangeListener { _, now ->
+            catAdapter.focusInside = now != null && isInside(now, catsView)
+        }
         catsView.itemAnimator = null
         grid.itemAnimator = null
         grid.setHasFixedSize(true)
@@ -86,9 +89,22 @@ class VodActivity : BaseActivity() {
         }
     }
 
+    /** LEFT from the posters: back to the SAME category (never a random one). */
     private fun focusCats() {
+        catAdapter.suppressUntil = System.currentTimeMillis() + 1200
         val i = catAdapter.items.indexOfFirst { it.catId == catAdapter.selected }.coerceAtLeast(0)
-        catsView.findViewHolderForAdapterPosition(i)?.itemView?.requestFocus() ?: catsView.requestFocus()
+        val vh = catsView.findViewHolderForAdapterPosition(i)
+        if (vh != null) vh.itemView.requestFocus()
+        else {
+            (catsView.layoutManager as LinearLayoutManager).scrollToPositionWithOffset(i, catsView.height / 3)
+            catsView.post { catsView.findViewHolderForAdapterPosition(i)?.itemView?.requestFocus() }
+        }
+    }
+
+    private fun isInside(v: android.view.View, parent: android.view.View): Boolean {
+        var p: android.view.ViewParent? = v.parent
+        while (p != null) { if (p === parent) return true; p = p.parent }
+        return false
     }
 
     private suspend fun load() {
@@ -132,6 +148,11 @@ class VodActivity : BaseActivity() {
         }
         grid.scrollToPosition(0)
         if (focusGrid) grid.postDelayed({ grid.getChildAt(0)?.requestFocus() }, 300)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        catAdapter.suppressUntil = System.currentTimeMillis() + 1200
     }
 
     private fun openMovie(m: Movie) {

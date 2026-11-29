@@ -71,35 +71,17 @@ object EpgImporter {
                     _state.value = EpgState(false, "No TV guide sources", "Add a guide in Settings → TV Guide", System.currentTimeMillis())
                     return@withLock Result.failure(IllegalStateException("No sources"))
                 }
-                // 1. parallel conditional downloads
+                // 1. parallel conditional downloads (may already have been done by prefetch())
                 val meta = loadMeta(dir)
                 _state.value = EpgState(true, "Downloading ${srcs.size} guide source(s)…")
-                val done = java.util.concurrent.atomic.AtomicInteger(0)
-                val results = coroutineScope {
-                    srcs.map { s ->
-                        async(Dispatchers.IO) {
-                            val f = File(dir, "${s.key}.xml")
-                            val m = meta.optJSONObject(s.key)
-                            try {
-                                val r = Net.downloadIfChanged(s.url, f, m?.optString("etag").orEmpty(), m?.optString("lm").orEmpty())
-                                synchronized(meta) { meta.put(s.key, JSONObject().put("etag", r.etag).put("lm", r.lastModified).put("url", s.url)) }
-                                _state.value = EpgState(true, "Downloaded ${done.incrementAndGet()}/${srcs.size} guide source(s)…")
-                                Triple(s, f, r.changed)
-                            } catch (e: Exception) {
-                                errors.add("${s.label}: ${e.message}")
-                                // keep using the previous copy if we have one
-                                if (f.exists() && f.length() > 0) Triple(s, f, false) else null
-                            }
-                        }
-                    }.awaitAll().filterNotNull()
-                }
+                val results = dlLock.withLock { downloadAll(srcs, dir, meta, errors) }
                 metaFile(dir).writeText(meta.toString())
                 // forget files of removed sources
                 val keys = srcs.map { "${it.key}.xml" }.toSet()
                 dir.listFiles()?.forEach { if (it.name.endsWith(".xml") && it.name !in keys) it.delete() }
                 if (results.isEmpty()) throw IllegalStateException("All guide downloads failed. " + errors.joinToString("; "))
 
-                val anyChanged = results.any { it.third }
+                val anyChanged = results.any { it.third || meta.optJSONObject(it.first.key)?.optBoolean("pending") == true }
                 val sameSet = Prefs.epgLastSources == srcs.joinToString(",") { it.key }
                 val fresh = System.currentTimeMillis() - Prefs.epgLastUpdated < 20 * 3600_000L
                 if (!force && !anyChanged && sameSet && fresh && db.epg().programmeCount() > 0) {
@@ -139,6 +121,8 @@ object EpgImporter {
                 EpgRepo.clearCache()
                 Prefs.epgLastUpdated = System.currentTimeMillis()
                 Prefs.epgLastSources = srcs.joinToString(",") { it.key }
+                for (s in srcs) meta.optJSONObject(s.key)?.put("pending", false)
+                metaFile(dir).writeText(meta.toString())
                 val err = errors.joinToString("\n")
                 _state.value = EpgState(false, "Guide updated: $total programmes", err, System.currentTimeMillis())
                 Result.success(total)
@@ -147,6 +131,42 @@ object EpgImporter {
                 Result.failure(e)
             }
         }
+    }
+
+    private val dlLock = Mutex()
+
+    /** Parallel conditional downloads. Triple(source, file, changedNow). Marks changed files as "pending" import. */
+    private suspend fun downloadAll(srcs: List<EpgSources.Source>, dir: File, meta: JSONObject, errors: MutableList<String>): List<Triple<EpgSources.Source, File, Boolean>> {
+        val done = java.util.concurrent.atomic.AtomicInteger(0)
+        return coroutineScope {
+            srcs.map { s ->
+                async(Dispatchers.IO) {
+                    val f = File(dir, "${s.key}.xml")
+                    val m = synchronized(meta) { meta.optJSONObject(s.key) }
+                    try {
+                        val r = Net.downloadIfChanged(s.url, f, m?.optString("etag").orEmpty(), m?.optString("lm").orEmpty())
+                        val pending = r.changed || (m?.optBoolean("pending") == true)
+                        synchronized(meta) { meta.put(s.key, JSONObject().put("etag", r.etag).put("lm", r.lastModified).put("url", s.url).put("pending", pending)) }
+                        if (_state.value.running) _state.value = EpgState(true, "Downloaded ${done.incrementAndGet()}/${srcs.size} guide source(s)…")
+                        Triple(s, f, r.changed)
+                    } catch (e: Exception) {
+                        errors.add("${s.label}: ${e.message}")
+                        if (f.exists() && f.length() > 0) Triple(s, f, false) else null
+                    }
+                }
+            }.awaitAll().filterNotNull()
+        }.also { metaFile(dir).writeText(meta.toString()) }
+    }
+
+    /** Downloads the guide files in the background (e.g. while the playlist is loading) so the import is quicker. */
+    suspend fun prefetch(ctx: Context) = withContext(Dispatchers.IO) {
+        try {
+            val dir = File(ctx.filesDir, "epgcache").apply { mkdirs() }
+            val srcs = EpgSources.resolve()
+            if (srcs.isEmpty()) return@withContext
+            val meta = loadMeta(dir)
+            dlLock.withLock { downloadAll(srcs, dir, meta, java.util.Collections.synchronizedList(ArrayList())) }
+        } catch (_: Exception) {}
     }
 
     /** Re-run only the matching step (after editing sources/overrides). */

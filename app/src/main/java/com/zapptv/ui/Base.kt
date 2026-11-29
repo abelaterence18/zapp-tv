@@ -113,6 +113,13 @@ object Dialogs {
         b.setNegativeButton("Cancel", null).show()
     }
 
+    fun chooseOrCancel(a: Activity, title: String, items: List<String>, onCancel: () -> Unit, onPick: (Int) -> Unit) {
+        AlertDialog.Builder(a).setTitle(title)
+            .setItems(items.toTypedArray()) { d, w -> d.dismiss(); onPick(w) }
+            .setOnCancelListener { onCancel() }
+            .show()
+    }
+
     fun multi(a: Activity, title: String, items: List<String>, checked: BooleanArray, onDone: (BooleanArray) -> Unit) {
         val state = checked.copyOf()
         AlertDialog.Builder(a).setTitle(title)

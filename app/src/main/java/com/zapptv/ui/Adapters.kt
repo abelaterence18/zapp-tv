@@ -67,6 +67,11 @@ class CatListAdapter(
     var items: List<Category> = emptyList()
     var selected = ""
     var labeler: (Category) -> String = { it.name }
+    /** true while the focus is inside the category column: the "selected" marker is hidden then */
+    var focusInside = false
+        set(v) { if (field != v) { field = v; items.indexOfFirst { it.catId == selected }.let { if (it >= 0) notifyItemChanged(it, "act") } } }
+    /** focus arriving by itself before this time does not switch category */
+    var suppressUntil = 0L
 
     class VH(v: View) : RecyclerView.ViewHolder(v) {
         val name: TextView = v.findViewById(R.id.name)
@@ -84,16 +89,18 @@ class CatListAdapter(
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) = VH(LayoutInflater.from(parent.context).inflate(R.layout.item_category, parent, false))
     override fun getItemCount() = items.size
     override fun onBindViewHolder(h: VH, pos: Int, payloads: MutableList<Any>) {
-        if (payloads.isNotEmpty()) { h.itemView.isActivated = items[pos].catId == selected; return }
+        if (payloads.isNotEmpty()) { h.itemView.isActivated = items[pos].catId == selected && !focusInside; return }
         onBindViewHolder(h, pos)
     }
     override fun onBindViewHolder(h: VH, pos: Int) {
         val c = items[pos]
         h.name.text = labeler(c)
         h.count.text = if (c.cnt > 0) c.cnt.toString() else ""
-        h.itemView.isActivated = c.catId == selected
+        h.itemView.isActivated = c.catId == selected && !focusInside
         h.itemView.setOnClickListener { onSelect(c) }
-        h.itemView.setOnFocusChangeListener { _, has -> if (has && c.catId != selected) onFocusSelect?.invoke(c) }
+        h.itemView.setOnFocusChangeListener { _, has ->
+            if (has && c.catId != selected && System.currentTimeMillis() > suppressUntil) onFocusSelect?.invoke(c)
+        }
         h.itemView.setOnKeyListener { _, k, e ->
             if (e.action == KeyEvent.ACTION_DOWN && k == KeyEvent.KEYCODE_DPAD_RIGHT && onRight != null) { onRight.invoke(); true } else false
         }

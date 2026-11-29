@@ -227,6 +227,11 @@ object PlayerHub {
     }
 
     fun playLive(url: String, title: String) {
+        // already playing this stream (e.g. home preview -> full screen): keep it, no re-buffering
+        val p = exo
+        if (p != null && isLive && current?.mediaId == url && p.playbackState != Player.STATE_IDLE && p.playbackState != Player.STATE_ENDED) {
+            currentTitle = title; return
+        }
         val item = MediaItem.Builder().setUri(Uri.parse(url)).setMimeType(mimeFor(url)).setMediaId(url).build()
         start(item, true, title, 0)
     }

@@ -17,17 +17,32 @@
             <TextView android:id="@+id/catCount" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="10dp"
                 android:textColor="?attr/zTextDim" android:textSize="14sp" />
             <View android:layout_width="0dp" android:layout_height="1dp" android:layout_weight="1" />
+            <TextView android:id="@+id/liveSearchBtn" android:layout_width="wrap_content" android:layout_height="36dp" android:layout_marginEnd="16dp"
+                android:background="@drawable/button_bg" android:focusable="true" android:clickable="true" android:gravity="center"
+                android:stateListAnimator="@animator/focus_lift_small" android:paddingStart="16dp" android:paddingEnd="18dp"
+                android:drawableStart="@drawable/ic_search_small" android:drawablePadding="8dp"
+                android:text="Search channels" android:textColor="?attr/zText" android:textSize="14sp" />
             <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginEnd="18dp"
-                android:text="OK play  •  MENU options  •  0-9 channel number" android:textColor="?attr/zTextDim" android:textSize="12sp" />
+                android:text="MENU options  •  0-9 number" android:textColor="?attr/zTextDim" android:textSize="12sp" />
             <TextClock style="@style/ZHeaderClock" />
         </LinearLayout>
 
         <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_marginTop="10dp" android:layout_weight="1">
             <androidx.recyclerview.widget.RecyclerView android:id="@+id/cats" style="@style/ZList" android:layout_width="220dp"
                 android:layout_height="match_parent" android:background="@drawable/panel_bg" android:padding="6dp" />
-            <androidx.recyclerview.widget.RecyclerView android:id="@+id/channels" style="@style/ZList" android:layout_width="0dp"
-                android:layout_height="match_parent" android:layout_marginStart="10dp" android:layout_weight="1"
-                android:background="@drawable/panel_bg" android:padding="6dp" />
+            <LinearLayout android:id="@+id/chCol" android:layout_width="0dp" android:layout_height="match_parent"
+                android:layout_marginStart="10dp" android:layout_weight="1" android:background="@drawable/panel_bg" android:orientation="vertical">
+                <LinearLayout android:id="@+id/searchBar" android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:gravity="center_vertical" android:orientation="horizontal" android:padding="8dp" android:visibility="gone">
+                    <EditText android:id="@+id/liveQuery" style="@style/ZInput" android:layout_width="0dp" android:layout_marginTop="0dp"
+                        android:layout_weight="1" android:drawableStart="@drawable/ic_search_small" android:drawablePadding="10dp"
+                        android:hint="Type a channel name or number…" android:imeOptions="actionSearch|flagNoExtractUi" android:inputType="text" />
+                    <TextView android:id="@+id/searchCount" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                        android:layout_marginStart="10dp" android:textColor="?attr/zTextDim" android:textSize="12sp" />
+                </LinearLayout>
+                <androidx.recyclerview.widget.RecyclerView android:id="@+id/channels" style="@style/ZList" android:layout_width="match_parent"
+                    android:layout_height="0dp" android:layout_weight="1" android:padding="6dp" />
+            </LinearLayout>
             <LinearLayout android:id="@+id/rightCol" android:layout_width="0dp" android:layout_height="match_parent"
                 android:layout_marginStart="10dp" android:layout_weight="1.05" android:orientation="vertical">
                 <FrameLayout android:id="@+id/previewHole" android:layout_width="match_parent" android:layout_height="200dp" />

@@ -7,6 +7,9 @@ import androidx.room.withTransaction
 import com.zapptv.core.CryptoBox
 import com.zapptv.core.Net
 import com.zapptv.core.Norm
+import com.zapptv.core.Prefs
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import com.zapptv.epg.EpgMatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -42,6 +45,8 @@ object Importer {
     val state: StateFlow<ImportState> = _state
     private val lock = Mutex()
     private const val BATCH = 1500
+    /** false when the channel list was identical to last time (TV guide links are still valid) */
+    @Volatile private var liveChanged = true
 
     private fun stage(pid: Long, s: String) { _state.value = ImportState(true, pid, s) }
 
@@ -51,9 +56,12 @@ object Importer {
             val p = db.playlists().get(playlistId) ?: return@withLock Result.failure(IOException("Playlist not found"))
             try {
                 stage(p.id, "Connecting…")
+                liveChanged = true
                 val updated = if (p.type == PType.XTREAM) importXtream(ctx, p) else importM3u(ctx, p)
-                stage(p.id, "Matching TV guide…")
-                try { EpgMatcher.matchPlaylist(p.id) } catch (_: Exception) {}
+                if (liveChanged) {
+                    stage(p.id, "Matching TV guide…")
+                    try { EpgMatcher.matchPlaylist(p.id) } catch (_: Exception) {}
+                }
                 db.playlists().upsert(updated.copy(lastUpdated = System.currentTimeMillis(), lastError = ""))
                 _state.value = ImportState(false, p.id, "Done", "", System.currentTimeMillis())
                 Result.success(Unit)
@@ -90,14 +98,36 @@ object Importer {
         val db = Repo.db
         val acc = account(p) ?: throw IOException("Server did not respond like an Xtream Codes server")
         val dir = File(ctx.cacheDir, "import").apply { mkdirs() }
+        val liveFile = File(dir, "live.json"); val vodFile = File(dir, "vod.json"); val serFile = File(dir, "series.json")
 
-        // ---- LIVE
-        stage(p.id, "Downloading live channels…")
-        val liveCats = cats(Net.getString(Repo.api(p, "get_live_categories")))
-        val liveFile = File(dir, "live.json")
-        Net.download(Repo.api(p, "get_live_streams"), liveFile) { d, _ -> stage(p.id, "Downloading live channels… ${d / 1048576} MB") }
+        // ---- download everything at the same time (much faster than one after another)
+        stage(p.id, "Downloading channels, movies and series…")
+        val mb = java.util.concurrent.atomic.AtomicLong(0)
+        val report: (Long, Long) -> Unit = { _, _ -> }
+        val (catsTriple, _) = kotlinx.coroutines.coroutineScope {
+            val lc = async { cats(Net.getString(Repo.api(p, "get_live_categories"))) }
+            val vc = async { cats(Net.getString(Repo.api(p, "get_vod_categories"))) }
+            val sc = async { cats(Net.getString(Repo.api(p, "get_series_categories"))) }
+            val sizes = LongArray(3)
+            val files = listOf(Triple("get_live_streams", liveFile, 0), Triple("get_vod_streams", vodFile, 1), Triple("get_series", serFile, 2)).map { (act, f, i) ->
+                async {
+                    Net.download(Repo.api(p, act), f) { d, _ ->
+                        sizes[i] = d
+                        stage(p.id, "Downloading channels, movies and series… ${(sizes.sum()) / 1048576} MB")
+                    }
+                }
+            }
+            files.awaitAll()
+            Triple(lc.await(), vc.await(), sc.await()) to mb
+        }
+        val (liveCats, vodCats, serCats) = catsTriple
+
+        // ---- LIVE (skipped when nothing changed since the last update)
+        var liveCount = p.liveCount
+        val liveSig = signature(liveFile, liveCats)
+        liveChanged = liveSig != Prefs.sig(p.id, "live") || p.liveCount == 0
+        if (liveChanged) {
         stage(p.id, "Indexing live channels…")
-        var liveCount = 0
         db.withTransaction {
             db.live().clear(p.id)
             val counts = HashMap<String, Int>()
@@ -123,14 +153,14 @@ object Importer {
             liveCount = idx
             writeCats(p.id, Kind.LIVE, liveCats, counts)
         }
+        Prefs.setSig(p.id, "live", liveSig)
+        }
 
         // ---- MOVIES
-        stage(p.id, "Downloading movies…")
-        val vodCats = cats(Net.getString(Repo.api(p, "get_vod_categories")))
-        val vodFile = File(dir, "vod.json")
-        Net.download(Repo.api(p, "get_vod_streams"), vodFile) { d, _ -> stage(p.id, "Downloading movies… ${d / 1048576} MB") }
+        var movieCount = p.movieCount
+        val vodSig = signature(vodFile, vodCats)
+        if (vodSig != Prefs.sig(p.id, "vod") || p.movieCount == 0) {
         stage(p.id, "Indexing movies…")
-        var movieCount = 0
         db.withTransaction {
             db.movies().clear(p.id)
             val counts = HashMap<String, Int>()
@@ -156,14 +186,14 @@ object Importer {
             movieCount = idx
             writeCats(p.id, Kind.MOVIE, vodCats, counts)
         }
+        Prefs.setSig(p.id, "vod", vodSig)
+        }
 
         // ---- SERIES
-        stage(p.id, "Downloading series…")
-        val serCats = cats(Net.getString(Repo.api(p, "get_series_categories")))
-        val serFile = File(dir, "series.json")
-        Net.download(Repo.api(p, "get_series"), serFile) { d, _ -> stage(p.id, "Downloading series… ${d / 1048576} MB") }
+        var seriesCount = p.seriesCount
+        val serSig = signature(serFile, serCats)
+        if (serSig != Prefs.sig(p.id, "series") || p.seriesCount == 0) {
         stage(p.id, "Indexing series…")
-        var seriesCount = 0
         db.withTransaction {
             db.series().clear(p.id)
             val counts = HashMap<String, Int>()
@@ -189,11 +219,24 @@ object Importer {
             seriesCount = idx
             writeCats(p.id, Kind.SERIES, serCats, counts)
         }
+        Prefs.setSig(p.id, "series", serSig)
+        }
 
         return p.copy(
             expiry = acc.expiry, maxConn = acc.maxConn, status = acc.status,
             liveCount = liveCount, movieCount = movieCount, seriesCount = seriesCount
         )
+    }
+
+    /** Fingerprint of a downloaded list + its categories: identical lists are not re-indexed. */
+    private fun signature(f: File, cats: List<Pair<String, String>>): String {
+        val md = MessageDigest.getInstance("MD5")
+        f.inputStream().buffered(256 * 1024).use { input ->
+            val buf = ByteArray(256 * 1024)
+            while (true) { val n = input.read(buf); if (n < 0) break; md.update(buf, 0, n) }
+        }
+        for ((a, b) in cats) { md.update(a.toByteArray()); md.update(b.toByteArray()) }
+        return md.digest().joinToString("") { String.format("%02x", it) }
     }
 
     private fun ratingOf(o: Map<String, String>): String {

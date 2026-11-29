@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:background="@drawable/hero_bg" android:focusable="true" android:clickable="true"
+    android:stateListAnimator="@animator/focus_lift" android:padding="3dp">
+    <FrameLayout android:id="@+id/clip" android:layout_width="match_parent" android:layout_height="match_parent" android:background="@drawable/hero_inner">
+        <!-- poster strip of the newest titles -->
+        <LinearLayout android:id="@+id/posters" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="horizontal">
+            <ImageView android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:scaleType="centerCrop" />
+            <ImageView android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:scaleType="centerCrop" />
+            <ImageView android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:scaleType="centerCrop" />
+            <ImageView android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:scaleType="centerCrop" />
+            <ImageView android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:scaleType="centerCrop" />
+        </LinearLayout>
+        <View android:layout_width="match_parent" android:layout_height="match_parent" android:background="@drawable/card_scrim" />
+        <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent" android:gravity="center_vertical"
+            android:orientation="horizontal" android:paddingStart="20dp" android:paddingEnd="20dp">
+            <ImageView android:id="@+id/icon" android:layout_width="44dp" android:layout_height="44dp" />
+            <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginStart="14dp" android:layout_weight="1" android:orientation="vertical">
+                <TextView android:id="@+id/title" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                    android:textColor="#FFFFFFFF" android:textSize="22sp" android:textStyle="bold" />
+                <TextView android:id="@+id/count" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                    android:textColor="#CCFFFFFF" android:textSize="13sp" />
+                <TextView android:id="@+id/latest" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp"
+                    android:singleLine="true" android:ellipsize="end" android:textColor="#FFFFD54F" android:textSize="12sp" />
+            </LinearLayout>
+        </LinearLayout>
+    </FrameLayout>
+</FrameLayout>

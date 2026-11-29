@@ -13,12 +13,16 @@ import androidx.work.WorkerParameters
 import com.zapptv.core.Prefs
 import com.zapptv.epg.EpgImporter
 import java.util.Calendar
+import kotlinx.coroutines.launch
 import java.util.concurrent.TimeUnit
 
 class UpdateWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
     override suspend fun doWork(): Result {
         return try {
-            Importer.refreshAll(applicationContext)
+            kotlinx.coroutines.coroutineScope {
+                if (Prefs.updateEpgToo) launch { EpgImporter.prefetch(applicationContext) }
+                Importer.refreshAll(applicationContext)
+            }
             if (Prefs.updateEpgToo) EpgImporter.importAll(applicationContext)
             Result.success()
         } catch (e: Exception) {
