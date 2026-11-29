@@ -45,30 +45,14 @@ class HomeActivity : BaseActivity() {
         status = findViewById(R.id.statusLine)
 
         findViewById<View>(R.id.tileLive).setOnClickListener { openLive() }
-        // Live card = exact 16:9 picture: the video fills it precisely and can never spill outside the frame
-        val tiles = findViewById<View>(R.id.tiles)
-        tiles.post {
-            val live = findViewById<View>(R.id.tileLive)
-            val pad = live.paddingLeft + live.paddingRight
-            val wanted = ((live.width - pad) * 9) / 16 + pad
-            val h = minOf(wanted, tiles.height)
-            if (h < wanted) {
-                // not enough height: narrow the card instead so it stays 16:9
-                val lpLive = live.layoutParams as android.widget.LinearLayout.LayoutParams
-                lpLive.width = ((h - pad) * 16) / 9 + pad; lpLive.weight = 0f
-                live.layoutParams = lpLive
+        // Live preview renders in a TextureView, so it is truly clipped to the rounded card: nothing can leak past the frame
+        findViewById<View>(R.id.liveClip).apply {
+            val r = 19f * resources.displayMetrics.density
+            outlineProvider = object : android.view.ViewOutlineProvider() {
+                override fun getOutline(v: View, o: android.graphics.Outline) { o.setRoundRect(0, 0, v.width, v.height, r) }
             }
-            val lp = tiles.layoutParams as android.widget.LinearLayout.LayoutParams
-            lp.height = h; lp.weight = 0f
-            tiles.layoutParams = lp
-            findViewById<View>(R.id.homeSpacer).layoutParams =
-                (findViewById<View>(R.id.homeSpacer).layoutParams as android.widget.LinearLayout.LayoutParams).apply { weight = 1f }
+            clipToOutline = true
         }
-        // rounded corners over the video: the mask takes the colour of the frame around it
-        val mask = findViewById<CornerMaskView>(R.id.liveMask)
-        mask.color = attrColor(R.attr.zPanel2)
-        findViewById<View>(R.id.tileLive).setOnFocusChangeListener { _, has -> mask.color = if (has) attrColor(R.attr.zAccent) else blendBg() }
-        mask.color = blendBg()
         findViewById<View>(R.id.tileMovies).setOnClickListener { startActivity(Intent(this, VodActivity::class.java).putExtra("kind", Kind.MOVIE)) }
         findViewById<View>(R.id.tileSeries).setOnClickListener { startActivity(Intent(this, VodActivity::class.java).putExtra("kind", Kind.SERIES)) }
         findViewById<View>(R.id.footballBtn).setOnClickListener { startActivity(Intent(this, FootballActivity::class.java)) }
