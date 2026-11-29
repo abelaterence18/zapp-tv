@@ -729,10 +729,10 @@ class LiveActivity : BaseActivity() {
     private var backLongDone = false
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        // hold BACK for 3 s while browsing folders: jump straight back to the folder and channel you are watching
+        // hold BACK for 1.5 s while browsing folders: jump straight back to the folder and channel you are watching
         if (event.keyCode == KeyEvent.KEYCODE_BACK && (mode == BROWSE || mode == OVERLAY) && !searching) {
             if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount > 0) {
-                if (!backLongDone && event.eventTime - event.downTime >= 3000) {
+                if (!backLongDone && event.eventTime - event.downTime >= 1500) {
                     backLongDone = true
                     playing?.let { ch ->
                         catsView.findFocus()?.clearFocus()

@@ -107,7 +107,5 @@
         <View android:layout_width="8dp" android:layout_height="8dp" android:background="@drawable/status_dot" />
         <TextView android:id="@+id/statusLine" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginStart="10dp"
             android:layout_weight="1" android:singleLine="true" android:ellipsize="end" android:textColor="?attr/zTextDim" android:textSize="12sp" />
-        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="BACK twice to exit"
-            android:textColor="#66FFFFFF" android:textSize="11sp" />
     </LinearLayout>
 </LinearLayout>
