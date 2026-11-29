@@ -26,7 +26,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
 data class PStatus(val state: Int = IDLE, val attempt: Int = 0, val message: String = "") {
-    companion object { const val IDLE = 0; const val LOADING = 1; const val PLAYING = 2; const val RECONNECTING = 3; const val ERROR = 4 }
+    companion object { const val IDLE = 0; const val LOADING = 1; const val PLAYING = 2; const val RECONNECTING = 3; const val ERROR = 4; const val ENDED = 5 }
 }
 
 /**
@@ -172,7 +172,7 @@ object PlayerHub {
                 }
                 Player.STATE_ENDED -> {
                     // a live stream should never "end": the server dropped us – reconnect
-                    if (isLive) retry("Stream ended")
+                    if (isLive) retry("Stream ended") else _status.value = PStatus(PStatus.ENDED)
                 }
                 Player.STATE_IDLE -> {}
             }

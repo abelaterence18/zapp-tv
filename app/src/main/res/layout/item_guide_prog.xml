@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="58dp" android:background="@drawable/guide_row_bg"
+    android:focusable="true" android:clickable="true" android:duplicateParentState="false" android:gravity="center_vertical"
+    android:orientation="horizontal" android:paddingStart="20dp" android:paddingEnd="20dp">
+    <TextView android:id="@+id/time" android:layout_width="104dp" android:layout_height="wrap_content" android:duplicateParentState="true"
+        android:singleLine="true" android:textColor="@color/guide_text_dim" android:textSize="18sp" />
+    <TextView android:id="@+id/title" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:duplicateParentState="true"
+        android:singleLine="true" android:ellipsize="end" android:textColor="@color/guide_text" android:textSize="18sp" />
+    <TextView android:id="@+id/live" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="8dp"
+        android:background="@drawable/live_badge" android:paddingStart="6dp" android:paddingEnd="6dp" android:text="LIVE"
+        android:textColor="#FFFFFFFF" android:textSize="11sp" android:textStyle="bold" android:visibility="gone" />
+    <ImageView android:id="@+id/play" android:layout_width="22dp" android:layout_height="22dp" android:layout_marginStart="10dp" android:duplicateParentState="true"
+        android:src="@drawable/ic_play_small" android:tint="@color/guide_text" android:visibility="gone" />
+</LinearLayout>

@@ -106,44 +106,77 @@
         </LinearLayout>
     </LinearLayout>
 
+    <!-- replay indicator while watching catch-up -->
+    <TextView android:id="@+id/tsChip" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_gravity="top|start"
+        android:layout_marginStart="40dp" android:layout_marginTop="30dp" android:background="@drawable/archive_badge"
+        android:drawableStart="@drawable/ic_catchup_small" android:drawablePadding="6dp" android:gravity="center_vertical"
+        android:paddingStart="10dp" android:paddingTop="5dp" android:paddingEnd="12dp" android:paddingBottom="5dp"
+        android:textColor="#FFFFFFFF" android:textSize="13sp" android:textStyle="bold" android:visibility="gone" />
+
     <LinearLayout android:id="@+id/infoBar" android:layout_width="match_parent" android:layout_height="wrap_content"
         android:layout_gravity="bottom" android:background="@drawable/info_panel_bg" android:orientation="vertical"
-        android:paddingStart="48dp" android:paddingTop="70dp" android:paddingEnd="48dp" android:paddingBottom="30dp" android:visibility="gone">
+        android:paddingStart="48dp" android:paddingTop="80dp" android:paddingEnd="48dp" android:paddingBottom="26dp" android:visibility="gone">
         <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal">
-            <ImageView android:id="@+id/infoLogo" android:layout_width="104dp" android:layout_height="70dp" android:scaleType="fitCenter" android:background="@drawable/logo_plate" android:padding="6dp" />
-            <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginStart="18dp"
+            <ImageView android:id="@+id/infoLogo" android:layout_width="150dp" android:layout_height="92dp" android:scaleType="fitCenter"
+                android:background="@drawable/info_logo_bg" android:padding="12dp" />
+            <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginStart="22dp"
                 android:layout_weight="1" android:orientation="vertical">
                 <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical">
-                    <TextView android:id="@+id/infoName" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
-                        android:singleLine="true" android:ellipsize="end" android:textColor="#FFFFFFFF" android:textSize="22sp" android:textStyle="bold" />
+                    <TextView android:id="@+id/infoName" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                        android:singleLine="true" android:ellipsize="end" android:textColor="#B3FFFFFF" android:textSize="14sp" />
                     <TextView android:id="@+id/infoArchive" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="10dp"
-                        android:background="@drawable/archive_badge" android:paddingStart="7dp" android:paddingEnd="9dp" android:paddingTop="3dp" android:paddingBottom="3dp"
-                        android:drawableStart="@drawable/ic_catchup_small" android:drawablePadding="5dp" android:gravity="center_vertical"
-                        android:text="Catch-up" android:textColor="#FFD2BCFF" android:textSize="12sp" android:textStyle="bold" android:visibility="gone" />
+                        android:background="@drawable/archive_badge" android:paddingStart="6dp" android:paddingEnd="8dp" android:paddingTop="1dp" android:paddingBottom="1dp"
+                        android:drawableStart="@drawable/ic_catchup_small" android:drawablePadding="4dp" android:gravity="center_vertical"
+                        android:text="Catch-up" android:textColor="#FFD2BCFF" android:textSize="11sp" android:textStyle="bold" android:visibility="gone" />
                 </LinearLayout>
-                <TextView android:id="@+id/infoNow" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="3dp"
-                    android:singleLine="true" android:ellipsize="end" android:textColor="#FFFFFFFF" android:textSize="17sp" />
-                <ProgressBar android:id="@+id/infoProg" style="?android:attr/progressBarStyleHorizontal" android:layout_width="match_parent"
-                    android:layout_height="4dp" android:layout_marginTop="7dp" android:max="100" android:progressDrawable="@drawable/progress_epg" />
-                <TextView android:id="@+id/infoNext" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="5dp"
-                    android:singleLine="true" android:ellipsize="end" android:textColor="#FFB0BEC5" android:textSize="14sp" />
+                <TextView android:id="@+id/infoTitle" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="2dp"
+                    android:singleLine="true" android:ellipsize="end" android:textColor="#FFFFFFFF" android:textSize="26sp" android:textStyle="bold" />
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:gravity="center_vertical">
+                    <TextView android:id="@+id/infoNow" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                        android:singleLine="true" android:textColor="#D9FFFFFF" android:textSize="16sp" />
+                    <ProgressBar android:id="@+id/infoProg" style="?android:attr/progressBarStyleHorizontal" android:layout_width="60dp"
+                        android:layout_height="4dp" android:layout_marginStart="12dp" android:max="100" android:progressDrawable="@drawable/progress_mini" />
+                    <TextView android:id="@+id/infoLeft" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="10dp"
+                        android:singleLine="true" android:textColor="#D9FFFFFF" android:textSize="16sp" />
+                    <LinearLayout android:id="@+id/infoBadges" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="10dp"
+                        android:gravity="center_vertical" android:orientation="horizontal" />
+                </LinearLayout>
+                <TextView android:id="@+id/infoNext" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp"
+                    android:singleLine="true" android:ellipsize="end" android:textColor="#99FFFFFF" android:textSize="13sp" />
             </LinearLayout>
-            <TextClock style="@style/ZHeaderClock" android:layout_marginStart="18dp" android:textColor="#FFFFFFFF" android:textSize="26sp" />
+            <TextClock style="@style/ZHeaderClock" android:layout_marginStart="18dp" android:layout_gravity="top" android:textColor="#FFFFFFFF" android:textSize="26sp" />
         </LinearLayout>
-        <!-- expanded part (OK): description, catch-up timeline, quick buttons -->
+        <!-- expanded part (OK): timeline and the card row (guide, history, recent channels) -->
         <LinearLayout android:id="@+id/infoMore" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:visibility="gone">
-            <TextView android:id="@+id/infoDesc" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginStart="122dp" android:layout_marginTop="10dp"
-                android:maxLines="2" android:ellipsize="end" android:lineSpacingExtra="2dp" android:textColor="#D9FFFFFF" android:textSize="14sp" />
-            <com.zapptv.ui.TimelineBar android:id="@+id/timeline" android:layout_width="match_parent" android:layout_height="64dp" android:layout_marginTop="12dp"
-                android:focusable="true" android:visibility="gone" />
-            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="14dp" android:orientation="horizontal">
-                <TextView android:id="@+id/btnHistory" style="@style/ZInfoBtn" android:drawableStart="@drawable/ic_history" android:text="History" />
-                <TextView android:id="@+id/btnCatchup" style="@style/ZInfoBtn" android:drawableStart="@drawable/ic_catchup" android:text="Past programmes" />
-                <TextView android:id="@+id/btnGuide" style="@style/ZInfoBtn" android:drawableStart="@drawable/ic_list" android:text="TV guide" />
-                <TextView android:id="@+id/btnOptions" style="@style/ZInfoBtn" android:drawableStart="@drawable/ic_more" android:text="Options" />
-            </LinearLayout>
+            <com.zapptv.ui.TimelineBar android:id="@+id/timeline" android:layout_width="match_parent" android:layout_height="62dp" android:layout_marginTop="8dp"
+                android:focusable="true" />
+            <HorizontalScrollView android:id="@+id/cardScroll" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="10dp"
+                android:clipChildren="false" android:clipToPadding="false" android:scrollbars="none" android:overScrollMode="never">
+                <LinearLayout android:id="@+id/cardRow" android:layout_width="wrap_content" android:layout_height="wrap_content" android:orientation="horizontal"
+                    android:clipChildren="false" android:paddingTop="6dp" android:paddingBottom="6dp">
+                    <LinearLayout android:id="@+id/btnLive" style="@style/ZInfoCard" android:visibility="gone">
+                        <View android:layout_width="16dp" android:layout_height="16dp" android:background="@drawable/red_dot" />
+                        <TextView style="@style/ZInfoCardText" android:text="Back to live" />
+                    </LinearLayout>
+                    <LinearLayout android:id="@+id/btnGuide" style="@style/ZInfoCard">
+                        <ImageView style="@style/ZInfoCardIcon" android:src="@drawable/ic_list" />
+                        <TextView style="@style/ZInfoCardText" android:text="TV guide" />
+                    </LinearLayout>
+                    <LinearLayout android:id="@+id/btnHistory" style="@style/ZInfoCard">
+                        <ImageView style="@style/ZInfoCardIcon" android:src="@drawable/ic_catchup" />
+                        <TextView style="@style/ZInfoCardText" android:text="History" />
+                    </LinearLayout>
+                    <LinearLayout android:id="@+id/btnOptions" style="@style/ZInfoCard">
+                        <ImageView style="@style/ZInfoCardIcon" android:src="@drawable/ic_more" />
+                        <TextView style="@style/ZInfoCardText" android:text="Options" />
+                    </LinearLayout>
+                    <LinearLayout android:id="@+id/recentRow" android:layout_width="wrap_content" android:layout_height="wrap_content" android:orientation="horizontal" android:clipChildren="false" />
+                </LinearLayout>
+            </HorizontalScrollView>
         </LinearLayout>
     </LinearLayout>
+
+    <include layout="@layout/live_guide" />
 
     <TextView android:id="@+id/numEntry" android:layout_width="wrap_content" android:layout_height="wrap_content"
         android:layout_gravity="top|end" android:layout_margin="36dp" android:background="@drawable/badge_bg"

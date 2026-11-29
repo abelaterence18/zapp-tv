@@ -54,7 +54,7 @@ private val CH_DIFF = object : DiffUtil.ItemCallback<LiveChannel>() {
 class LiveActivity : BaseActivity() {
     companion object {
         const val CAT_ALL = "__all"; const val CAT_FAV = "__fav"; const val CAT_RECENT = "__recent"
-        private const val BROWSE = 0; private const val FULL = 1; private const val OVERLAY = 2
+        private const val BROWSE = 0; private const val FULL = 1; private const val OVERLAY = 2; private const val GUIDE = 3
     }
 
     private lateinit var pl: Playlist
@@ -139,6 +139,7 @@ class LiveActivity : BaseActivity() {
         playerView.subtitleView?.let { SubStyle.apply(it) }
         applyAspect()
         previewHole.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> if (mode == BROWSE) placePlayer() }
+        setupGuide()
         rightCol.post {
             // 16:9 preview
             val lp = previewHole.layoutParams
@@ -183,7 +184,7 @@ class LiveActivity : BaseActivity() {
         PlayerHub.claim(this)
         PlayerHub.player().volume = 1f
         PlayerHub.attach(playerView)
-        if (PlayerHub.current == null) playing?.let { PlayerHub.playLive(Repo.liveUrl(pl, it), it.name) }
+        if (PlayerHub.current == null) playing?.let { stopTimeshiftUi(); PlayerHub.playLive(Repo.liveUrl(pl, it), it.name) }
     }
 
     override fun onStop() {
@@ -221,6 +222,7 @@ class LiveActivity : BaseActivity() {
     private fun setMode(m: Int) {
         mode = m
         suppressCatFocusUntil = System.currentTimeMillis() + 500
+        if (m != GUIDE) findViewById<View>(R.id.guideView).show(false)
         when (m) {
             BROWSE -> {
                 closePanel()
@@ -240,6 +242,15 @@ class LiveActivity : BaseActivity() {
                 panels.show(false)
                 fullPlayer()
                 showInfo(playing)
+            }
+            GUIDE -> {
+                closePanel(); infoBar.show(false); infoHide?.cancel()
+                root.setBackgroundResource(R.drawable.guide_bg)
+                panels.show(false)
+                val gv = findViewById<View>(R.id.guideView)
+                gv.show(true)
+                if (Prefs.animations) { gv.alpha = 0f; gv.animate().alpha(1f).setDuration(160).withLayer().start() }
+                placePlayer(findViewById(R.id.guideHole))
             }
             OVERLAY -> {
                 closePanel()
@@ -271,13 +282,13 @@ class LiveActivity : BaseActivity() {
         playerView.layoutParams = lp
     }
 
-    private fun placePlayer() {
-        previewHole.post {
-            if (mode != BROWSE) return@post
+    private fun placePlayer(hole: View = previewHole) {
+        hole.post {
+            if (mode != BROWSE && mode != GUIDE) return@post
             val loc = IntArray(2); val rootLoc = IntArray(2)
-            previewHole.getLocationInWindow(loc); root.getLocationInWindow(rootLoc)
+            hole.getLocationInWindow(loc); root.getLocationInWindow(rootLoc)
             val lp = playerView.layoutParams as FrameLayout.LayoutParams
-            lp.width = previewHole.width; lp.height = previewHole.height
+            lp.width = hole.width; lp.height = hole.height
             lp.leftMargin = loc[0] - rootLoc[0]; lp.topMargin = loc[1] - rootLoc[1]
             lp.gravity = android.view.Gravity.TOP or android.view.Gravity.START
             playerView.layoutParams = lp
@@ -320,14 +331,15 @@ class LiveActivity : BaseActivity() {
     }
 
     private fun renderStatus(s: PStatus) {
-        val offline = (s.state == PStatus.ERROR || (s.state == PStatus.RECONNECTING && s.attempt >= 3)) && mode != BROWSE && playing != null
+        if (s.state == PStatus.ENDED) { if (tsStart > 0) goLive(); return }
+        val offline = (s.state == PStatus.ERROR || (s.state == PStatus.RECONNECTING && s.attempt >= 3)) && (mode == FULL || mode == OVERLAY) && playing != null
         setOffline(offline, s)
         if (offline) { statusBox.show(false); return }
         when (s.state) {
             PStatus.RECONNECTING -> { statusBox.show(true); statusText.show(true); statusText.text = "Reconnecting… ${s.attempt}" }
             PStatus.ERROR -> { statusBox.show(true); statusText.show(true); statusText.text = s.message }
             // while a channel starts: only a tiny spinner in the corner, the last picture stays on screen
-            PStatus.LOADING -> { statusBox.show(mode != BROWSE); statusText.show(false) }
+            PStatus.LOADING -> { statusBox.show(mode == FULL || mode == OVERLAY); statusText.show(false) }
             else -> statusBox.show(false)
         }
     }
@@ -419,6 +431,7 @@ class LiveActivity : BaseActivity() {
 
     // ------------------------------------------------------------------ playback & zapping
     private fun play(ch: LiveChannel, context: String) {
+        stopTimeshiftUi()
         playing = ch
         zapTarget = null
         playCat = context
@@ -470,26 +483,69 @@ class LiveActivity : BaseActivity() {
     private var infoHide: Job? = null
     private fun showInfo(ch: LiveChannel?) {
         ch ?: return
-        if (mode == BROWSE) return
+        if (mode == BROWSE || mode == GUIDE) return
         infoBar.show(true)
-        findViewById<TextView>(R.id.infoName).text = "${ch.num}  ${ch.name}"
+        findViewById<TextView>(R.id.infoName).text = "${ch.num}   ${ch.name}"
         findViewById<View>(R.id.infoArchive).show(CatchUp.available(ch))
         if (!panelOpen) findViewById<View>(R.id.infoMore).show(false)
-        findViewById<ImageView>(R.id.infoLogo).load(ch.logo.ifEmpty { null }) { size(192 * 2, 128 * 2); scale(coil.size.Scale.FIT); precision(coil.size.Precision.INEXACT); error(R.drawable.ic_tv) }
+        findViewById<ImageView>(R.id.infoLogo).load(ch.logo.ifEmpty { null }) { size(300, 184); scale(coil.size.Scale.FIT); precision(coil.size.Precision.INEXACT); error(R.drawable.ic_tv) }
+        val titleV = findViewById<TextView>(R.id.infoTitle)
         val nowV = findViewById<TextView>(R.id.infoNow); val nextV = findViewById<TextView>(R.id.infoNext)
+        val leftV = findViewById<TextView>(R.id.infoLeft)
         val prog = findViewById<ProgressBar>(R.id.infoProg)
-        nowV.text = ""; nextV.text = ""; prog.progress = 0
+        nowV.text = ""; nextV.text = ""; leftV.text = ""; prog.progress = 0
+        titleV.text = ch.name
+        showQuality()
+        val forChannel = ch.streamId
         lifecycleScope.launch {
             val l = EpgRepo.upcoming(ch.epgId)
-            val now = l.firstOrNull { it.start <= System.currentTimeMillis() }
+            if (playing?.streamId == forChannel && tsStart > 0) {
+                // replaying: show what is on at the replay position
+                val at = tsPosition()
+                val p = Repo.db.epg().range(ch.epgId, at - 6 * 3600_000L, at + 60_000L).lastOrNull { it.start <= at }
+                titleV.text = p?.title ?: tsTitle
+                nowV.text = "Replay  •  ${Fmt.time(at)}"
+                prog.show(p != null); p?.let { prog.progress = (((at - it.start) * 100) / (it.stop - it.start).coerceAtLeast(1)).toInt() }
+                leftV.text = "−${(System.currentTimeMillis() - at) / 60000} min"
+                return@launch
+            }
+            val nowMs = System.currentTimeMillis()
+            val now = l.firstOrNull { it.start <= nowMs }
             if (now != null) {
-                nowV.text = "${Fmt.time(now.start)} - ${Fmt.time(now.stop)}   ${now.title}"
-                prog.progress = EpgRepo.progress(now)
-            } else nowV.text = if (ch.epgId.isEmpty()) "No TV guide for this channel" else "No information"
-            l.firstOrNull { it.start > System.currentTimeMillis() }?.let { nextV.text = "Next: ${Fmt.time(it.start)}  ${it.title}" }
-            if (panelOpen) findViewById<TextView>(R.id.infoDesc).apply { text = now?.descr.orEmpty(); show(text.isNotEmpty()) }
+                titleV.text = now.title
+                nowV.text = "${Fmt.time(now.start)} – ${Fmt.time(now.stop)}"
+                prog.show(true); prog.progress = EpgRepo.progress(now)
+                leftV.text = "${((now.stop - nowMs) / 60000).coerceAtLeast(0)} min"
+            } else { prog.show(false); nowV.text = if (ch.epgId.isEmpty()) "No TV guide for this channel" else "No programme information" }
+            l.firstOrNull { it.start > nowMs }?.let { nextV.text = "Next  ${Fmt.time(it.start)}   ${it.title}" }
         }
         scheduleHide()
+    }
+
+    /** Picture quality of the playing stream: 720p / 1080p / 4K, frame rate and sound. */
+    private fun showQuality() {
+        val box = findViewById<LinearLayout>(R.id.infoBadges)
+        fun fill() {
+            box.removeAllViews()
+            val p = PlayerHub.player()
+            val v = p.videoFormat; val a = p.audioFormat
+            val tags = ArrayList<String>()
+            if (tsStart > 0) tags.add("REPLAY")
+            if (v != null && v.height > 0) {
+                val h = minOf(v.height, v.width.takeIf { it > 0 }?.let { it * 9 / 16 + 8 } ?: v.height).coerceAtLeast(v.height * 3 / 4)
+                tags.add(when { h >= 2000 -> "4K"; h >= 1400 -> "1440p"; h >= 1000 -> "1080p"; h >= 700 -> "720p"; h >= 560 -> "576p"; else -> "${v.height}p" })
+                if (v.frameRate > 0) tags.add("${Math.round(v.frameRate)} FPS")
+            }
+            if (a != null && a.channelCount > 0) tags.add(when { a.channelCount >= 6 -> "5.1"; a.channelCount == 1 -> "MONO"; else -> "STEREO" })
+            for (t in tags) box.addView(TextView(this).apply {
+                text = t; textSize = 11f; setTypeface(null, android.graphics.Typeface.BOLD)
+                setTextColor(0xFFFFFFFF.toInt()); setBackgroundResource(R.drawable.quality_badge)
+                setPadding(dp(6), dp(1), dp(6), dp(1))
+            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(6) })
+        }
+        fill()
+        // a channel that just started may not know its format yet
+        box.postDelayed({ if (infoBar.visibility == View.VISIBLE) fill() }, 1800)
     }
 
     private fun updateEpgPanel(ch: LiveChannel) {
@@ -573,6 +629,9 @@ class LiveActivity : BaseActivity() {
                 Keys.isDown(keyCode) -> { zap(-1); return true }
                 Keys.isOk(keyCode) && findViewById<View>(R.id.offlineView).visibility == View.VISIBLE -> { PlayerHub.retryNow(); return true }
                 Keys.isOk(keyCode) -> { openPanel(); return true }
+                (keyCode == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE || keyCode == KeyEvent.KEYCODE_MEDIA_PAUSE || keyCode == KeyEvent.KEYCODE_MEDIA_PLAY) && tsStart > 0 -> {
+                    PlayerHub.player().let { it.playWhenReady = !it.playWhenReady }; showInfo(playing); return true
+                }
                 keyCode == KeyEvent.KEYCODE_DPAD_LEFT -> { setMode(OVERLAY); return true }
                 keyCode == KeyEvent.KEYCODE_DPAD_RIGHT -> { showInfo(playing); return true }
                 keyCode == KeyEvent.KEYCODE_MEDIA_REWIND || keyCode == KeyEvent.KEYCODE_MEDIA_PREVIOUS -> { playing?.let { if (CatchUp.available(it)) startFromBeginning(it) }; return true }
@@ -596,7 +655,9 @@ class LiveActivity : BaseActivity() {
     override fun onBackPressed() {
         if (searching) { closeSearch(); return }
         when (mode) {
-            FULL -> if (panelOpen) closePanel() else { setMode(BROWSE); focusPlaying() }
+            // first BACK only removes the info bar, the next one opens the menu
+            FULL -> if (infoBar.visibility == View.VISIBLE) { closePanel(); infoHide?.cancel(); infoBar.show(false) } else { setMode(BROWSE); focusPlaying() }
+            GUIDE -> setMode(FULL)
             OVERLAY -> setMode(FULL)
             else -> if (catsView.hasFocus() || playing == null) super.onBackPressed() else {
                 // first back from the channel list goes to the categories, like most IPTV apps
@@ -624,7 +685,7 @@ class LiveActivity : BaseActivity() {
         tl.onPick = { t ->
             val ch = playing
             if (ch != null) {
-                if (tl.atLive) { closePanel(); infoBar.show(false) }
+                if (tl.atLive) { closePanel(); if (tsStart > 0) goLive() else infoBar.show(false) }
                 else {
                     val p = tl.progs.firstOrNull { it.start <= t && it.stop > t }
                     val end = maxOf(p?.stop ?: 0L, System.currentTimeMillis())
@@ -635,19 +696,23 @@ class LiveActivity : BaseActivity() {
         }
         tl.onMove = {
             val p = tl.progs.firstOrNull { it.start <= tl.cursor && it.stop > tl.cursor }
-            if (p != null && !tl.atLive) findViewById<TextView>(R.id.infoNow).text = "${Fmt.time(p.start)} – ${Fmt.time(p.stop)}   ${p.title}"
+            if (p != null && !tl.atLive) {
+                findViewById<TextView>(R.id.infoTitle).text = p.title
+                findViewById<TextView>(R.id.infoNow).text = "${Fmt.time(p.start)} – ${Fmt.time(p.stop)}"
+            }
             else if (tl.atLive) playing?.let { refreshNowLine(it) }
         }
         findViewById<View>(R.id.btnHistory).setOnClickListener { historyList() }
-        findViewById<View>(R.id.btnCatchup).setOnClickListener { playing?.let { closePanel(); catchUpList(it) } }
-        findViewById<View>(R.id.btnGuide).setOnClickListener { playing?.let { closePanel(); channelGuide(it) } }
+        findViewById<View>(R.id.btnLive).setOnClickListener { closePanel(); goLive() }
+        findViewById<View>(R.id.btnGuide).setOnClickListener { playing?.let { closePanel(); openGuide(it) } }
         findViewById<View>(R.id.btnOptions).setOnClickListener { playing?.let { closePanel(); channelMenu(it) } }
     }
 
     private fun refreshNowLine(ch: LiveChannel) {
         lifecycleScope.launch {
             val now = EpgRepo.upcoming(ch.epgId).firstOrNull { it.start <= System.currentTimeMillis() }
-            findViewById<TextView>(R.id.infoNow).text = now?.let { "${Fmt.time(it.start)} - ${Fmt.time(it.stop)}   ${it.title}" } ?: ""
+            findViewById<TextView>(R.id.infoTitle).text = now?.title ?: ch.name
+            findViewById<TextView>(R.id.infoNow).text = now?.let { "${Fmt.time(it.start)} – ${Fmt.time(it.stop)}" } ?: ""
         }
     }
 
@@ -660,8 +725,9 @@ class LiveActivity : BaseActivity() {
         val tl = findViewById<TimelineBar>(R.id.timeline)
         val catchUp = CatchUp.available(ch)
         tl.show(catchUp)
-        findViewById<View>(R.id.btnCatchup).show(catchUp)
-        tl.reset()
+        tl.reset(tsPosition())
+        findViewById<View>(R.id.btnLive).show(tsStart > 0)
+        fillRecent(ch)
         if (Prefs.animations) { more.alpha = 0f; more.animate().alpha(1f).setDuration(150).withLayer().start() }
         if (catchUp) {
             tl.requestFocus()
@@ -672,7 +738,7 @@ class LiveActivity : BaseActivity() {
                     else Repo.db.epg().range(ch.epgId, now - 72 * 3600_000L, now + 4 * 3600_000L).map { TimelineBar.Prog(it.start, it.stop, it.title) }
                 tl.invalidate()
             }
-        } else findViewById<View>(R.id.btnHistory).requestFocus()
+        } else findViewById<View>(if (tsStart > 0) R.id.btnLive else R.id.btnGuide).requestFocus()
         scheduleHide()
     }
 
@@ -682,6 +748,204 @@ class LiveActivity : BaseActivity() {
         findViewById<View>(R.id.infoMore).show(false)
         currentFocus?.let { if (isInside(it, infoBar)) it.clearFocus() }
         if (infoBar.visibility == View.VISIBLE) scheduleHide()
+    }
+
+    /** Recently watched channels as cards next to the TV guide / History buttons. */
+    private fun fillRecent(cur: LiveChannel) {
+        val row = findViewById<LinearLayout>(R.id.recentRow)
+        lifecycleScope.launch {
+            val list = Repo.db.live().recentList(pl.id, 13).filter { it.streamId != cur.streamId }.take(12)
+            row.removeAllViews()
+            for (c in list) {
+                val v = layoutInflater.inflate(R.layout.item_recent_card, row, false)
+                v.findViewById<ImageView>(R.id.logo).load(c.logo.ifEmpty { null }) { crossfade(false); size(300, 160); scale(coil.size.Scale.FIT); error(R.drawable.ic_tv) }
+                val n = EpgRepo.cachedNow(c.epgId)
+                v.findViewById<TextView>(R.id.name).text = n?.title ?: c.name
+                v.findViewById<ProgressBar>(R.id.prog).apply { show(n != null); progress = n?.let { EpgRepo.progress(it) } ?: 0 }
+                v.setOnClickListener {
+                    closePanel(); infoHide?.cancel()
+                    play(c, if (cats.any { it.catId == c.categoryId }) c.categoryId else CAT_ALL)
+                    showInfo(c)
+                }
+                row.addView(v)
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ full-screen TV guide of the playing channel
+    private class GItem(val head: String?, val day: Int, val start: Long = 0, val stop: Long = 0, val title: String = "", val desc: String = "")
+    private var gItems: List<GItem> = emptyList()
+    private var gDays: List<Pair<Int, String>> = emptyList()
+    private var gDay = 0
+    private var gChannel: LiveChannel? = null
+    private val gAdapter = GuideAdapter()
+    private val gDayAdapter = GuideDayAdapter()
+
+    private fun dayKey(ms: Long): Int { val c = java.util.Calendar.getInstance(); c.timeInMillis = ms; return c.get(java.util.Calendar.YEAR) * 1000 + c.get(java.util.Calendar.DAY_OF_YEAR) }
+
+    private fun setupGuide() {
+        val list = findViewById<RecyclerView>(R.id.guideList)
+        list.layoutManager = CenterLayoutManager(this); list.adapter = gAdapter; list.itemAnimator = null; list.setItemViewCacheSize(20)
+        val days = findViewById<RecyclerView>(R.id.guideDays)
+        days.layoutManager = LinearLayoutManager(this); days.adapter = gDayAdapter; days.itemAnimator = null
+        val right = findViewById<View>(R.id.guideRight); val hole = findViewById<View>(R.id.guideHole)
+        right.post { hole.layoutParams = hole.layoutParams.apply { height = right.width * 9 / 16 } }
+        hole.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> if (mode == GUIDE) placePlayer(hole) }
+    }
+
+    private fun openGuide(ch: LiveChannel) {
+        gChannel = ch
+        val catchUp = CatchUp.available(ch)
+        findViewById<TextView>(R.id.guideChannel).text = "${ch.num}   ${ch.name}"
+        findViewById<TextView>(R.id.guideHint).text = if (catchUp) "Past programmes play from the start  •  ▶ OK to watch" else "TV guide"
+        findViewById<ImageView>(R.id.guideLogo).load(ch.logo.ifEmpty { null }) { size(132, 88); scale(coil.size.Scale.FIT); error(R.drawable.ic_tv) }
+        lifecycleScope.launch {
+            val now = System.currentTimeMillis()
+            data class P(val start: Long, val stop: Long, val title: String, val desc: String)
+            var progs = if (ch.epgId.isEmpty()) emptyList()
+                else Repo.db.epg().range(ch.epgId, now - (if (catchUp) 72 else 4) * 3600_000L, now + 72 * 3600_000L).map { P(it.start, it.stop, it.title, it.descr) }
+            if (catchUp && progs.none { it.stop <= now }) {
+                val past = CatchUp.programmes(pl, ch).map { P(it.start, it.stop, it.title, it.desc) }
+                progs = (past + progs).distinctBy { it.start }.sortedBy { it.start }
+            }
+            if (progs.isEmpty()) { toast(if (ch.epgId.isEmpty()) "No TV guide for this channel – link one in Options" else "No programmes in the guide for ${ch.name}"); return@launch }
+            val today = dayKey(now)
+            val cal = java.util.Calendar.getInstance()
+            fun label(ms: Long): String {
+                val k = dayKey(ms)
+                cal.timeInMillis = now; cal.add(java.util.Calendar.DAY_OF_YEAR, -1); val y = dayKey(cal.timeInMillis)
+                cal.timeInMillis = now; cal.add(java.util.Calendar.DAY_OF_YEAR, 1); val t = dayKey(cal.timeInMillis)
+                return when (k) { today -> "Today"; y -> "Yesterday"; t -> "Tomorrow"; else -> Fmt.day(ms) }
+            }
+            val items = ArrayList<GItem>(); val days = ArrayList<Pair<Int, String>>()
+            var last = -1
+            for (p in progs) {
+                val k = dayKey(p.start)
+                if (k != last) {
+                    last = k; items.add(GItem(label(p.start), k))
+                    days.add(k to java.text.SimpleDateFormat("EEE\nd MMM", java.util.Locale.getDefault()).format(java.util.Date(p.start)))
+                }
+                items.add(GItem(null, k, p.start, p.stop, p.title, p.desc))
+            }
+            gItems = items; gDays = days
+            gAdapter.notifyDataSetChanged(); gDayAdapter.notifyDataSetChanged()
+            setMode(GUIDE)
+            val at = tsPosition()
+            val idx = items.indexOfFirst { it.head == null && it.start <= at && it.stop > at }.takeIf { it >= 0 }
+                ?: items.indexOfFirst { it.head == null && it.start > at }.takeIf { it >= 0 } ?: items.lastIndex
+            focusGuideRow(idx)
+        }
+    }
+
+    private fun focusGuideRow(i: Int) {
+        val list = findViewById<RecyclerView>(R.id.guideList)
+        (list.layoutManager as LinearLayoutManager).scrollToPositionWithOffset(i, list.height / 2 - dp(29))
+        list.post { list.findViewHolderForAdapterPosition(i)?.itemView?.requestFocus() ?: list.postDelayed({ list.findViewHolderForAdapterPosition(i)?.itemView?.requestFocus() }, 80) }
+    }
+
+    private fun showGuideItem(g: GItem) {
+        val now = System.currentTimeMillis()
+        val catchUp = gChannel?.let { CatchUp.available(it) } == true
+        findViewById<TextView>(R.id.guideTitle).text = g.title
+        findViewById<TextView>(R.id.guideTime).text = "${Fmt.dayTime(g.start)} – ${Fmt.time(g.stop)}   •   ${(g.stop - g.start) / 60000} min"
+        findViewById<TextView>(R.id.guideDesc).text = g.desc.ifEmpty { "No description." }
+        val st = findViewById<TextView>(R.id.guideState)
+        when {
+            g.start <= now && g.stop > now -> { st.text = "●  LIVE NOW" + if (catchUp) "   •   OK: watch from the start" else ""; st.setBackgroundResource(R.drawable.live_badge) }
+            g.stop <= now && catchUp -> { st.text = "▶  OK to watch"; st.setBackgroundResource(R.drawable.archive_badge) }
+            g.stop <= now -> { st.text = "Ended"; st.setBackgroundResource(R.drawable.quality_badge) }
+            else -> {
+                val m = (g.start - now) / 60000
+                st.text = "Starts in " + if (m >= 60) "${m / 60} h ${m % 60} min" else "$m min"; st.setBackgroundResource(R.drawable.quality_badge)
+            }
+        }
+        if (g.day != gDay) {
+            val old = gDays.indexOfFirst { it.first == gDay }; gDay = g.day
+            if (old >= 0) gDayAdapter.notifyItemChanged(old)
+            gDays.indexOfFirst { it.first == gDay }.let { if (it >= 0) { gDayAdapter.notifyItemChanged(it); findViewById<RecyclerView>(R.id.guideDays).scrollToPosition(it) } }
+        }
+    }
+
+    private fun pickGuideItem(g: GItem) {
+        val ch = gChannel ?: return
+        val now = System.currentTimeMillis()
+        val catchUp = CatchUp.available(ch)
+        when {
+            g.start <= now && g.stop > now -> {
+                if (catchUp) playCatchUp(ch, g.title, g.start, ((g.stop - g.start) / 60000).toInt() + 5)
+                else { if (ch.streamId != playing?.streamId || tsStart > 0) play(ch, playCat); setMode(FULL) }
+            }
+            g.stop <= now && catchUp -> playCatchUp(ch, g.title, g.start, ((g.stop - g.start) / 60000).toInt() + 5)
+            g.stop <= now -> toast("This channel has no catch-up – past programmes cannot be played")
+            else -> toast("${g.title} starts at ${Fmt.time(g.start)}")
+        }
+    }
+
+    inner class GuideAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
+        override fun getItemViewType(position: Int) = if (gItems[position].head != null) 0 else 1
+        override fun getItemCount() = gItems.size
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
+            val v = LayoutInflater.from(parent.context).inflate(if (viewType == 0) R.layout.item_guide_head else R.layout.item_guide_prog, parent, false)
+            val vh = object : RecyclerView.ViewHolder(v) {}
+            if (viewType == 1) {
+                v.setOnFocusChangeListener { _, has -> if (has) gItems.getOrNull(vh.bindingAdapterPosition)?.let { showGuideItem(it) } }
+                v.setOnClickListener { gItems.getOrNull(vh.bindingAdapterPosition)?.let { pickGuideItem(it) } }
+                v.setOnKeyListener { _, k, e ->
+                    if (e.action == KeyEvent.ACTION_DOWN && k == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                        val days = findViewById<RecyclerView>(R.id.guideDays)
+                        val i = gDays.indexOfFirst { it.first == gDay }.coerceAtLeast(0)
+                        days.findViewHolderForAdapterPosition(i)?.itemView?.requestFocus(); true
+                    } else if (e.action == KeyEvent.ACTION_DOWN && k == KeyEvent.KEYCODE_DPAD_UP && vh.bindingAdapterPosition <= 1) true
+                    else false
+                }
+            }
+            return vh
+        }
+        override fun onBindViewHolder(h: RecyclerView.ViewHolder, pos: Int) {
+            val g = gItems[pos]
+            if (g.head != null) { (h.itemView as TextView).text = g.head; return }
+            val now = System.currentTimeMillis()
+            val v = h.itemView
+            val live = g.start <= now && g.stop > now
+            val catchUp = gChannel?.let { CatchUp.available(it) } == true
+            v.findViewById<TextView>(R.id.time).text = Fmt.time(g.start)
+            v.findViewById<TextView>(R.id.title).text = g.title
+            v.findViewById<View>(R.id.live).show(live)
+            v.findViewById<View>(R.id.play).show(catchUp && g.start <= now)
+            v.alpha = if (g.stop <= now && !catchUp) 0.55f else 1f
+            v.isActivated = tsStart > 0 && tsPosition() in g.start until g.stop
+        }
+    }
+
+    inner class GuideDayAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
+        override fun getItemCount() = gDays.size
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
+            val v = LayoutInflater.from(parent.context).inflate(R.layout.item_guide_day, parent, false)
+            val vh = object : RecyclerView.ViewHolder(v) {}
+            // choosing a day jumps the programme list to it
+            v.setOnFocusChangeListener { _, has ->
+                if (!has) return@setOnFocusChangeListener
+                val d = gDays.getOrNull(vh.bindingAdapterPosition) ?: return@setOnFocusChangeListener
+                val i = gItems.indexOfFirst { it.head != null && it.day == d.first }
+                if (i >= 0) {
+                    val list = findViewById<RecyclerView>(R.id.guideList)
+                    (list.layoutManager as LinearLayoutManager).scrollToPositionWithOffset(i, 0)
+                    gItems.getOrNull(i + 1)?.let { showGuideItem(it) }
+                }
+            }
+            val goList = {
+                val d = gDays.getOrNull(vh.bindingAdapterPosition)
+                val i = gItems.indexOfFirst { it.head == null && it.day == d?.first }
+                if (i >= 0) focusGuideRow(i)
+            }
+            v.setOnClickListener { goList() }
+            v.setOnKeyListener { _, k, e -> if (e.action == KeyEvent.ACTION_DOWN && k == KeyEvent.KEYCODE_DPAD_LEFT) { goList(); true } else false }
+            return vh
+        }
+        override fun onBindViewHolder(h: RecyclerView.ViewHolder, pos: Int) {
+            (h.itemView as TextView).text = gDays[pos].second
+            h.itemView.isActivated = gDays[pos].first == gDay
+        }
     }
 
     /** Channels you watched recently – pick one to switch straight to it. */
@@ -729,7 +993,7 @@ class LiveActivity : BaseActivity() {
                 toast(if (isFav) "Removed from favourites" else "Added to favourites")
             }; Unit
         })
-        acts.add("📅   TV guide for this channel" to { channelGuide(ch) })
+        acts.add("📅   TV guide for this channel" to { openGuide(ch) })
         acts.add("🔊   Audio track" to { TrackUi.audio(this) })
         acts.add("💬   Subtitles" to { TrackUi.subtitles(this) })
         acts.add("▭   Aspect ratio" to {
@@ -753,9 +1017,49 @@ class LiveActivity : BaseActivity() {
     }
 
     // ------------------------------------------------------------------ catch-up / replay
+    // Replays play right here (same screen, same timeline); BACK no longer restarts a new stream.
+    private var tsStart = 0L
+    private var tsTitle = ""
+    private var tsJob: Job? = null
+
+    private fun tsPosition(): Long = if (tsStart > 0) tsStart + PlayerHub.player().currentPosition.coerceAtLeast(0) else System.currentTimeMillis()
+
     private fun playCatchUp(ch: LiveChannel, title: String, startMs: Long, minutes: Int) {
-        val url = CatchUp.url(pl, ch, startMs, minutes)
-        PlayerActivity.start(this, listOf(VodItem(Kind.CATCHUP, ch.streamId, "${ch.name}  •  $title", ch.logo, url, "", 0, 0, "")), 0, 2)
+        if (ch.streamId != playing?.streamId) {
+            playing = ch
+            playCat = if (cats.any { it.catId == ch.categoryId }) ch.categoryId else playCat
+            chAdapter.notifyItemRangeChanged(0, chAdapter.itemCount, "playing")
+            updateEpgPanel(ch)
+        }
+        tsStart = startMs; tsTitle = title
+        // ask for everything from the start point up to now, so you can keep watching until you catch up with live
+        val dur = maxOf(minutes, ((System.currentTimeMillis() - startMs) / 60_000L).toInt() + 10)
+        PlayerHub.playVod(CatchUp.url(pl, ch, startMs, dur), "${ch.name}  •  $title", 0)
+        if (mode != FULL) setMode(FULL) else showInfo(ch)
+        tsJob?.cancel()
+        tsJob = lifecycleScope.launch {
+            val chip = findViewById<TextView>(R.id.tsChip)
+            chip.show(true)
+            while (tsStart > 0) {
+                val back = (System.currentTimeMillis() - tsPosition()) / 60_000L
+                chip.text = "REPLAY   ${Fmt.time(tsPosition())}   •   −${if (back >= 60) "${back / 60}h ${back % 60}m" else "$back min"}" +
+                    if (!PlayerHub.player().playWhenReady) "   •   PAUSED" else ""
+                delay(1000)
+            }
+        }
+    }
+
+    private fun stopTimeshiftUi() {
+        tsStart = 0; tsTitle = ""; tsJob?.cancel()
+        findViewById<View>(R.id.tsChip).show(false)
+    }
+
+    /** Back to the live picture of the channel you are replaying. */
+    private fun goLive() {
+        val ch = playing ?: return
+        stopTimeshiftUi()
+        PlayerHub.playLive(Repo.liveUrl(pl, ch), ch.name)
+        showInfo(ch)
     }
 
     private fun startFromBeginning(ch: LiveChannel) {
