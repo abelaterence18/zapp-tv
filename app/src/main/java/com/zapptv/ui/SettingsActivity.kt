@@ -39,11 +39,13 @@ class SettingsActivity : BaseActivity() {
     private lateinit var secView: RecyclerView
     private val itemAdapter = ItemAdapter()
     private var epgStats = ""
+    private var hiddenChannels = 0
     private var playlistsCache: List<com.zapptv.data.Playlist> = emptyList()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_settings)
+        lifecycleScope.launch { hiddenChannels = Repo.db.user().hiddenChannelCount() }
         secView = findViewById(R.id.sections)
         itemsView = findViewById(R.id.items)
         secView.layoutManager = LinearLayoutManager(this)
@@ -76,6 +78,8 @@ class SettingsActivity : BaseActivity() {
             if (sameSection && oldSize == newItems.size) itemAdapter.notifyItemRangeChanged(0, newItems.size)
             else {
                 itemAdapter.notifyDataSetChanged()
+                // a new section always starts at its top (no half-scrolled list from the previous section)
+                if (!sameSection) (itemsView.layoutManager as androidx.recyclerview.widget.LinearLayoutManager).scrollToPositionWithOffset(0, 0)
                 // keep the focus on the sections column when browsing sections
                 if (itemsView.hasFocus()) itemsView.post { itemsView.getChildAt(0)?.requestFocus() }
             }
@@ -136,6 +140,9 @@ class SettingsActivity : BaseActivity() {
                 Dialogs.choose(this, "Reconnect after", v.map { "$it seconds" }, v.indexOf(Prefs.stallTimeoutSec)) { Prefs.stallTimeoutSec = v[it]; refresh() }
             },
             SItem("Start with last channel", { onOff(Prefs.resumeLastChannel) }) { Prefs.resumeLastChannel = !Prefs.resumeLastChannel; refresh() },
+            SItem("Hidden channels", { if (hiddenChannels == 0) "None" else "$hiddenChannels hidden – press to show them again" }) {
+                lifecycleScope.launch { Repo.db.user().unhideAllChannels(); hiddenChannels = 0; refresh(); toast("All channels visible again") }
+            },
             SItem("Hidden categories", { val n = Prefs.hiddenCats.split('\n').count { it.isNotEmpty() }; if (n == 0) "None" else "$n hidden – press to show all again" }) { Prefs.hiddenCats = ""; refresh(); toast("All categories visible again") },
             SItem("Lock adult categories", { onOff(Prefs.lockAdult) }) { Dialogs.pin(this) { Prefs.lockAdult = !Prefs.lockAdult; refresh() } },
             SItem("Change parental PIN", { "Default PIN is 0000" }) {

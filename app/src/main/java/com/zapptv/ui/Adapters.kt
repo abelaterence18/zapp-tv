@@ -27,7 +27,8 @@ class PosterAdapter<T : Any>(
     private val info: (T) -> PosterInfo,
     private val onClick: (T) -> Unit,
     private val onLeftEdge: (() -> Unit)? = null,
-    private val spanProvider: () -> Int = { 6 }
+    private val spanProvider: () -> Int = { 6 },
+    var onLongPress: ((T) -> Boolean)? = null
 ) : PagingDataAdapter<T, PosterVH>(diff) {
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): PosterVH {
@@ -35,6 +36,11 @@ class PosterAdapter<T : Any>(
         vh.itemView.setOnClickListener {
             val pos = vh.bindingAdapterPosition
             if (pos != RecyclerView.NO_POSITION) getItem(pos)?.let(onClick)
+        }
+        vh.itemView.setOnLongClickListener {
+            val pos = vh.bindingAdapterPosition
+            val it = if (pos != RecyclerView.NO_POSITION) getItem(pos) else null
+            it != null && onLongPress?.invoke(it) == true
         }
         vh.itemView.setOnKeyListener { _, k, e ->
             if (e.action == KeyEvent.ACTION_DOWN && k == KeyEvent.KEYCODE_DPAD_LEFT && onLeftEdge != null) {

@@ -55,10 +55,29 @@ class VodActivity : BaseActivity() {
     private var unlocked = false
 
     private val movieAdapter by lazy {
-        PosterAdapter(MOVIE_DIFF, { PosterInfo(it.streamId, it.name, it.cover, it.rating) }, { openMovie(it) }, { focusCats() }, { span })
+        PosterAdapter(MOVIE_DIFF, { PosterInfo(it.streamId, it.name, it.cover, it.rating) }, { openMovie(it) }, { focusCats() }, { span }).also { a ->
+            a.onLongPress = { m -> if (catAdapter.selected == CONT) { askRemove(m.name) { Repo.db.user().removeHistory(pl.id, Kind.MOVIE, m.streamId) }; true } else false }
+        }
     }
     private val seriesAdapter by lazy {
-        PosterAdapter(SERIES_DIFF, { PosterInfo(it.seriesId, it.name, it.cover, it.rating) }, { openSeries(it) }, { focusCats() }, { span })
+        PosterAdapter(SERIES_DIFF, { PosterInfo(it.seriesId, it.name, it.cover, it.rating) }, { openSeries(it) }, { focusCats() }, { span }).also { a ->
+            a.onLongPress = { s -> if (catAdapter.selected == CONT) { askRemove(s.name) {
+                Repo.db.user().removeHistory(pl.id, Kind.SERIES, s.seriesId)
+                Repo.db.user().removeEpisodeHistory(pl.id, "${s.seriesId}|%")
+            }; true } else false }
+        }
+    }
+
+    /** Long press in Continue watching: remove the title and forget where you stopped. */
+    private fun askRemove(name: String, remove: suspend () -> Unit) {
+        Dialogs.choose(this, name, listOf("Remove from Continue watching", "Cancel")) { w ->
+            if (w != 0) return@choose
+            lifecycleScope.launch {
+                remove()
+                if (kind == Kind.MOVIE) movieAdapter.refresh() else seriesAdapter.refresh()
+                toast("Removed – it will start from the beginning next time")
+            }
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {

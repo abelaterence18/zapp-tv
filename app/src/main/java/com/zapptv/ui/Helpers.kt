@@ -239,7 +239,7 @@ object BackupUi {
 object SpeedTestUi {
     fun show(a: BaseActivity) {
         val vpn = com.zapptv.core.NetInfo.isVpn(a)
-        val d = AlertDialog.Builder(a).setTitle(if (vpn) "🔒 VPN connected – speed test" else "Internet speed test")
+        val d = AlertDialog.Builder(a).setTitle(if (vpn) "VPN connected – speed test" else "Internet speed test")
             .setMessage("Testing…").setPositiveButton("Close", null).show()
         val lines = linkedMapOf<String, String>()
         fun render() { d.setMessage(lines.entries.joinToString("\n") { "${it.key}:  ${it.value}" }) }

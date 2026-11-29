@@ -4,13 +4,41 @@
     android:layout_width="match_parent" android:layout_height="match_parent" android:background="#FF000000">
 
     <androidx.media3.ui.PlayerView android:id="@+id/player" android:layout_width="match_parent" android:layout_height="match_parent"
-        app:surface_type="surface_view" app:show_buffering="when_playing" app:show_subtitle_button="true"
+        app:surface_type="surface_view" app:show_buffering="when_playing" app:use_controller="false"
         app:show_shuffle_button="false"
         app:shutter_background_color="#FF000000" />
 
-    <TextView android:id="@+id/title" android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:layout_gravity="top" android:background="@drawable/scrim_left" android:padding="24dp"
-        android:singleLine="true" android:textColor="#FFFFFFFF" android:textSize="20sp" android:textStyle="bold" />
+    <!-- centre play / pause symbol -->
+    <FrameLayout android:id="@+id/centerIcon" android:layout_width="104dp" android:layout_height="104dp" android:layout_gravity="center"
+        android:background="@drawable/play_circle_bg" android:visibility="gone">
+        <ImageView android:id="@+id/centerImg" android:layout_width="48dp" android:layout_height="48dp" android:layout_gravity="center"
+            android:src="@drawable/ic_pause_big" />
+    </FrameLayout>
+
+    <!-- OK: what you are watching and where you are -->
+    <LinearLayout android:id="@+id/vodInfo" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_gravity="bottom"
+        android:background="@drawable/info_panel_bg" android:orientation="vertical" android:paddingStart="56dp" android:paddingTop="90dp"
+        android:paddingEnd="56dp" android:paddingBottom="36dp" android:visibility="gone">
+        <TextView android:id="@+id/vodSub" android:layout_width="match_parent" android:layout_height="wrap_content" android:singleLine="true"
+            android:ellipsize="end" android:textColor="#B3FFFFFF" android:textSize="15sp" />
+        <TextView android:id="@+id/title" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="2dp"
+            android:singleLine="true" android:ellipsize="end" android:textColor="#FFFFFFFF" android:textSize="28sp" android:textStyle="bold" />
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="16dp" android:gravity="center_vertical">
+            <TextView android:id="@+id/vodPos" android:layout_width="wrap_content" android:layout_height="wrap_content" android:minWidth="64dp"
+                android:textColor="#FFFFFFFF" android:textSize="15sp" android:textStyle="bold" />
+            <ProgressBar android:id="@+id/vodProg" style="?android:attr/progressBarStyleHorizontal" android:layout_width="0dp" android:layout_height="6dp"
+                android:layout_marginStart="14dp" android:layout_marginEnd="14dp" android:layout_weight="1" android:max="1000"
+                android:progressDrawable="@drawable/progress_vod" />
+            <TextView android:id="@+id/vodDur" android:layout_width="wrap_content" android:layout_height="wrap_content" android:minWidth="64dp"
+                android:gravity="end" android:textColor="#B3FFFFFF" android:textSize="15sp" />
+        </LinearLayout>
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="10dp" android:gravity="center_vertical">
+            <TextView android:id="@+id/vodEnds" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+                android:textColor="#B3FFFFFF" android:textSize="14sp" />
+            <TextView android:id="@+id/vodHint" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:textColor="#80FFFFFF" android:textSize="13sp" android:text="OK  pause   •   ◀ ▶  seek   •   MENU  audio / subtitles" />
+        </LinearLayout>
+    </LinearLayout>
 
     <LinearLayout android:id="@+id/statusBox" android:layout_width="wrap_content" android:layout_height="wrap_content"
         android:layout_gravity="center" android:background="@drawable/badge_bg" android:gravity="center" android:orientation="vertical"

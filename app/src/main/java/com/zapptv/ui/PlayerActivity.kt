@@ -69,12 +69,8 @@ class PlayerActivity : BaseActivity() {
         pv.player = PlayerHub.player()
         PlayerHub.claim(this)
         PlayerHub.player().volume = 1f
-        pv.controllerShowTimeoutMs = 4000
-        pv.controllerAutoShow = false      // pausing must not pin the full menu on screen
+        pv.useController = false           // our own clean info panel instead of the stock controls
         pv.resizeMode = when (Prefs.aspectMode) { 1 -> AspectRatioFrameLayout.RESIZE_MODE_FILL; 2 -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM; else -> AspectRatioFrameLayout.RESIZE_MODE_FIT }
-        pv.setControllerVisibilityListener(PlayerView.ControllerVisibilityListener { v ->
-            findViewById<TextView>(R.id.title).visibility = v
-        })
         pv.subtitleView?.let { SubStyle.apply(it) }
         PlayerHub.player().addListener(listener)
 
@@ -101,7 +97,8 @@ class PlayerActivity : BaseActivity() {
         val cur = queue.getOrNull(index) ?: run { finish(); return }
         item = cur
         autoSubsTried = false
-        findViewById<TextView>(R.id.title).text = if (cur.kind == Kind.EPISODE) "${cur.seriesName.ifEmpty { "" }}  S${cur.season} E${cur.episode}  ${cur.title}".trim() else cur.title
+        findViewById<TextView>(R.id.title).text = cur.title
+        findViewById<TextView>(R.id.vodSub).text = if (cur.kind == Kind.EPISODE) "${cur.seriesName}   •   Season ${cur.season}, Episode ${cur.episode}" else "Movie"
         val h = Repo.db.user().history(pl.id, cur.kind, cur.itemId)
         val pos = (h?.positionMs ?: 0L).coerceAtLeast(0L)
         if (askResume && resumeMode == 1) { resumeMode = 0; start(cur, pos); return }
@@ -133,8 +130,9 @@ class PlayerActivity : BaseActivity() {
     }
 
     private val listener = object : Player.Listener {
-        override fun onIsPlayingChanged(isPlaying: Boolean) {
-            if (isPlaying) pv.postDelayed({ if (PlayerHub.player().isPlaying) pv.hideController() }, 1200)
+        override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+            if (userToggle || !playWhenReady) showPauseState()
+            userToggle = false
         }
         override fun onPlaybackStateChanged(state: Int) {
             if (state == Player.STATE_ENDED && !PlayerHub.isLive) onEnded()
@@ -207,29 +205,116 @@ class PlayerActivity : BaseActivity() {
                 if (Keys.isOk(k)) { nextJob?.cancel(); findViewById<TextView>(R.id.nextBox).show(false); index++; lifecycleScope.launch { playCurrent(false) }; return true }
                 if (k == KeyEvent.KEYCODE_BACK) { nextJob?.cancel(); findViewById<TextView>(R.id.nextBox).show(false); return true }
             }
-            if (!pv.isControllerFullyVisible) {
-                when {
-                    k == KeyEvent.KEYCODE_DPAD_LEFT || k == KeyEvent.KEYCODE_MEDIA_REWIND -> { showSeek(-10_000); return true }
-                    k == KeyEvent.KEYCODE_DPAD_RIGHT || k == KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> { showSeek(30_000); return true }
-                    Keys.isOk(k) || k == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> { togglePause(); return true }
-                    Keys.isUp(k) || Keys.isDown(k) -> { pv.showController(); return true }
-                }
+            when {
+                k == KeyEvent.KEYCODE_DPAD_LEFT || k == KeyEvent.KEYCODE_MEDIA_REWIND -> { showSeek(-10_000); showInfo(); return true }
+                k == KeyEvent.KEYCODE_DPAD_RIGHT || k == KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> { showSeek(30_000); showInfo(); return true }
+                // first OK shows what you are watching and where you are, the second OK pauses / plays
+                Keys.isOk(k) -> { if (infoVisible()) togglePause() else showInfo(); return true }
+                k == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE || k == KeyEvent.KEYCODE_MEDIA_PLAY || k == KeyEvent.KEYCODE_MEDIA_PAUSE -> { togglePause(); return true }
+                Keys.isUp(k) || Keys.isDown(k) -> { showInfo(); return true }
+                Keys.isMenu(k) -> { menu(); return true }
+                k == KeyEvent.KEYCODE_BACK && infoVisible() && PlayerHub.player().playWhenReady -> { hideInfo(); return true }
+                k == KeyEvent.KEYCODE_BACK -> { leave(); return true }
             }
-            if (Keys.isMenu(k)) { menu(); return true }
-            if (k == KeyEvent.KEYCODE_BACK && pv.isControllerFullyVisible) { pv.hideController(); return true }
         }
         return super.dispatchKeyEvent(event)
     }
 
-    /** OK = pause / play with a small badge, the movie never stops by itself. */
+    // ------------------------------------------------------------------ info panel / pause
+    private var infoJob: Job? = null
+    private fun infoVisible() = findViewById<android.view.View>(R.id.vodInfo).visibility == android.view.View.VISIBLE
+
+    private fun showInfo() {
+        val v = findViewById<android.view.View>(R.id.vodInfo)
+        if (!infoVisible()) {
+            v.show(true)
+            if (Prefs.animations) { v.alpha = 0f; v.animate().alpha(1f).setDuration(150).withLayer().start() }
+        }
+        infoJob?.cancel()
+        infoJob = lifecycleScope.launch {
+            var idle = 0
+            while (isActive) {
+                updateInfo()
+                delay(500)
+                // stays while paused, otherwise disappears after 5 s
+                if (PlayerHub.player().playWhenReady && ++idle >= 10 && seekJob?.isActive != true) { hideInfo(); break }
+                if (!PlayerHub.player().playWhenReady) idle = 0
+            }
+        }
+    }
+
+    private fun hideInfo() {
+        infoJob?.cancel()
+        findViewById<android.view.View>(R.id.vodInfo).show(false)
+    }
+
+    private fun updateInfo() {
+        val p = PlayerHub.player()
+        val dur = p.duration.takeIf { it > 0 } ?: 0L
+        val pos = (p.currentPosition + seekAccum).coerceIn(0, if (dur > 0) dur else Long.MAX_VALUE)
+        findViewById<TextView>(R.id.vodPos).text = fmtPos(pos)
+        findViewById<TextView>(R.id.vodDur).text = if (dur > 0) fmtPos(dur) else ""
+        findViewById<android.widget.ProgressBar>(R.id.vodProg).apply {
+            progress = if (dur > 0) ((pos * 1000) / dur).toInt() else 0
+            secondaryProgress = if (dur > 0) ((p.bufferedPosition * 1000) / dur).toInt() else 0
+        }
+        findViewById<TextView>(R.id.vodEnds).text = if (dur > 0) {
+            val left = dur - pos
+            "${left / 60000} min left   •   ends at ${Fmt.time(System.currentTimeMillis() + left)}"
+        } else ""
+    }
+
+    /** OK (second press) = pause / play. A clean symbol in the middle, never stuck on screen. */
+    private var userToggle = false
     private fun togglePause() {
         val p = PlayerHub.player()
+        userToggle = true
         p.playWhenReady = !p.playWhenReady
-        val hint = findViewById<TextView>(R.id.seekHint)
-        hint.text = if (p.playWhenReady) "▶" else "❚❚  Paused – OK to continue"
-        hint.show(true)
-        seekJob?.cancel()
-        if (p.playWhenReady) seekJob = lifecycleScope.launch { delay(900); hint.show(false) }
+        showInfo()
+    }
+
+    private var iconJob: Job? = null
+    private fun showPauseState() {
+        val paused = !PlayerHub.player().playWhenReady
+        val box = findViewById<android.view.View>(R.id.centerIcon)
+        findViewById<android.widget.ImageView>(R.id.centerImg).setImageResource(if (paused) R.drawable.ic_pause_big else R.drawable.ic_play_big)
+        iconJob?.cancel()
+        box.show(true)
+        if (paused) { box.alpha = 1f; showInfo() }
+        else iconJob = lifecycleScope.launch { delay(700); box.animate().alpha(0f).setDuration(200).withEndAction { box.show(false); box.alpha = 1f }.start() }
+    }
+
+    /** BACK: stop the video before the screen closes – no black pause while the decoder lets go of the screen. */
+    private fun leave() {
+        saveNow()
+        saveJob?.cancel()
+        PlayerHub.player().removeListener(listener)
+        PlayerHub.stopIfOwner(this)
+        pv.player = null
+        left = true
+        finish()
+        overridePendingTransition(0, 0)
+    }
+    private var left = false
+
+    private fun saveNow() {
+        val it = item
+        if (it != null && it.kind != Kind.CATCHUP && ::pl.isInitialized) {
+            val p = PlayerHub.player()
+            val dur = p.duration.takeIf { d -> d > 0 } ?: 0L
+            val pos = if (dur > 0 && p.currentPosition > dur * 0.95) -1L else p.currentPosition
+            if (pos != 0L) {
+                val img = if (it.kind == Kind.EPISODE) it.seriesCover.ifEmpty { it.image } else it.image
+                val name = if (it.kind == Kind.EPISODE) "${it.seriesName} S${it.season}E${it.episode}" else it.title
+                val h = History(pl.id, it.kind, it.itemId, name, img, pos, dur, System.currentTimeMillis(), it.extra)
+                androidx.lifecycle.ProcessLifecycleOwner.get().lifecycleScope.launch { Repo.db.user().putHistory(h) }
+                if (it.kind == Kind.EPISODE) {
+                    val sid = it.extra.substringBefore('|')
+                    val sh = History(pl.id, Kind.SERIES, sid, it.seriesName, it.seriesCover, 0, 0, System.currentTimeMillis(), it.itemId)
+                    androidx.lifecycle.ProcessLifecycleOwner.get().lifecycleScope.launch { Repo.db.user().putHistory(sh) }
+                }
+            }
+        }
     }
 
     private fun menu() {
@@ -280,22 +365,13 @@ class PlayerActivity : BaseActivity() {
 
     override fun onStop() {
         super.onStop()
-        val it = item
-        if (it != null && it.kind != Kind.CATCHUP && ::pl.isInitialized) {
-            val p = PlayerHub.player()
-            val dur = p.duration.takeIf { d -> d > 0 } ?: 0L
-            val pos = if (dur > 0 && p.currentPosition > dur * 0.95) -1L else p.currentPosition
-            if (pos != 0L) {
-                val img = if (it.kind == Kind.EPISODE) it.seriesCover.ifEmpty { it.image } else it.image
-                val name = if (it.kind == Kind.EPISODE) "${it.seriesName} S${it.season}E${it.episode}" else it.title
-                val h = History(pl.id, it.kind, it.itemId, name, img, pos, dur, System.currentTimeMillis(), it.extra)
-                androidx.lifecycle.ProcessLifecycleOwner.get().lifecycleScope.launch { Repo.db.user().putHistory(h) }
-            }
+        if (!left) {
+            saveNow()
+            saveJob?.cancel()
+            PlayerHub.player().removeListener(listener)
+            PlayerHub.stopIfOwner(this)
+            pv.player = null
+            finish()
         }
-        saveJob?.cancel()
-        PlayerHub.player().removeListener(listener)
-        PlayerHub.stopIfOwner(this)
-        pv.player = null
-        finish()
     }
 }

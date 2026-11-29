@@ -4,7 +4,7 @@ import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
 
-object Kind { const val LIVE = 0; const val MOVIE = 1; const val SERIES = 2; const val EPISODE = 3; const val CATCHUP = 4 }
+object Kind { const val LIVE = 0; const val MOVIE = 1; const val SERIES = 2; const val EPISODE = 3; const val CATCHUP = 4; const val HIDDEN_LIVE = 9 }
 object PType { const val XTREAM = 0; const val M3U = 1 }
 
 @Entity(tableName = "playlist")

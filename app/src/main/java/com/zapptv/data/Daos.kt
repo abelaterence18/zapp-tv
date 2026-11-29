@@ -29,9 +29,9 @@ interface CategoryDao {
 
 @Dao
 interface LiveDao {
-    @Query("SELECT * FROM live WHERE playlistId = :p ORDER BY sortIdx")
+    @Query("SELECT * FROM live WHERE playlistId = :p AND streamId NOT IN (SELECT itemId FROM favorite WHERE playlistId = :p AND kind = 9) ORDER BY sortIdx")
     fun pageAll(p: Long): PagingSource<Int, LiveChannel>
-    @Query("SELECT * FROM live WHERE playlistId = :p AND categoryId = :c ORDER BY sortIdx")
+    @Query("SELECT * FROM live WHERE playlistId = :p AND streamId NOT IN (SELECT itemId FROM favorite WHERE playlistId = :p AND kind = 9) AND categoryId = :c ORDER BY sortIdx")
     fun pageCat(p: Long, c: String): PagingSource<Int, LiveChannel>
     @Query("SELECT l.* FROM live l INNER JOIN favorite f ON f.playlistId = l.playlistId AND f.itemId = l.streamId AND f.kind = 0 WHERE l.playlistId = :p ORDER BY f.addedAt DESC")
     fun pageFav(p: Long): PagingSource<Int, LiveChannel>
@@ -46,16 +46,16 @@ interface LiveDao {
     suspend fun search(p: Long, q: String, limit: Int): List<LiveChannel>
 
     // zapping neighbours (index backed, constant time even with 100k channels)
-    @Query("SELECT * FROM live WHERE playlistId = :p AND categoryId = :c AND sortIdx > :idx ORDER BY sortIdx LIMIT 1") suspend fun nextInCat(p: Long, c: String, idx: Int): LiveChannel?
-    @Query("SELECT * FROM live WHERE playlistId = :p AND categoryId = :c AND sortIdx < :idx ORDER BY sortIdx DESC LIMIT 1") suspend fun prevInCat(p: Long, c: String, idx: Int): LiveChannel?
-    @Query("SELECT * FROM live WHERE playlistId = :p AND categoryId = :c ORDER BY sortIdx LIMIT 1") suspend fun firstInCat(p: Long, c: String): LiveChannel?
-    @Query("SELECT * FROM live WHERE playlistId = :p AND categoryId = :c ORDER BY sortIdx DESC LIMIT 1") suspend fun lastInCat(p: Long, c: String): LiveChannel?
-    @Query("SELECT * FROM live WHERE playlistId = :p AND sortIdx > :idx ORDER BY sortIdx LIMIT 1") suspend fun nextAll(p: Long, idx: Int): LiveChannel?
-    @Query("SELECT * FROM live WHERE playlistId = :p AND sortIdx < :idx ORDER BY sortIdx DESC LIMIT 1") suspend fun prevAll(p: Long, idx: Int): LiveChannel?
-    @Query("SELECT * FROM live WHERE playlistId = :p ORDER BY sortIdx LIMIT 1") suspend fun firstAll(p: Long): LiveChannel?
-    @Query("SELECT * FROM live WHERE playlistId = :p ORDER BY sortIdx DESC LIMIT 1") suspend fun lastAll(p: Long): LiveChannel?
-    @Query("SELECT COUNT(*) FROM live WHERE playlistId = :p AND categoryId = :c AND sortIdx < :idx") suspend fun positionInCat(p: Long, c: String, idx: Int): Int
-    @Query("SELECT COUNT(*) FROM live WHERE playlistId = :p AND sortIdx < :idx") suspend fun positionAll(p: Long, idx: Int): Int
+    @Query("SELECT * FROM live WHERE playlistId = :p AND streamId NOT IN (SELECT itemId FROM favorite WHERE playlistId = :p AND kind = 9) AND categoryId = :c AND sortIdx > :idx ORDER BY sortIdx LIMIT 1") suspend fun nextInCat(p: Long, c: String, idx: Int): LiveChannel?
+    @Query("SELECT * FROM live WHERE playlistId = :p AND streamId NOT IN (SELECT itemId FROM favorite WHERE playlistId = :p AND kind = 9) AND categoryId = :c AND sortIdx < :idx ORDER BY sortIdx DESC LIMIT 1") suspend fun prevInCat(p: Long, c: String, idx: Int): LiveChannel?
+    @Query("SELECT * FROM live WHERE playlistId = :p AND streamId NOT IN (SELECT itemId FROM favorite WHERE playlistId = :p AND kind = 9) AND categoryId = :c ORDER BY sortIdx LIMIT 1") suspend fun firstInCat(p: Long, c: String): LiveChannel?
+    @Query("SELECT * FROM live WHERE playlistId = :p AND streamId NOT IN (SELECT itemId FROM favorite WHERE playlistId = :p AND kind = 9) AND categoryId = :c ORDER BY sortIdx DESC LIMIT 1") suspend fun lastInCat(p: Long, c: String): LiveChannel?
+    @Query("SELECT * FROM live WHERE playlistId = :p AND streamId NOT IN (SELECT itemId FROM favorite WHERE playlistId = :p AND kind = 9) AND sortIdx > :idx ORDER BY sortIdx LIMIT 1") suspend fun nextAll(p: Long, idx: Int): LiveChannel?
+    @Query("SELECT * FROM live WHERE playlistId = :p AND streamId NOT IN (SELECT itemId FROM favorite WHERE playlistId = :p AND kind = 9) AND sortIdx < :idx ORDER BY sortIdx DESC LIMIT 1") suspend fun prevAll(p: Long, idx: Int): LiveChannel?
+    @Query("SELECT * FROM live WHERE playlistId = :p AND streamId NOT IN (SELECT itemId FROM favorite WHERE playlistId = :p AND kind = 9) ORDER BY sortIdx LIMIT 1") suspend fun firstAll(p: Long): LiveChannel?
+    @Query("SELECT * FROM live WHERE playlistId = :p AND streamId NOT IN (SELECT itemId FROM favorite WHERE playlistId = :p AND kind = 9) ORDER BY sortIdx DESC LIMIT 1") suspend fun lastAll(p: Long): LiveChannel?
+    @Query("SELECT COUNT(*) FROM live WHERE playlistId = :p AND streamId NOT IN (SELECT itemId FROM favorite WHERE playlistId = :p AND kind = 9) AND categoryId = :c AND sortIdx < :idx") suspend fun positionInCat(p: Long, c: String, idx: Int): Int
+    @Query("SELECT COUNT(*) FROM live WHERE playlistId = :p AND streamId NOT IN (SELECT itemId FROM favorite WHERE playlistId = :p AND kind = 9) AND sortIdx < :idx") suspend fun positionAll(p: Long, idx: Int): Int
     @Query("SELECT l.* FROM live l INNER JOIN favorite f ON f.playlistId = l.playlistId AND f.itemId = l.streamId AND f.kind = 0 WHERE l.playlistId = :p ORDER BY f.addedAt DESC")
     suspend fun favList(p: Long): List<LiveChannel>
 
@@ -120,6 +120,7 @@ interface UserDao {
     @Query("SELECT * FROM history WHERE playlistId = :p AND kind = :k AND itemId = :id") suspend fun history(p: Long, k: Int, id: String): History?
     @Query("SELECT * FROM history WHERE playlistId = :p AND kind IN (1, 3) AND positionMs > 0 ORDER BY updatedAt DESC LIMIT :limit") suspend fun continueWatching(p: Long, limit: Int): List<History>
     @Query("SELECT * FROM history WHERE playlistId = :p AND kind = 3 AND extra LIKE :seriesPrefix") suspend fun episodeHistory(p: Long, seriesPrefix: String): List<History>
+    @Query("DELETE FROM history WHERE playlistId = :p AND kind = 3 AND extra LIKE :seriesPrefix") suspend fun removeEpisodeHistory(p: Long, seriesPrefix: String)
     @Query("SELECT * FROM history") suspend fun allHistory(): List<History>
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertHistory(l: List<History>)
     @Query("DELETE FROM history WHERE playlistId = :p AND kind = :k AND itemId = :id") suspend fun removeHistory(p: Long, k: Int, id: String)
@@ -138,6 +139,8 @@ interface UserDao {
     @Query("DELETE FROM favorite WHERE playlistId = :p") suspend fun clearFavs(p: Long)
     @Query("DELETE FROM history WHERE playlistId = :p") suspend fun clearHistory(p: Long)
     @Query("DELETE FROM history WHERE playlistId = :p AND kind = :k") suspend fun clearHistoryKind(p: Long, k: Int)
+    @Query("DELETE FROM favorite WHERE kind = 9") suspend fun unhideAllChannels()
+    @Query("SELECT COUNT(*) FROM favorite WHERE kind = 9") suspend fun hiddenChannelCount(): Int
     @Query("DELETE FROM epg_override WHERE playlistId = :p") suspend fun clearOverrides(p: Long)
 }
 
