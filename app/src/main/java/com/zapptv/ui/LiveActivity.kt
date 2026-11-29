@@ -742,6 +742,15 @@ class LiveActivity : BaseActivity() {
         }
         findViewById<View>(R.id.btnLive).setOnClickListener { closePanel(); goLive() }
         findViewById<View>(R.id.btnGuide).setOnClickListener { playing?.let { closePanel(); openGuide(it) } }
+        findViewById<View>(R.id.btnClearHistory).setOnClickListener {
+            lifecycleScope.launch {
+                Repo.db.user().clearHistoryKind(pl.id, Kind.LIVE)
+                findViewById<LinearLayout>(R.id.recentRow).removeAllViews()
+                toast("Channel history cleared")
+                findViewById<View>(R.id.btnOptions).requestFocus()
+                if (browseCat == CAT_RECENT) selectCategory(CAT_RECENT, focusList = false)
+            }
+        }
         findViewById<View>(R.id.btnOptions).setOnClickListener { playing?.let { closePanel(); channelMenu(it) } }
     }
 

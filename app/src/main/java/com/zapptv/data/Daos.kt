@@ -137,6 +137,7 @@ interface UserDao {
 
     @Query("DELETE FROM favorite WHERE playlistId = :p") suspend fun clearFavs(p: Long)
     @Query("DELETE FROM history WHERE playlistId = :p") suspend fun clearHistory(p: Long)
+    @Query("DELETE FROM history WHERE playlistId = :p AND kind = :k") suspend fun clearHistoryKind(p: Long, k: Int)
     @Query("DELETE FROM epg_override WHERE playlistId = :p") suspend fun clearOverrides(p: Long)
 }
 

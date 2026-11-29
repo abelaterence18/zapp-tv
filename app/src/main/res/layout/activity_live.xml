@@ -165,6 +165,10 @@
                         <ImageView style="@style/ZInfoCardIcon" android:src="@drawable/ic_more" />
                         <TextView style="@style/ZInfoCardText" android:text="Options" />
                     </LinearLayout>
+                    <LinearLayout android:id="@+id/btnClearHistory" style="@style/ZInfoCard">
+                        <ImageView style="@style/ZInfoCardIcon" android:src="@drawable/ic_clear_history" />
+                        <TextView style="@style/ZInfoCardText" android:text="Clear History" />
+                    </LinearLayout>
                     <LinearLayout android:id="@+id/recentRow" android:layout_width="wrap_content" android:layout_height="wrap_content" android:orientation="horizontal" android:clipChildren="false" />
                 </LinearLayout>
             </HorizontalScrollView>
