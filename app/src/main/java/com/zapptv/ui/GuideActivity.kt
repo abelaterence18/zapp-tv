@@ -74,7 +74,7 @@ class GuideActivity : BaseActivity() {
                 Category(pl.id, Kind.LIVE, LiveActivity.CAT_ALL, "All Channels", 0, 0),
                 Category(pl.id, Kind.LIVE, LiveActivity.CAT_FAV, "★ Favourites", 0, 0)
             ) + Repo.db.categories().list(pl.id, Kind.LIVE)
-            if (Repo.db.epg().programmeCount() == 0) info.text = "No TV guide data yet. It loads automatically after a playlist update, or go to Settings → TV Guide → Update now."
+            if (Repo.db.epg().programmeCount() == 0) info.text = "No TV Guide data yet. It loads automatically after a playlist update, or go to Settings → TV Guide → Update now."
             load()
         }
     }
@@ -139,7 +139,7 @@ class GuideActivity : BaseActivity() {
             fun bindProgrammes() {
                 val c = ch ?: return
                 row.invalidate()
-                if (c.epgId.isEmpty()) { row.emptyText = "No TV guide linked"; row.programmes = emptyList(); return }
+                if (c.epgId.isEmpty()) { row.emptyText = "No TV Guide linked"; row.programmes = emptyList(); return }
                 row.emptyText = "No information"
                 val from = st.start - 3 * 3600_000L
                 val to = st.start + 12 * 3600_000L

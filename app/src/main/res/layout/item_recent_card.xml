@@ -2,7 +2,7 @@
 <!-- recently watched channel: logo, what is on, last seen quality / FPS -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="136dp" android:layout_height="78dp" android:layout_marginEnd="10dp" android:background="@drawable/info_card_bg"
-    android:focusable="true" android:clickable="true" android:stateListAnimator="@animator/focus_lift">
+    android:focusable="true" android:clickable="true">
     <ImageView android:id="@+id/logo" android:layout_width="match_parent" android:layout_height="match_parent" android:layout_marginTop="4dp"
         android:layout_marginBottom="24dp" android:paddingStart="16dp" android:paddingEnd="16dp" android:paddingTop="6dp" android:scaleType="fitCenter" />
     <TextView android:id="@+id/quality" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_gravity="top|end"

@@ -145,7 +145,7 @@ class HomeActivity : BaseActivity() {
     }
 
     private fun statusIdle(): String {
-        val g = if (Prefs.epgLastUpdated > 0) " • TV guide updated ${Fmt.ago(Prefs.epgLastUpdated)}" else ""
+        val g = if (Prefs.epgLastUpdated > 0) " • TV Guide updated ${Fmt.ago(Prefs.epgLastUpdated)}" else ""
         return "Playlist updated ${lastUpdatedText}$g"
     }
     private var lastUpdatedText = ""
@@ -280,7 +280,7 @@ class HomeActivity : BaseActivity() {
 
     private fun refreshMenu() {
         if (Importer.state.value.running || EpgImporter.state.value.running) { RefreshUi.run(this, false, false); return }
-        Dialogs.choose(this, "Update now", listOf("Update playlist + TV guide", "Update playlist only", "Update TV guide only")) { w ->
+        Dialogs.choose(this, "Update now", listOf("Update playlist + TV Guide", "Update playlist only", "Update TV Guide only")) { w ->
             RefreshUi.run(this, playlist = w != 2, guide = w != 1)
         }
     }

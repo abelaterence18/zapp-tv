@@ -7,7 +7,7 @@ import java.util.concurrent.ThreadFactory
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
- * Low-priority worker threads for heavy jobs (playlist / TV guide import).
+ * Low-priority worker threads for heavy jobs (playlist / TV Guide import).
  * The Linux scheduler gives the screen and the video player precedence, so menus, spinners and
  * playback stay smooth on slow boxes even while a big guide is being parsed.
  */

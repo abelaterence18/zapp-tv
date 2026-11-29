@@ -1,7 +1,7 @@
 package com.zapptv.epg
 
 /**
- * Free, community maintained XMLTV guides per country (epgshare01 – rebuilt daily, ~3-4 days ahead).
+ * Free, community maintained XMLTV Guides per country (epgshare01 – rebuilt daily, ~3-4 days ahead).
  * Users can add any other XMLTV URL in Settings → TV Guide → Sources.
  */
 object EpgPresets {

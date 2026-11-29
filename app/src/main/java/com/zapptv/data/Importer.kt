@@ -45,7 +45,7 @@ object Importer {
     val state: StateFlow<ImportState> = _state
     private val lock = Mutex()
     private const val BATCH = 1500
-    /** false when the channel list was identical to last time (TV guide links are still valid) */
+    /** false when the channel list was identical to last time (TV Guide links are still valid) */
     @Volatile private var liveChanged = true
 
     private fun stage(pid: Long, s: String) { _state.value = ImportState(true, pid, s) }
@@ -59,7 +59,7 @@ object Importer {
                 liveChanged = true
                 val updated = if (p.type == PType.XTREAM) importXtream(ctx, p) else importM3u(ctx, p)
                 if (liveChanged) {
-                    stage(p.id, "Matching TV guide…")
+                    stage(p.id, "Matching TV Guide…")
                     try { EpgMatcher.matchPlaylist(p.id) } catch (_: Exception) {}
                 }
                 db.playlists().upsert(updated.copy(lastUpdated = System.currentTimeMillis(), lastError = ""))

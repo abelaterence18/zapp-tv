@@ -71,12 +71,12 @@ object TrackUi {
 
 object EpgPicker {
     fun pick(a: BaseActivity, pl: Playlist, ch: LiveChannel, done: () -> Unit) {
-        Dialogs.input(a, "Search TV guide for…", Norm.parse(ch.name).norm) { q ->
+        Dialogs.input(a, "Search TV Guide for…", Norm.parse(ch.name).norm) { q ->
             a.lifecycleScope.launch {
                 val key = Norm.parse(q).key
                 val res = Repo.db.epg().searchChannels("%$key%", "%${q.trim()}%")
                 if (res.isEmpty()) {
-                    a.toast(if (Repo.db.epg().channelCount() == 0) "No TV guide loaded yet. Add countries in Settings → TV Guide." else "No guide channel matches \"$q\"")
+                    a.toast(if (Repo.db.epg().channelCount() == 0) "No TV Guide loaded yet. Add countries in Settings → TV Guide." else "No guide channel matches \"$q\"")
                     return@launch
                 }
                 Dialogs.choose(a, "Choose guide channel", res.map { "${it.name}   [${it.country.ifEmpty { "?" }}]   ${it.id}" }) { w ->
@@ -343,13 +343,13 @@ object RefreshUi {
             }
             if (playlist) {
                 kotlinx.coroutines.coroutineScope {
-                    // the TV guide downloads at the same time as the playlist
+                    // the TV Guide downloads at the same time as the playlist
                     if (guide) launch { EpgImporter.prefetch(ctx) }
                     val all = Repo.db.playlists().all()
                     for (p in all) { val r = Importer.refresh(ctx, p.id); if (r.isFailure) err += "${p.name}: ${r.exceptionOrNull()?.message}\n" }
                 }
             }
-            if (guide) { val r = EpgImporter.importAll(ctx); if (r.isFailure) err += "TV guide: ${r.exceptionOrNull()?.message}\n" }
+            if (guide) { val r = EpgImporter.importAll(ctx); if (r.isFailure) err += "TV Guide: ${r.exceptionOrNull()?.message}\n" }
             val pl = Repo.active()
             val summary = buildString {
                 if (pl != null) append("${"%,d".format(pl.liveCount)} channels • ${"%,d".format(pl.movieCount)} movies • ${"%,d".format(pl.seriesCount)} series\n")

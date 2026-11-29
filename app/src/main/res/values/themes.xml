@@ -152,7 +152,6 @@
         <item name="android:clickable">true</item>
         <item name="android:gravity">center</item>
         <item name="android:orientation">vertical</item>
-        <item name="android:stateListAnimator">@animator/focus_lift</item>
     </style>
     <style name="ZInfoCardIcon">
         <item name="android:layout_width">26dp</item>

@@ -7,7 +7,7 @@ import org.json.JSONObject
 import java.security.MessageDigest
 
 /**
- * Ordered list of TV guide sources. Position 1 is the PRIMARY source, position 2 the secondary,
+ * Ordered list of TV Guide sources. Position 1 is the PRIMARY source, position 2 the secondary,
  * and so on: every channel takes its guide from the first source that has data for it.
  */
 object EpgSources {

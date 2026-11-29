@@ -96,7 +96,7 @@ class FootballActivity : BaseActivity() {
             channelsDone = true
             adapter.notifyDataSetChanged()
             val found = hits.values.count { it.isNotEmpty() }
-            val epgNote = if (Prefs.epgLastUpdated == 0L) "  •  Tip: load the TV guide (Settings → TV Guide) for exact channel matches." else ""
+            val epgNote = if (Prefs.epgLastUpdated == 0L) "  •  Tip: load the TV Guide (Settings → TV Guide) for exact channel matches." else ""
             info.text = "${matches.size} matches • channels found for $found • ${Fmt.day(from)}${if (days > 1) " – " + Fmt.day(from + (days - 1) * 86400_000L) else ""}$epgNote"
             if (Prefs.epgLastUpdated == 0L && !EpgImporter.state.value.running) {
                 androidx.lifecycle.ProcessLifecycleOwner.get().lifecycleScope.launch { EpgImporter.importAll(applicationContext) }

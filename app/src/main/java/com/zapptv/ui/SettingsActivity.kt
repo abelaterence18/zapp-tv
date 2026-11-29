@@ -114,8 +114,8 @@ class SettingsActivity : BaseActivity() {
                     }
                 }
             },
-            SItem("Also update the TV guide", { onOff(Prefs.updateEpgToo) }) { Prefs.updateEpgToo = !Prefs.updateEpgToo; refresh() },
-            SItem("Update everything now", { val s = Importer.state.value; if (s.running) s.stage else "Playlists + TV guide" }) {
+            SItem("Also update the TV Guide", { onOff(Prefs.updateEpgToo) }) { Prefs.updateEpgToo = !Prefs.updateEpgToo; refresh() },
+            SItem("Update everything now", { val s = Importer.state.value; if (s.running) s.stage else "Playlists + TV Guide" }) {
                 RefreshUi.run(this)
             },
             SItem("Note", { "If the box was switched off at the scheduled time, Zapp TV catches up as soon as it is opened." }) {}
@@ -185,10 +185,10 @@ class SettingsActivity : BaseActivity() {
                 Dialogs.choose(this, "Shift all guide times by", v.map { if (it == 0) "None" else "${if (it > 0) "+" else ""}$it h" }, v.indexOf(Prefs.epgOffsetMin / 60)) { Prefs.epgOffsetMin = v[it] * 60; refresh(); askEpgUpdate() }
             },
             SItem("Auto-update", { "The guide updates automatically together with the playlist (see Automatic updates). Unchanged sources are skipped, so it is fast." }) {},
-            SItem("Update TV guide now", { val s = EpgImporter.state.value; if (s.running) s.stage else if (s.error.isNotEmpty()) "Last run: ${s.stage} – ${s.error.take(120)}" else s.stage.ifEmpty { "Download and link all guide sources" } }) {
+            SItem("Update TV Guide now", { val s = EpgImporter.state.value; if (s.running) s.stage else if (s.error.isNotEmpty()) "Last run: ${s.stage} – ${s.error.take(120)}" else s.stage.ifEmpty { "Download and link all guide sources" } }) {
                 val ctx = applicationContext
                 ProcessLifecycleOwner.get().lifecycleScope.launch { EpgImporter.importAll(ctx, force = true) }
-                toast("Updating TV guide in the background")
+                toast("Updating TV Guide in the background")
             },
             SItem("Re-link channels automatically", { "Runs the name matcher again (your manual links are kept)" }) {
                 lifecycleScope.launch { EpgImporter.rematch(); toast("Channels re-linked"); showSection(4) }
@@ -253,7 +253,7 @@ class SettingsActivity : BaseActivity() {
     private fun hhmm(m: Int) = String.format("%02d:%02d", m / 60, m % 60)
 
     private fun askEpgUpdate() {
-        Dialogs.confirm(this, "Update TV guide now?", "Download the guide with the new settings.", "Update") {
+        Dialogs.confirm(this, "Update TV Guide now?", "Download the guide with the new settings.", "Update") {
             val ctx = applicationContext
             ProcessLifecycleOwner.get().lifecycleScope.launch { EpgImporter.importAll(ctx, force = true) }
         }

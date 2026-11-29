@@ -547,7 +547,7 @@ class LiveActivity : BaseActivity() {
                 nowV.text = "${Fmt.time(now.start)} – ${Fmt.time(now.stop)}"
                 prog.show(true); prog.progress = EpgRepo.progress(now)
                 leftV.text = "${((now.stop - nowMs) / 60000).coerceAtLeast(0)} min"
-            } else { prog.show(false); nowV.text = if (ch.epgId.isEmpty()) "No TV guide for this channel" else "No programme information" }
+            } else { prog.show(false); nowV.text = if (ch.epgId.isEmpty()) "No TV Guide for this channel" else "No programme information" }
             l.firstOrNull { it.start > nowMs }?.let { nextV.text = "Next  ${Fmt.time(it.start)}   ${it.title}" }
         }
         scheduleHide()
@@ -605,7 +605,7 @@ class LiveActivity : BaseActivity() {
                 prog.progress = EpgRepo.progress(now)
             } else {
                 pill.show(false); prog.show(false)
-                titleV.text = if (ch.epgId.isEmpty()) "No TV guide for this channel" else "No programme information"
+                titleV.text = if (ch.epgId.isEmpty()) "No TV Guide for this channel" else "No programme information"
                 timeV.text = ""
                 descV.text = ""
             }
@@ -783,7 +783,7 @@ class LiveActivity : BaseActivity() {
         if (infoBar.visibility == View.VISIBLE) scheduleHide()
     }
 
-    /** Recently watched channels as cards next to the TV guide / History buttons. */
+    /** Recently watched channels as cards next to the TV Guide / History buttons. */
     private fun fillRecent(cur: LiveChannel) {
         val row = findViewById<LinearLayout>(R.id.recentRow)
         lifecycleScope.launch {
@@ -806,7 +806,7 @@ class LiveActivity : BaseActivity() {
         }
     }
 
-    // ------------------------------------------------------------------ full-screen TV guide of the playing channel
+    // ------------------------------------------------------------------ full-screen TV Guide of the playing channel
     private class GItem(val head: String?, val day: Int, val start: Long = 0, val stop: Long = 0, val title: String = "", val desc: String = "")
     private var gItems: List<GItem> = emptyList()
     private var gDays: List<Pair<Int, String>> = emptyList()
@@ -831,7 +831,7 @@ class LiveActivity : BaseActivity() {
         gChannel = ch
         val catchUp = CatchUp.available(ch)
         findViewById<TextView>(R.id.guideChannel).text = "${ch.num}   ${ch.name}"
-        findViewById<TextView>(R.id.guideHint).text = if (catchUp) "Past programmes play from the start  •  ▶ OK to watch" else "TV guide"
+        findViewById<TextView>(R.id.guideHint).text = if (catchUp) "Past programmes play from the start  •  ▶ OK to watch" else "TV Guide"
         findViewById<ImageView>(R.id.guideLogo).load(ch.logo.ifEmpty { null }) { size(132, 88); scale(coil.size.Scale.FIT); error(R.drawable.ic_tv) }
         lifecycleScope.launch {
             val now = System.currentTimeMillis()
@@ -842,7 +842,7 @@ class LiveActivity : BaseActivity() {
                 val past = CatchUp.programmes(pl, ch).map { P(it.start, it.stop, it.title, it.desc) }
                 progs = (past + progs).distinctBy { it.start }.sortedBy { it.start }
             }
-            if (progs.isEmpty()) { toast(if (ch.epgId.isEmpty()) "No TV guide for this channel – link one in Options" else "No programmes in the guide for ${ch.name}"); return@launch }
+            if (progs.isEmpty()) { toast(if (ch.epgId.isEmpty()) "No TV Guide for this channel – link one in Options" else "No programmes in the guide for ${ch.name}"); return@launch }
             val today = dayKey(now)
             val cal = java.util.Calendar.getInstance()
             fun label(ms: Long): String {
@@ -1033,11 +1033,11 @@ class LiveActivity : BaseActivity() {
             Dialogs.choose(this, "Aspect ratio", listOf("Fit (original)", "Stretch to screen", "Zoom / crop"), Prefs.aspectMode) { Prefs.aspectMode = it; applyAspect() }
         })
         acts.add("↻   Reload stream" to { playing?.let { PlayerHub.stop(); play(it, playCat) }; Unit })
-        acts.add("🔗   Set TV guide channel" to { EpgPicker.pick(this, pl, ch) { updateEpgPanel(ch); chAdapter.notifyItemRangeChanged(0, chAdapter.itemCount) } })
-        acts.add("✕   Remove TV guide link" to {
+        acts.add("🔗   Set TV Guide channel" to { EpgPicker.pick(this, pl, ch) { updateEpgPanel(ch); chAdapter.notifyItemRangeChanged(0, chAdapter.itemCount) } })
+        acts.add("✕   Remove TV Guide link" to {
             lifecycleScope.launch {
                 Repo.db.user().putOverride(com.zapptv.data.EpgOverride(pl.id, ch.streamId, ""))
-                Repo.db.live().setEpg(pl.id, ch.streamId, ""); toast("TV guide link removed")
+                Repo.db.live().setEpg(pl.id, ch.streamId, ""); toast("TV Guide link removed")
             }; Unit
         })
         acts.add("🙈   Hide this category" to {
@@ -1219,13 +1219,13 @@ class LiveActivity : BaseActivity() {
 
     /** Full programme list for one channel (next 24 hours). */
     private fun channelGuide(ch: LiveChannel) {
-        if (ch.epgId.isEmpty()) { toast("No TV guide for this channel"); return }
+        if (ch.epgId.isEmpty()) { toast("No TV Guide for this channel"); return }
         lifecycleScope.launch {
             val now = System.currentTimeMillis()
             val list = Repo.db.epg().range(ch.epgId, now, now + 24 * 3600_000L)
             if (list.isEmpty()) { toast("No programmes in the guide for ${ch.name}"); return@launch }
             val labels = list.map { p -> (if (p.start <= now) "▶ NOW  " else "") + "${Fmt.time(p.start)} – ${Fmt.time(p.stop)}   ${p.title}" }
-            Dialogs.choose(this@LiveActivity, "${ch.name} – TV guide", labels) { i ->
+            Dialogs.choose(this@LiveActivity, "${ch.name} – TV Guide", labels) { i ->
                 val p = list[i]
                 androidx.appcompat.app.AlertDialog.Builder(this@LiveActivity).setTitle(p.title)
                     .setMessage("${Fmt.dayTime(p.start)} – ${Fmt.time(p.stop)}\n\n${p.descr.ifEmpty { "No description." }}")

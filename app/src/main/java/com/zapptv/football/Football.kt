@@ -24,7 +24,7 @@ import java.util.TimeZone
 /**
  * Football fixtures (ESPN public scoreboard feed, no key needed) + automatic channel finding:
  *   1. a channel you pinned for that match
- *   2. TV guide confirmation: a programme on one of your channels at kick-off mentioning the teams
+ *   2. TV Guide confirmation: a programme on one of your channels at kick-off mentioning the teams
  *   3. known rights holders for your countries (assets/rights.json, auto-updated from GitHub)
  *   4. broadcaster names reported by the feed
  */
@@ -265,7 +265,7 @@ object Football {
 
             pins[m.id]?.let { pin -> db.live().get(pl.id, pin.streamId)?.let { add(it, Hit.PINNED, "Pinned") } }
 
-            // --- TV guide confirmation
+            // --- TV Guide confirmation
             val progs = epgByKickoff.getOrPut(m.kickoff) {
                 db.epg().startingBetween(m.kickoff - 40 * 60_000L, m.kickoff + 20 * 60_000L, m.kickoff + 30 * 60_000L)
             }
@@ -280,12 +280,12 @@ object Football {
             if (both.isNotEmpty()) {
                 val key = both.distinct().sorted().joinToString(",")
                 val chans = chCache.getOrPut(key) { db.live().byEpgIds(pl.id, both.distinct()) }
-                sortByCountry(chans, catNames, countries).forEach { add(it, Hit.EPG_BOTH, "TV guide ✓") }
+                sortByCountry(chans, catNames, countries).forEach { add(it, Hit.EPG_BOTH, "TV Guide ✓") }
             }
             if (one.isNotEmpty() && hits.size < 6) {
                 val key = one.distinct().sorted().joinToString(",")
                 val chans = chCache.getOrPut(key) { db.live().byEpgIds(pl.id, one.distinct()) }
-                sortByCountry(chans, catNames, countries).take(4).forEach { add(it, Hit.EPG_ONE, "TV guide") }
+                sortByCountry(chans, catNames, countries).take(4).forEach { add(it, Hit.EPG_ONE, "TV Guide") }
             }
 
             // --- LiveSoccerTV listings (per country, in language order)

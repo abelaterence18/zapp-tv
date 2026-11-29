@@ -100,7 +100,7 @@ class AddPlaylistActivity : BaseActivity() {
                     val p = Repo.db.playlists().get(id)
                     status.text = "Loaded ${p?.liveCount ?: 0} channels, ${p?.movieCount ?: 0} movies, ${p?.seriesCount ?: 0} series"
                     Scheduler.schedule(applicationContext)
-                    // load the TV guide in the background, the user can start watching right away
+                    // load the TV Guide in the background, the user can start watching right away
                     ProcessLifecycleOwner.get().lifecycleScope.launch { EpgImporter.importAll(applicationContext) }
                     goHome()
                 } else {

@@ -78,7 +78,7 @@ object EpgImporter {
             try {
                 val srcs = EpgSources.resolve()
                 if (srcs.isEmpty()) {
-                    _state.value = EpgState(false, "No TV guide sources", "Add a guide in Settings → TV Guide", System.currentTimeMillis())
+                    _state.value = EpgState(false, "No TV Guide sources", "Add a guide in Settings → TV Guide", System.currentTimeMillis())
                     return@withLock Result.failure(IllegalStateException("No sources"))
                 }
                 // 1. parallel conditional downloads (may already have been done by prefetch())
@@ -99,7 +99,7 @@ object EpgImporter {
                     EpgMatcher.rematchAll()
                     db.epg().purgeOlderThan(System.currentTimeMillis() - 6 * 3600_000L)
                     EpgRepo.clearCache()
-                    _state.value = EpgState(false, "TV guide is up to date", errors.joinToString("\n"), System.currentTimeMillis())
+                    _state.value = EpgState(false, "TV Guide is up to date", errors.joinToString("\n"), System.currentTimeMillis())
                     return@withLock Result.success(0)
                 }
 
