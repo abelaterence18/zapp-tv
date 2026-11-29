@@ -1285,11 +1285,15 @@ class LiveActivity : BaseActivity() {
     }
 
     private fun jumpTo(rv: RecyclerView, target: Int) {
-        val lm = rv.layoutManager as LinearLayoutManager
-        (lm as? CenterLayoutManager)?.snapUntil = System.currentTimeMillis() + 250
+        (rv.layoutManager as? CenterLayoutManager)?.snapUntil = System.currentTimeMillis() + 250
         rv.findViewHolderForAdapterPosition(target)?.itemView?.let { it.requestFocus(); return }
-        lm.scrollToPositionWithOffset(target, rv.height / 2 - dp(28))
-        rv.post { rv.findViewHolderForAdapterPosition(target)?.itemView?.requestFocus() }
+        // scroll first (laid out at once), then move the focus – the focus never leaves the list
+        val cur = rv.focusedChild
+        val from = cur?.let { rv.getChildAdapterPosition(it) } ?: return
+        rv.scrollBy(0, (target - from) * (cur.height.takeIf { it > 0 } ?: dp(56)))
+        val v = rv.findViewHolderForAdapterPosition(target)?.itemView
+        if (v != null) v.requestFocus()
+        else rv.findChildViewUnder(rv.width / 2f, rv.height / 2f)?.requestFocus()
     }
 
     private fun firstVisible(): Int = (chView.layoutManager as LinearLayoutManager).findFirstVisibleItemPosition().coerceAtLeast(0)
