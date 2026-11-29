@@ -4,7 +4,7 @@ A fast IPTV player for Android TV boxes (Xtream Codes and M3U), built for person
 
 ## Install on a box
 1. Install **Downloader** (by AFTVnews) on the box.
-2. Enter this link:
+2. Enter the Downloader code **9164540** and press Go — or type this link:
    `https://github.com/abelaterence18/zapp-tv/releases/latest/download/ZappTV.apk`
 3. Install, open Zapp TV and add your playlist.
 

@@ -69,5 +69,6 @@ jobs:
           files: ZappTV.apk
           make_latest: true
           body: |
-            Install on an Android TV box with the Downloader app using this link (always the newest version):
+            Install on an Android TV box with the Downloader app: enter code 9164540
+            or this link (always the newest version):
             https://github.com/${{ github.repository }}/releases/latest/download/ZappTV.apk
