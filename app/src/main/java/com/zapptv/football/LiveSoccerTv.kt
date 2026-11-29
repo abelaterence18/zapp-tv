@@ -69,8 +69,8 @@ object LiveSoccerTv {
 
     private fun slugWords(s: String) = s.replace('-', ' ').trim()
 
-    private fun sideMatches(slug: String, aliases: List<String>): Boolean {
-        val w = slugWords(slug)
+    fun sideMatches(slug: String, aliases: List<String>): Boolean {
+        val w = Norm.searchKey(slugWords(slug))
         for (a in aliases) {
             if (a == w || (a.length >= 4 && w.contains(a)) || (w.length >= 4 && a.contains(w))) return true
         }
@@ -102,16 +102,20 @@ object LiveSoccerTv {
         for (row in ROW.findAll(html.substring(start, end))) {
             val (code, strip) = COUNTRY[row.groupValues[1]] ?: continue
             for (l in LINK.findAll(row.groupValues[2])) {
-                val name = l.groupValues[1].replace("&amp;", "&").trim()
-                var words = Norm.searchKey(name)
-                for (s in strip) words = (" $words ").replace(" ${Norm.searchKey(s)} ", " ").trim()
-                if (words.contains("radio") || words.contains("siriusxm")) continue
-                val key = Norm.parse(words).key
-                // very short names ("NOW") would match random channels
-                if (key.length >= 4 || key.any { it.isDigit() }) out.add(Listing(code, name, key))
+                listing(code, l.groupValues[1].replace("&amp;", "&").trim(), strip)?.let { out.add(it) }
             }
         }
         return out
+    }
+
+    /** Cleans a broadcaster name ("DAZN1 Spain" -> key "dazn1"); null for radio / unusable names. */
+    fun listing(code: String, name: String, strip: List<String>): Listing? {
+        var words = Norm.searchKey(name)
+        for (s in strip) words = (" $words ").replace(" ${Norm.searchKey(s)} ", " ").trim()
+        if (words.contains("radio") || words.contains("siriusxm")) return null
+        val key = Norm.parse(words).key
+        // very short names ("NOW") would match random channels
+        return if (key.length >= 4 || key.any { it.isDigit() }) Listing(code, name, key) else null
     }
 
     // ---------------------------------------------------------------- disk cache per match

@@ -243,7 +243,10 @@ object Football {
         val rightsObj = r.optJSONObject("rights")
         val epgByKickoff = HashMap<Long, List<com.zapptv.data.EpgProgramme>>()
         val chCache = HashMap<String, List<LiveChannel>>()
-        val lstv: Map<String, List<LiveSoccerTv.Listing>> = if (Prefs.useLstv) try { LiveSoccerTv.listings(ctx, matches) } catch (_: Exception) { emptyMap() } else emptyMap()
+        val site: Map<String, List<LiveSoccerTv.Listing>> = if (Prefs.useLstv) try { LiveSoccerTv.listings(ctx, matches) } catch (_: Exception) { emptyMap() } else emptyMap()
+        val api: Map<String, List<LiveSoccerTv.Listing>> = try { SportsDbTv.listings(matches) } catch (_: Exception) { emptyMap() }
+        // live API data first, website listings added after
+        val lstv: Map<String, List<LiveSoccerTv.Listing>> = (site.keys + api.keys).associateWith { k -> (api[k].orEmpty() + site[k].orEmpty()).distinctBy { it.country + it.key } }
         val keyIdx = if (lstv.values.any { it.isNotEmpty() }) keyIndex(pl, catNames) else HashMap()
         val patternCache = HashMap<String, List<LiveChannel>>()
 
