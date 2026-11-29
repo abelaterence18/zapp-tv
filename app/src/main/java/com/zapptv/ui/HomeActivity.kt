@@ -52,7 +52,6 @@ class HomeActivity : BaseActivity() {
         setupCard(R.id.tileMovies, "Movies", R.drawable.ic_movie)
         setupCard(R.id.tileSeries, "Series", R.drawable.ic_series)
         // rounded clipping for the live preview and poster cards
-        for (id in intArrayOf(R.id.liveClip)) findViewById<View>(id).apply { outlineProvider = android.view.ViewOutlineProvider.BACKGROUND; clipToOutline = true }
         for (id in intArrayOf(R.id.tileMovies, R.id.tileSeries)) findViewById<View>(id).findViewById<View>(R.id.clip).apply { outlineProvider = android.view.ViewOutlineProvider.BACKGROUND; clipToOutline = true }
         findViewById<View>(R.id.settingsBtn).setOnClickListener { startActivity(Intent(this, SettingsActivity::class.java)) }
         findViewById<View>(R.id.refreshBtn).setOnClickListener { refreshMenu() }
@@ -75,9 +74,6 @@ class HomeActivity : BaseActivity() {
             }
         }
 
-        val list = findViewById<RecyclerView>(R.id.continueList)
-        list.layoutManager = LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false)
-        list.adapter = continueAdapter
         findViewById<View>(R.id.tileLive).requestFocus()
         // reopen straight on the channel you watched last (back returns here)
         if (savedInstanceState == null && intent.getBooleanExtra("resumeLive", false) && Prefs.resumeLastChannel && Prefs.lastChannel.isNotEmpty()) {
@@ -120,7 +116,7 @@ class HomeActivity : BaseActivity() {
 
     /** Tiles slide in once when the home screen opens (GPU-only, ~300 ms). */
     private fun introAnimation() {
-        val ids = intArrayOf(R.id.tileLive, R.id.tileMovies, R.id.tileSeries, R.id.continueList)
+        val ids = intArrayOf(R.id.tileLive, R.id.tileMovies, R.id.tileSeries)
         ids.forEachIndexed { i, id ->
             val v = findViewById<View>(id) ?: return@forEachIndexed
             v.alpha = 0f; v.translationY = dp(24).toFloat()
@@ -242,11 +238,6 @@ class HomeActivity : BaseActivity() {
             val ls = Repo.db.series().latest(p.id, 5)
             fillCard(R.id.tileMovies, "${"%,d".format(p.movieCount)} movies", lm.map { it.cover }, lm.firstOrNull()?.name.orEmpty())
             fillCard(R.id.tileSeries, "${"%,d".format(p.seriesCount)} series", ls.map { it.cover }, ls.firstOrNull()?.name.orEmpty())
-            val hist = Repo.db.user().continueWatching(p.id, 20)
-            continueAdapter.items = hist
-            continueAdapter.notifyDataSetChanged()
-            findViewById<View>(R.id.continueLabel).show(hist.isNotEmpty())
-            findViewById<View>(R.id.continueList).show(hist.isNotEmpty())
         }
     }
 

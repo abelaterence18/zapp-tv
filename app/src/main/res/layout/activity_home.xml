@@ -3,7 +3,7 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent" android:layout_height="match_parent"
     android:background="@drawable/bg_screen" android:orientation="vertical" android:clipChildren="false" android:clipToPadding="false"
-    android:paddingStart="34dp" android:paddingTop="20dp" android:paddingEnd="34dp" android:paddingBottom="12dp">
+    android:paddingStart="44dp" android:paddingTop="24dp" android:paddingEnd="44dp" android:paddingBottom="22dp">
 
     <!-- top bar -->
     <LinearLayout android:layout_width="match_parent" android:layout_height="52dp" android:gravity="center_vertical"
@@ -51,16 +51,16 @@
     </LinearLayout>
 
     <!-- hero row -->
-    <LinearLayout android:id="@+id/tiles" android:layout_width="match_parent" android:layout_height="0dp" android:layout_marginTop="14dp"
+    <LinearLayout android:id="@+id/tiles" android:layout_width="match_parent" android:layout_height="0dp" android:layout_marginTop="26dp"
         android:layout_weight="1" android:orientation="horizontal" android:clipChildren="false" android:clipToPadding="false">
 
         <!-- LIVE: plays your last channel inside the card -->
         <FrameLayout android:id="@+id/tileLive" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1.45"
-            android:background="@drawable/hero_bg" android:focusable="true" android:clickable="true" android:stateListAnimator="@animator/focus_lift"
-            android:padding="3dp">
+            android:background="@drawable/hero_bg" android:focusable="true" android:clickable="true"
+            android:padding="4dp">
             <FrameLayout android:id="@+id/liveClip" android:layout_width="match_parent" android:layout_height="match_parent" android:background="@drawable/hero_inner">
                 <androidx.media3.ui.PlayerView android:id="@+id/homePlayer" android:layout_width="match_parent" android:layout_height="match_parent"
-                    android:focusable="false" app:use_controller="false" app:surface_type="texture_view" app:resize_mode="zoom"
+                    android:focusable="false" app:use_controller="false" app:surface_type="surface_view" app:resize_mode="zoom"
                     app:shutter_background_color="#00000000" />
                 <ImageView android:id="@+id/liveIcon" android:layout_width="96dp" android:layout_height="96dp" android:layout_gravity="center"
                     android:alpha="0.9" android:src="@drawable/ic_tv" />
@@ -94,11 +94,13 @@
         </LinearLayout>
     </LinearLayout>
 
-    <TextView android:id="@+id/continueLabel" android:layout_width="wrap_content" android:layout_height="wrap_content"
-        android:layout_marginTop="14dp" android:text="Continue watching" android:textColor="?attr/zText" android:textSize="15sp" android:textStyle="bold" />
-    <androidx.recyclerview.widget.RecyclerView android:id="@+id/continueList" style="@style/ZList"
-        android:layout_width="match_parent" android:layout_height="100dp" android:layout_marginTop="8dp" />
-
-    <TextView android:id="@+id/statusLine" android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:layout_marginTop="6dp" android:singleLine="true" android:ellipsize="end" android:textColor="?attr/zTextDim" android:textSize="12sp" />
+    <!-- bottom bar -->
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="20dp"
+        android:gravity="center_vertical" android:orientation="horizontal">
+        <View android:layout_width="8dp" android:layout_height="8dp" android:background="@drawable/status_dot" />
+        <TextView android:id="@+id/statusLine" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginStart="10dp"
+            android:layout_weight="1" android:singleLine="true" android:ellipsize="end" android:textColor="?attr/zTextDim" android:textSize="12sp" />
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="BACK twice to exit"
+            android:textColor="#66FFFFFF" android:textSize="11sp" />
+    </LinearLayout>
 </LinearLayout>

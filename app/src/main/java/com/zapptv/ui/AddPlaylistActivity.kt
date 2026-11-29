@@ -44,11 +44,14 @@ class AddPlaylistActivity : BaseActivity() {
         val tabX = findViewById<Button>(R.id.tabXtream)
         val tabM = findViewById<Button>(R.id.tabM3u)
         val scroll = findViewById<android.widget.ScrollView>(R.id.formScroll)
-        for (f in listOf(name, server, user, pass, m3u, epg)) f.setOnFocusChangeListener { v, has ->
-            if (has) v.postDelayed({
-                val r = android.graphics.Rect(); v.getDrawingRect(r); scroll.offsetDescendantRectToMyCoords(v, r)
-                scroll.smoothScrollTo(0, maxOf(0, r.top - dp(70)))
-            }, 300)
+        // move the field (and its label) to the top of the screen as soon as it is selected, before the keyboard opens
+        fun lift(v: android.view.View) {
+            val r = android.graphics.Rect(); v.getDrawingRect(r); scroll.offsetDescendantRectToMyCoords(v, r)
+            scroll.smoothScrollTo(0, maxOf(0, r.top - dp(40)))
+        }
+        for (f in listOf(name, server, user, pass, m3u, epg)) {
+            f.setOnFocusChangeListener { v, has -> if (has) { v.post { lift(v) }; v.postDelayed({ lift(v) }, 350) } }
+            f.setOnClickListener { v -> lift(v) }
         }
 
         fun setType(t: Int) {
