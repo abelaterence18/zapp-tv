@@ -229,6 +229,7 @@ class LiveActivity : BaseActivity() {
                 findViewById<View>(R.id.header).visibility = View.VISIBLE
                 placePlayer()
                 infoBar.show(false)
+                setOffline(false, PlayerHub.status.value)
             }
             FULL -> {
                 root.setBackgroundColor(0xFF000000.toInt())
@@ -281,7 +282,37 @@ class LiveActivity : BaseActivity() {
         }
     }
 
+    private var offlinePulse: android.animation.Animator? = null
+
+    /** A stream that keeps failing gets a proper "offline" page instead of a spinner; it keeps retrying by itself. */
+    private fun setOffline(on: Boolean, s: PStatus) {
+        val v = findViewById<View>(R.id.offlineView)
+        if (on) {
+            findViewById<TextView>(R.id.offlineChannel).text = playing?.let { "${it.num}  ${it.name}" } ?: ""
+            findViewById<TextView>(R.id.offlineReason).text = s.message
+            findViewById<TextView>(R.id.offlineRetry).text = "Trying again automatically…  attempt ${s.attempt}"
+            if (v.visibility != View.VISIBLE) {
+                v.alpha = 0f; v.show(true); v.animate().alpha(1f).setDuration(250).start()
+                val ring = findViewById<View>(R.id.offlineRing)
+                offlinePulse = android.animation.AnimatorSet().apply {
+                    playTogether(
+                        android.animation.ObjectAnimator.ofFloat(ring, "scaleX", 0.85f, 1.12f).apply { repeatCount = android.animation.ValueAnimator.INFINITE; repeatMode = android.animation.ValueAnimator.REVERSE },
+                        android.animation.ObjectAnimator.ofFloat(ring, "scaleY", 0.85f, 1.12f).apply { repeatCount = android.animation.ValueAnimator.INFINITE; repeatMode = android.animation.ValueAnimator.REVERSE },
+                        android.animation.ObjectAnimator.ofFloat(ring, "alpha", 1f, 0.45f).apply { repeatCount = android.animation.ValueAnimator.INFINITE; repeatMode = android.animation.ValueAnimator.REVERSE }
+                    )
+                    duration = 1100; start()
+                }
+            }
+        } else if (v.visibility == View.VISIBLE) {
+            offlinePulse?.cancel(); offlinePulse = null
+            v.show(false)
+        }
+    }
+
     private fun renderStatus(s: PStatus) {
+        val offline = (s.state == PStatus.ERROR || (s.state == PStatus.RECONNECTING && s.attempt >= 3)) && mode != BROWSE && playing != null
+        setOffline(offline, s)
+        if (offline) { statusBox.show(false); return }
         when (s.state) {
             PStatus.RECONNECTING -> { statusBox.show(true); statusText.show(true); statusText.text = "Reconnecting… ${s.attempt}" }
             PStatus.ERROR -> { statusBox.show(true); statusText.show(true); statusText.text = s.message }
@@ -442,7 +473,7 @@ class LiveActivity : BaseActivity() {
             if (now != null) {
                 nowV.text = "${Fmt.time(now.start)} - ${Fmt.time(now.stop)}   ${now.title}"
                 prog.progress = EpgRepo.progress(now)
-            } else nowV.text = if (ch.epgId.isEmpty()) "No TV guide for this channel (MENU → Set TV guide)" else "No information"
+            } else nowV.text = if (ch.epgId.isEmpty()) "No TV guide for this channel" else "No information"
             l.firstOrNull { it.start > System.currentTimeMillis() }?.let { nextV.text = "Next: ${Fmt.time(it.start)}  ${it.title}" }
         }
         infoHide?.cancel()
@@ -473,7 +504,7 @@ class LiveActivity : BaseActivity() {
                 pill.show(false); prog.show(false)
                 titleV.text = if (ch.epgId.isEmpty()) "No TV guide for this channel" else "No programme information"
                 timeV.text = ""
-                descV.text = if (ch.epgId.isEmpty()) "Press MENU → Set TV guide channel to link it." else ""
+                descV.text = ""
             }
             rows.removeAllViews()
             val next = l.filter { it.start > nowMs }.take(3)
@@ -515,6 +546,7 @@ class LiveActivity : BaseActivity() {
             when {
                 Keys.isUp(keyCode) -> { zap(+1); return true }
                 Keys.isDown(keyCode) -> { zap(-1); return true }
+                Keys.isOk(keyCode) && findViewById<View>(R.id.offlineView).visibility == View.VISIBLE -> { PlayerHub.retryNow(); return true }
                 Keys.isOk(keyCode) || keyCode == KeyEvent.KEYCODE_DPAD_LEFT -> { setMode(OVERLAY); return true }
                 keyCode == KeyEvent.KEYCODE_DPAD_RIGHT -> { showInfo(playing); return true }
                 Keys.isMenu(keyCode) -> { playing?.let { channelMenu(it) }; return true }
@@ -675,7 +707,7 @@ class LiveActivity : BaseActivity() {
 
     /** Full programme list for one channel (next 24 hours). */
     private fun channelGuide(ch: LiveChannel) {
-        if (ch.epgId.isEmpty()) { toast("No TV guide linked – use MENU → Set TV guide channel"); return }
+        if (ch.epgId.isEmpty()) { toast("No TV guide for this channel"); return }
         lifecycleScope.launch {
             val now = System.currentTimeMillis()
             val list = Repo.db.epg().range(ch.epgId, now, now + 24 * 3600_000L)

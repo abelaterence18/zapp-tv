@@ -64,10 +64,12 @@ class HomeActivity : BaseActivity() {
             repeatOnLifecycle(Lifecycle.State.RESUMED) {
                 while (true) {
                     val vpn = com.zapptv.core.NetInfo.isVpn(this@HomeActivity)
-                    findViewById<TextView>(R.id.netBadge).apply {
-                        text = if (vpn) "🔒 VPN on  •  speed" else "⚡ Speed test"
-                        setTextColor(if (vpn) 0xFF66BB6A.toInt() else attrColor(R.attr.zText))
+                    findViewById<ImageView>(R.id.netIcon).apply {
+                        setImageResource(if (vpn) R.drawable.ic_shield else R.drawable.ic_speed)
+                        setColorFilter(if (vpn) 0xFF4CD964.toInt() else 0xFFFFFFFF.toInt())
                     }
+                    findViewById<TextView>(R.id.netTitle).text = if (vpn) "VPN on" else "Network"
+                    findViewById<TextView>(R.id.netSub).text = if (vpn) "Protected • test speed" else "Test speed"
                     kotlinx.coroutines.delay(4000)
                 }
             }
@@ -137,8 +139,6 @@ class HomeActivity : BaseActivity() {
         super.onResume()
         loadInfo()
         findViewById<View>(R.id.footballBtn).show(Prefs.showFootball)
-        val h = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
-        findViewById<TextView>(R.id.greeting).text = when (h) { in 5..11 -> "Good morning"; in 12..17 -> "Good afternoon"; else -> "Good evening" }
     }
 
     // ------------------------------------------------------------------ live preview inside the Live card
@@ -151,7 +151,7 @@ class HomeActivity : BaseActivity() {
         if (pendingAutoLive) return       // the app is reopening straight on the last channel
         launchingLive = false
         // take over the player right away so the channel coming back from Live TV keeps playing without a gap
-        if (Prefs.homePreview && Prefs.lastChannel.isNotEmpty()) { PlayerHub.claim(this); PlayerHub.player().volume = 0f }
+        if (Prefs.homePreview && Prefs.lastChannel.isNotEmpty()) PlayerHub.claim(this)
         startPreview()
     }
 
@@ -178,7 +178,7 @@ class HomeActivity : BaseActivity() {
                 icon.show(false)
                 val pv = findViewById<androidx.media3.ui.PlayerView>(R.id.homePlayer)
                 PlayerHub.claim(this@HomeActivity)
-                PlayerHub.player().volume = 0f
+                PlayerHub.player().volume = 1f
                 pv.player = PlayerHub.player()
                 PlayerHub.playLive(Repo.liveUrl(p, ch), ch.name)
             } else icon.show(true)
@@ -224,9 +224,17 @@ class HomeActivity : BaseActivity() {
                 startActivity(Intent(this@HomeActivity, AddPlaylistActivity::class.java)); finish(); return@launch
             }
             plName.text = p.name
-            val exp = Fmt.expiry(p.expiry)
-            val conn = if (p.maxConn > 0) " • ${p.maxConn} conn." else ""
+            findViewById<TextView>(R.id.plAvatar).text = p.name.trim().take(1).uppercase()
+            val days = if (p.expiry > 0) ((p.expiry - System.currentTimeMillis()) / 86400_000L) else -1
+            val exp = when {
+                p.expiry <= 0 -> "No expiry date"
+                days < 0 -> "Expired"
+                days == 0L -> "Expires today"
+                else -> "Expires ${Fmt.date(p.expiry)} • $days days"
+            }
+            val conn = if (p.maxConn > 0) "  •  ${p.maxConn} connection${if (p.maxConn == 1) "" else "s"}" else ""
             plInfo.text = exp + conn
+            plInfo.setTextColor(if (days in 0..7) 0xFFFFB74D.toInt() else attrColor(R.attr.zTextDim))
             lastUpdatedText = Fmt.ago(p.lastUpdated)
             if (!Importer.state.value.running && !EpgImporter.state.value.running) status.text = statusIdle()
             findViewById<TextView>(R.id.countLive).text = "${"%,d".format(p.liveCount)} channels"

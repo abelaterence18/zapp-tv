@@ -7,6 +7,29 @@
         android:focusable="false" app:use_controller="false" app:surface_type="surface_view" app:resize_mode="fit"
         app:shutter_background_color="#00000000" app:keep_content_on_player_reset="true" />
 
+    <!-- shown when a channel is down: keeps retrying by itself -->
+    <FrameLayout android:id="@+id/offlineView" android:layout_width="match_parent" android:layout_height="match_parent"
+        android:background="@drawable/offline_bg" android:visibility="gone">
+        <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_gravity="center"
+            android:gravity="center_horizontal" android:orientation="vertical">
+            <FrameLayout android:layout_width="150dp" android:layout_height="150dp">
+                <View android:id="@+id/offlineRing" android:layout_width="match_parent" android:layout_height="match_parent" android:background="@drawable/offline_ring" />
+                <ImageView android:layout_width="76dp" android:layout_height="76dp" android:layout_gravity="center" android:src="@drawable/ic_offline" />
+            </FrameLayout>
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="18dp"
+                android:text="Channel offline" android:textColor="#FFFFFFFF" android:textSize="30sp" android:textStyle="bold" />
+            <TextView android:id="@+id/offlineChannel" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="4dp"
+                android:textColor="#CCFFFFFF" android:textSize="17sp" />
+            <TextView android:id="@+id/offlineReason" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="14dp"
+                android:gravity="center" android:maxWidth="520dp" android:textColor="#99FFFFFF" android:textSize="13sp" />
+            <TextView android:id="@+id/offlineRetry" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="16dp"
+                android:background="@drawable/pill_bg" android:paddingStart="16dp" android:paddingTop="7dp" android:paddingEnd="16dp" android:paddingBottom="7dp"
+                android:textColor="#FFFFFFFF" android:textSize="13sp" />
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="18dp"
+                android:text="OK  try now     •     ▲ ▼  change channel     •     BACK  menu" android:textColor="#80FFFFFF" android:textSize="12sp" />
+        </LinearLayout>
+    </FrameLayout>
+
     <LinearLayout android:id="@+id/panels" android:layout_width="match_parent" android:layout_height="match_parent"
         android:background="@null" android:orientation="vertical"
         android:paddingStart="24dp" android:paddingTop="14dp" android:paddingEnd="24dp" android:paddingBottom="14dp">

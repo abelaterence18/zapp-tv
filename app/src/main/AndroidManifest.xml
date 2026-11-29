@@ -34,6 +34,9 @@
 
         <activity
             android:name=".ui.SplashActivity"
+            android:banner="@drawable/banner_zapp"
+            android:icon="@mipmap/ic_zapp"
+            android:label="Zapp"
             android:exported="true"
             android:screenOrientation="landscape">
             <intent-filter>

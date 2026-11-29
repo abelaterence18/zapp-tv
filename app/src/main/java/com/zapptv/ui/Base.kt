@@ -106,38 +106,70 @@ object Fmt {
 
 /** D-pad friendly dialogs. */
 object Dialogs {
-    /** Makes the focused option of a list dialog clearly visible on a TV. */
-    fun styled(d: AlertDialog): AlertDialog {
-        d.listView?.let { lv ->
-            lv.selector = androidx.core.content.ContextCompat.getDrawable(d.context, R.drawable.dialog_selector)
-            lv.setDrawSelectorOnTop(false)
-            lv.divider = null
-            lv.isFocusable = true
-            lv.post { if (lv.selectedItemPosition < 0) lv.setSelection(0); lv.requestFocus() }
+    fun choose(a: Activity, title: String, items: List<String>, checked: Int = -1, onPick: (Int) -> Unit) =
+        pick(a, title, items, checked, null, onPick)
+
+    fun chooseOrCancel(a: Activity, title: String, items: List<String>, onCancel: () -> Unit, onPick: (Int) -> Unit) =
+        pick(a, title, items, -1, onCancel, onPick)
+
+    /**
+     * Option list built from real focusable rows (the stock Android list does not show the
+     * remote's position reliably on TV boxes). The row you are on is filled with the theme colour.
+     */
+    private fun pick(a: Activity, title: String, items: List<String>, checked: Int, onCancel: (() -> Unit)?, onPick: (Int) -> Unit) {
+        var dialog: AlertDialog? = null
+        var picked = false
+        val rv = androidx.recyclerview.widget.RecyclerView(a)
+        rv.layoutManager = androidx.recyclerview.widget.LinearLayoutManager(a)
+        rv.itemAnimator = null
+        rv.overScrollMode = View.OVER_SCROLL_NEVER
+        rv.adapter = object : androidx.recyclerview.widget.RecyclerView.Adapter<androidx.recyclerview.widget.RecyclerView.ViewHolder>() {
+            override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) =
+                object : androidx.recyclerview.widget.RecyclerView.ViewHolder(a.layoutInflater.inflate(R.layout.item_dialog_row, parent, false)) {}
+            override fun getItemCount() = items.size
+            override fun onBindViewHolder(h: androidx.recyclerview.widget.RecyclerView.ViewHolder, pos: Int) {
+                val tv = h.itemView as TextView
+                tv.text = (if (pos == checked) "✓   " else "") + items[pos]
+                tv.setOnClickListener { picked = true; dialog?.dismiss(); onPick(pos) }
+            }
         }
-        return d
+        val rowH = a.dp(54)
+        val maxH = (a.resources.displayMetrics.heightPixels * 0.62).toInt()
+        val box = LinearLayout(a).apply { setPadding(0, a.dp(6), 0, a.dp(4)) }
+        box.addView(rv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, minOf(maxH, rowH * items.size + a.dp(8))))
+        val b = AlertDialog.Builder(a).setTitle(title).setView(box)
+            .setNegativeButton(if (onCancel != null) "Back" else "Cancel") { _, _ -> }
+            .setOnDismissListener { if (!picked) onCancel?.invoke() }
+        dialog = b.show()
+        val start = if (checked in items.indices) checked else 0
+        rv.scrollToPosition(start)
+        rv.post { rv.findViewHolderForAdapterPosition(start)?.itemView?.requestFocus() ?: rv.getChildAt(0)?.requestFocus() }
     }
 
-    fun choose(a: Activity, title: String, items: List<String>, checked: Int = -1, onPick: (Int) -> Unit) {
-        val b = AlertDialog.Builder(a).setTitle(title)
-        if (checked >= 0) b.setSingleChoiceItems(items.toTypedArray(), checked) { d, w -> d.dismiss(); onPick(w) }
-        else b.setItems(items.toTypedArray()) { d, w -> d.dismiss(); onPick(w) }
-        styled(b.setNegativeButton("Cancel", null).show())
-    }
-
-    fun chooseOrCancel(a: Activity, title: String, items: List<String>, onCancel: () -> Unit, onPick: (Int) -> Unit) {
-        styled(AlertDialog.Builder(a).setTitle(title)
-            .setItems(items.toTypedArray()) { d, w -> d.dismiss(); onPick(w) }
-            .setOnCancelListener { onCancel() }
-            .show())
-    }
+    fun styled(d: AlertDialog): AlertDialog = d
 
     fun multi(a: Activity, title: String, items: List<String>, checked: BooleanArray, onDone: (BooleanArray) -> Unit) {
         val state = checked.copyOf()
-        AlertDialog.Builder(a).setTitle(title)
-            .setMultiChoiceItems(items.toTypedArray(), state) { _, w, c -> state[w] = c }
+        val rv = androidx.recyclerview.widget.RecyclerView(a)
+        rv.layoutManager = androidx.recyclerview.widget.LinearLayoutManager(a)
+        rv.itemAnimator = null
+        rv.adapter = object : androidx.recyclerview.widget.RecyclerView.Adapter<androidx.recyclerview.widget.RecyclerView.ViewHolder>() {
+            override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) =
+                object : androidx.recyclerview.widget.RecyclerView.ViewHolder(a.layoutInflater.inflate(R.layout.item_dialog_row, parent, false)) {}
+            override fun getItemCount() = items.size
+            override fun onBindViewHolder(h: androidx.recyclerview.widget.RecyclerView.ViewHolder, pos: Int) {
+                val tv = h.itemView as TextView
+                tv.text = (if (state[pos]) "☑   " else "☐   ") + items[pos]
+                tv.setOnClickListener { state[pos] = !state[pos]; tv.text = (if (state[pos]) "☑   " else "☐   ") + items[pos] }
+            }
+        }
+        val maxH = (a.resources.displayMetrics.heightPixels * 0.6).toInt()
+        val box = LinearLayout(a).apply { setPadding(0, a.dp(6), 0, a.dp(4)) }
+        box.addView(rv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, minOf(maxH, a.dp(54) * items.size + a.dp(8))))
+        AlertDialog.Builder(a).setTitle(title).setView(box)
             .setPositiveButton("OK") { _, _ -> onDone(state) }
-            .setNegativeButton("Cancel", null).show().also { styled(it) }
+            .setNegativeButton("Cancel", null).show()
+        rv.post { rv.getChildAt(0)?.requestFocus() }
     }
 
     fun input(a: Activity, title: String, initial: String = "", hint: String = "", password: Boolean = false, number: Boolean = false, onOk: (String) -> Unit) {

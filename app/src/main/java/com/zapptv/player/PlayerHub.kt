@@ -177,6 +177,14 @@ object PlayerHub {
         bufferingSince = System.currentTimeMillis()
     }
 
+    /** Retry the current stream immediately (OK on the offline screen). */
+    fun retryNow() {
+        if (current == null) return
+        handler.removeCallbacks(retryRunnable)
+        _status.value = PStatus(PStatus.RECONNECTING, attempts, "Retrying now")
+        handler.post(retryRunnable)
+    }
+
     private fun retry(reason: String) {
         if (current == null) return
         if (!Prefs.autoReconnect || (!isLive && attempts >= 8)) {
