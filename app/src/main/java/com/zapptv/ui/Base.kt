@@ -58,6 +58,7 @@ open class BaseActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         if (appliedTheme != -1 && appliedTheme != Prefs.theme) recreate()
+        UpdateUi.resumeIfAllowed(this)
     }
 
     fun toast(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_LONG).show()

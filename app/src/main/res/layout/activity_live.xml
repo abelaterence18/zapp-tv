@@ -162,10 +162,6 @@
                         <ImageView style="@style/ZInfoCardIcon" android:src="@drawable/ic_list" />
                         <TextView style="@style/ZInfoCardText" android:text="TV guide" />
                     </LinearLayout>
-                    <LinearLayout android:id="@+id/btnHistory" style="@style/ZInfoCard">
-                        <ImageView style="@style/ZInfoCardIcon" android:src="@drawable/ic_catchup" />
-                        <TextView style="@style/ZInfoCardText" android:text="History" />
-                    </LinearLayout>
                     <LinearLayout android:id="@+id/btnOptions" style="@style/ZInfoCard">
                         <ImageView style="@style/ZInfoCardIcon" android:src="@drawable/ic_more" />
                         <TextView style="@style/ZInfoCardText" android:text="Options" />

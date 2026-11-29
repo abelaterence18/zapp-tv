@@ -153,7 +153,27 @@ object PlayerHub {
         expectFrame()
     }
 
-    private fun expectFrame() { frameSeen = false; frameWaitSince = System.currentTimeMillis(); blackFixes = 0; ensureWatchdog() }
+    // measured frame rate (most live streams do not announce it): decoded frames per second over a few seconds
+    @Volatile var measuredFps = 0
+        private set
+    private var fpsFrames = -1L
+    private var fpsSince = 0L
+    private fun sampleFps(p: ExoPlayer, now: Long) {
+        val c = p.videoDecoderCounters ?: run { fpsFrames = -1; return }
+        c.ensureUpdated()
+        val total = c.renderedOutputBufferCount.toLong() + c.skippedOutputBufferCount + c.droppedBufferCount
+        if (fpsFrames < 0 || total < fpsFrames) { fpsFrames = total; fpsSince = now; return }
+        val dt = now - fpsSince
+        if (dt >= 3000) {
+            val raw = (total - fpsFrames) * 1000.0 / dt
+            val std = intArrayOf(24, 25, 30, 48, 50, 60, 100, 120)
+            measuredFps = std.minByOrNull { kotlin.math.abs(it - raw) }?.takeIf { kotlin.math.abs(it - raw) < 3 } ?: Math.round(raw).toInt()
+            fpsFrames = total; fpsSince = now
+        }
+    }
+
+    private fun expectFrame() {
+        measuredFps = 0; fpsFrames = -1 frameSeen = false; frameWaitSince = System.currentTimeMillis(); blackFixes = 0; ensureWatchdog() }
 
     private fun hasVideo(p: ExoPlayer) = try { p.currentTracks.isTypeSelected(C.TRACK_TYPE_VIDEO) } catch (_: Exception) { false }
 
@@ -250,6 +270,7 @@ object PlayerHub {
                         }
                     }
                     Player.STATE_READY -> {
+                        if (p.isPlaying) sampleFps(p, now)
                         if (!frameSeen && frameWaitSince > 0 && now - frameWaitSince > 3500 && p.isPlaying && hasVideo(p) && blackFixes < 2) {
                             blackFixes++; frameWaitSince = now
                             reopen()

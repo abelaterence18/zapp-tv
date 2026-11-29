@@ -19,7 +19,7 @@ object AppUpdater {
 
     suspend fun latest(): Release? = withContext(Dispatchers.IO) {
         try {
-            val o = JSONObject(Net.getString("https://api.github.com/repos/${BuildConfig.REPO_SLUG}/releases/latest"))
+            val o = JSONObject(Net.getString("https://api.github.com/repos/${BuildConfig.REPO_SLUG}/releases/latest?nocache=${System.currentTimeMillis()}"))
             val tag = o.optString("tag_name")
             val code = Regex("""(\d+)$""").find(tag)?.groupValues?.get(1)?.toIntOrNull() ?: return@withContext null
             val assets = o.optJSONArray("assets") ?: return@withContext null
@@ -49,12 +49,56 @@ object AppUpdater {
 
     suspend fun downloadAndInstall(ctx: Context, r: Release, progress: (Int) -> Unit) {
         val f = File(ctx.cacheDir, "update.apk")
+        f.delete()
         withContext(Dispatchers.IO) {
             Net.download(r.apkUrl, f) { done, total -> if (total > 0) progress(((done * 100) / total).toInt()) }
         }
+        // the system installer session opens the Install screen reliably on the first press
+        try { withContext(Dispatchers.IO) { sessionInstall(ctx, f) } }
+        catch (e: Exception) { viewInstall(ctx, f) }
+    }
+
+    private fun sessionInstall(ctx: Context, f: File) {
+        val pi = ctx.packageManager.packageInstaller
+        val params = android.content.pm.PackageInstaller.SessionParams(android.content.pm.PackageInstaller.SessionParams.MODE_FULL_INSTALL)
+        params.setAppPackageName(ctx.packageName)
+        val id = pi.createSession(params)
+        pi.openSession(id).use { session ->
+            session.openWrite("zapp.apk", 0, f.length()).use { out ->
+                f.inputStream().use { it.copyTo(out, 128 * 1024) }
+                session.fsync(out)
+            }
+            val flags = android.app.PendingIntent.FLAG_UPDATE_CURRENT or
+                (if (Build.VERSION.SDK_INT >= 31) android.app.PendingIntent.FLAG_MUTABLE else 0)
+            val cb = android.app.PendingIntent.getBroadcast(ctx, id, Intent(ctx, InstallReceiver::class.java), flags)
+            session.commit(cb.intentSender)
+        }
+    }
+
+    private fun viewInstall(ctx: Context, f: File) {
         val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.files", f)
         val i = Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive")
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
         ctx.startActivity(i)
+    }
+}
+
+/** Receives the installer result: shows the system "Install" screen when it asks for confirmation. */
+class InstallReceiver : android.content.BroadcastReceiver() {
+    override fun onReceive(ctx: Context, i: Intent) {
+        val pi = android.content.pm.PackageInstaller::class.java
+        when (i.getIntExtra(android.content.pm.PackageInstaller.EXTRA_STATUS, -999)) {
+            android.content.pm.PackageInstaller.STATUS_PENDING_USER_ACTION -> {
+                @Suppress("DEPRECATION")
+                val confirm = i.getParcelableExtra<Intent>(Intent.EXTRA_INTENT) ?: return
+                confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                try { ctx.startActivity(confirm) } catch (_: Exception) {}
+            }
+            android.content.pm.PackageInstaller.STATUS_SUCCESS -> {}
+            else -> {
+                val msg = i.getStringExtra(android.content.pm.PackageInstaller.EXTRA_STATUS_MESSAGE).orEmpty()
+                if (pi != null) android.widget.Toast.makeText(ctx, "Update not installed${if (msg.isNotEmpty()) ": $msg" else ""}", android.widget.Toast.LENGTH_LONG).show()
+            }
+        }
     }
 }

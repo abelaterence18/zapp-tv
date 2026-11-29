@@ -97,9 +97,18 @@ object EpgPicker {
 }
 
 object UpdateUi {
+    /** release waiting for the "allow installs" permission; installation continues by itself when you come back */
+    var waiting: AppUpdater.Release? = null
+
+    fun resumeIfAllowed(a: BaseActivity) {
+        val r = waiting ?: return
+        if (AppUpdater.canInstall(a)) { waiting = null; install(a, r) }
+    }
+
     fun install(a: BaseActivity, r: AppUpdater.Release) {
         if (!AppUpdater.canInstall(a)) {
-            a.toast("Allow Zapp to install updates, then press Install again")
+            waiting = r
+            a.toast("Allow Zapp to install updates – the update continues by itself when you come back")
             AppUpdater.openInstallPermission(a)
             return
         }
@@ -111,7 +120,7 @@ object UpdateUi {
         a.lifecycleScope.launch {
             try {
                 AppUpdater.downloadAndInstall(a, r) { pct -> a.runOnUiThread { bar.progress = pct; label.text = "Downloading ${r.name}…  $pct%" } }
-                label.text = "Download complete – press Install on the next screen"
+                label.text = "Download complete – opening the installer…"
                 bar.progress = 100
                 kotlinx.coroutines.delay(1500)
             } catch (e: Exception) { a.toast("Update failed: ${e.message}") }

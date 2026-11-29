@@ -535,7 +535,8 @@ class LiveActivity : BaseActivity() {
             if (v != null && v.height > 0) {
                 val h = minOf(v.height, v.width.takeIf { it > 0 }?.let { it * 9 / 16 + 8 } ?: v.height).coerceAtLeast(v.height * 3 / 4)
                 tags.add(when { h >= 2000 -> "4K"; h >= 1400 -> "1440p"; h >= 1000 -> "1080p"; h >= 700 -> "720p"; h >= 560 -> "576p"; else -> "${v.height}p" })
-                if (v.frameRate > 0) tags.add("${Math.round(v.frameRate)} FPS")
+                val fps = if (v.frameRate > 0) Math.round(v.frameRate) else PlayerHub.measuredFps
+                if (fps > 0) tags.add("$fps FPS")
             }
             if (v != null && v.height > 0) playing?.let { Prefs.setQuality(it.streamId, tags.filter { t -> t != "REPLAY" }.joinToString(" · ")) }
             if (a != null && a.channelCount > 0) tags.add(when { a.channelCount >= 6 -> "5.1"; a.channelCount == 1 -> "MONO"; else -> "STEREO" })
@@ -547,7 +548,8 @@ class LiveActivity : BaseActivity() {
         }
         fill()
         // a channel that just started may not know its format yet
-        box.postDelayed({ if (infoBar.visibility == View.VISIBLE) fill() }, 1800)
+        // the frame rate is measured over the first seconds of playback
+        for (ms in longArrayOf(1800, 4000, 7000)) box.postDelayed({ if (infoBar.visibility == View.VISIBLE) fill() }, ms)
     }
 
     private fun updateEpgPanel(ch: LiveChannel) {
@@ -704,7 +706,6 @@ class LiveActivity : BaseActivity() {
             }
             else if (tl.atLive) playing?.let { refreshNowLine(it) }
         }
-        findViewById<View>(R.id.btnHistory).setOnClickListener { historyList() }
         findViewById<View>(R.id.btnLive).setOnClickListener { closePanel(); goLive() }
         findViewById<View>(R.id.btnGuide).setOnClickListener { playing?.let { closePanel(); openGuide(it) } }
         findViewById<View>(R.id.btnOptions).setOnClickListener { playing?.let { closePanel(); channelMenu(it) } }
