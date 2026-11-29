@@ -10,7 +10,7 @@
         <item name="android:paddingStart">22dp</item>
         <item name="android:paddingEnd">22dp</item>
         <item name="android:focusable">true</item>
-        <item name="android:stateListAnimator">@null</item>
+        <item name="android:stateListAnimator">@animator/focus_lift_small</item>
     </style>
     <style name="ZLabel">
         <item name="android:layout_width">wrap_content</item>
@@ -38,6 +38,17 @@
         <item name="android:textColor">?attr/zText</item>
         <item name="android:textSize">22sp</item>
         <item name="android:textStyle">bold</item>
+        <item name="android:letterSpacing">0.01</item>
+    </style>
+    <style name="ZRoundBtn">
+        <item name="android:layout_width">46dp</item>
+        <item name="android:layout_height">46dp</item>
+        <item name="android:layout_marginStart">10dp</item>
+        <item name="android:background">@drawable/round_btn</item>
+        <item name="android:padding">11dp</item>
+        <item name="android:scaleType">fitCenter</item>
+        <item name="android:focusable">true</item>
+        <item name="android:stateListAnimator">@animator/focus_lift</item>
     </style>
     <style name="ZHeaderClock">
         <item name="android:layout_width">wrap_content</item>
@@ -48,6 +59,7 @@
         <item name="android:format24Hour">HH:mm</item>
     </style>
     <style name="ZList">
+        <item name="android:clipChildren">false</item>
         <item name="android:scrollbars">none</item>
         <item name="android:clipToPadding">false</item>
         <item name="android:descendantFocusability">afterDescendants</item>
@@ -55,6 +67,7 @@
         <item name="android:overScrollMode">never</item>
     </style>
     <style name="ZTile">
+        <item name="android:stateListAnimator">@animator/focus_lift</item>
         <item name="android:background">@drawable/tile_bg</item>
         <item name="android:focusable">true</item>
         <item name="android:clickable">true</item>
@@ -77,6 +90,7 @@
         <item name="android:textSize">13sp</item>
     </style>
     <style name="ZTileRow">
+        <item name="android:stateListAnimator">@animator/focus_lift_small</item>
         <item name="android:layout_width">match_parent</item>
         <item name="android:background">@drawable/tile_bg</item>
         <item name="android:focusable">true</item>

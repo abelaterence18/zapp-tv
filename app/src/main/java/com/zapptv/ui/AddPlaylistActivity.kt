@@ -20,6 +20,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 class AddPlaylistActivity : BaseActivity() {
+    override val hasTextFields = true
     private var editId = 0L
     private var type = PType.XTREAM
     private lateinit var status: TextView
@@ -42,6 +43,13 @@ class AddPlaylistActivity : BaseActivity() {
         val mBox = findViewById<LinearLayout>(R.id.m3uBox)
         val tabX = findViewById<Button>(R.id.tabXtream)
         val tabM = findViewById<Button>(R.id.tabM3u)
+        val scroll = findViewById<android.widget.ScrollView>(R.id.formScroll)
+        for (f in listOf(name, server, user, pass, m3u, epg)) f.setOnFocusChangeListener { v, has ->
+            if (has) v.postDelayed({
+                val r = android.graphics.Rect(); v.getDrawingRect(r); scroll.offsetDescendantRectToMyCoords(v, r)
+                scroll.smoothScrollTo(0, maxOf(0, r.top - dp(70)))
+            }, 300)
+        }
 
         fun setType(t: Int) {
             type = t
@@ -73,7 +81,7 @@ class AddPlaylistActivity : BaseActivity() {
                 status.text = "Please fill in server, username and password"; return@setOnClickListener
             }
             if (type == PType.M3U && m3u.text.isBlank()) { status.text = "Please enter the M3U URL"; return@setOnClickListener }
-            it.isEnabled = false
+            setFormLocked(true)
             progress.show(true)
             lifecycleScope.launch {
                 val id = if (type == PType.XTREAM) Repo.saveXtream(editId, n, server.text.toString(), user.text.toString(), pass.text.toString())
@@ -84,7 +92,7 @@ class AddPlaylistActivity : BaseActivity() {
                 val r = Importer.refresh(applicationContext, id)
                 watch?.cancel()
                 progress.show(false)
-                it.isEnabled = true
+                setFormLocked(false)
                 if (r.isSuccess) {
                     val p = Repo.db.playlists().get(id)
                     status.text = "Loaded ${p?.liveCount ?: 0} channels, ${p?.movieCount ?: 0} movies, ${p?.seriesCount ?: 0} series"
@@ -97,6 +105,20 @@ class AddPlaylistActivity : BaseActivity() {
                 }
             }
         }
+    }
+
+    /** While loading, nothing in the form can be changed. */
+    private fun setFormLocked(locked: Boolean) {
+        val ids = intArrayOf(R.id.name, R.id.server, R.id.user, R.id.pass, R.id.m3u, R.id.epg, R.id.tabXtream, R.id.tabM3u, R.id.save, R.id.restore)
+        for (id in ids) findViewById<android.view.View>(id)?.let { v ->
+            v.isEnabled = !locked
+            v.isFocusable = !locked
+            v.alpha = if (locked) 0.45f else 1f
+        }
+        if (locked) {
+            currentFocus?.clearFocus()
+            (getSystemService(INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager).hideSoftInputFromWindow(window.decorView.windowToken, 0)
+        } else findViewById<android.view.View>(R.id.save).requestFocus()
     }
 
     private fun goHome() {

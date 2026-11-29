@@ -38,12 +38,20 @@ object Themes {
 
 open class BaseActivity : AppCompatActivity() {
     private var appliedTheme = -1
+    /** Screens with text fields: leave full-screen mode so the keyboard pushes the form up instead of covering it. */
+    protected open val hasTextFields = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         appliedTheme = Prefs.theme
         setTheme(Themes.style(appliedTheme))
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        if (hasTextFields) {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
+            @Suppress("DEPRECATION")
+            window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN)
+        }
+        if (Prefs.animations) overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
     }
 
     override fun onResume() {

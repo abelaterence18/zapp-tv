@@ -76,6 +76,7 @@ object Prefs {
     var hiddenCats: String get() = s("hiddenCats", ""); set(v) = sp.edit().putString("hiddenCats", v).apply()
 
     // misc
+    var animations: Boolean get() = b("anim", true); set(v) = sp.edit().putBoolean("anim", v).apply()
     var clock24: Boolean get() = b("clock24", true); set(v) = sp.edit().putBoolean("clock24", v).apply()
     var lastUpdateCheck: Long get() = l("lastUpdCheck", 0); set(v) = sp.edit().putLong("lastUpdCheck", v).apply()
 

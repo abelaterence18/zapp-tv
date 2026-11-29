@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <selector xmlns:android="http://schemas.android.com/apk/res/android">
     <item android:state_focused="true">
-        <shape><solid android:color="?attr/zPanel2" /><stroke android:width="3dp" android:color="?attr/zAccent" /><corners android:radius="8dp" /></shape>
+        <shape><solid android:color="?attr/zPanel2" /><stroke android:width="3dp" android:color="?attr/zAccent" /><corners android:radius="12dp" /></shape>
     </item>
-    <item><shape><solid android:color="?attr/zBg2" /><corners android:radius="8dp" /></shape></item>
+    <item><shape><solid android:color="#14FFFFFF" /><corners android:radius="12dp" /></shape></item>
 </selector>

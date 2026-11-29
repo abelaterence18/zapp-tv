@@ -25,6 +25,7 @@ import kotlinx.coroutines.launch
 
 /** Instant search across up to 300k items (indexed, normalised names; accents and symbols ignored). */
 class SearchActivity : BaseActivity() {
+    override val hasTextFields = true
     private class Item(val id: String, val name: String, val image: String)
     private lateinit var pl: Playlist
     private var job: Job? = null

@@ -33,6 +33,7 @@ class SettingsActivity : BaseActivity() {
 
     private val sections = listOf("Playlists", "Automatic updates", "Live TV", "Player", "TV Guide (EPG)", "Subtitles", "Football", "Appearance", "Backup & transfer", "About & updates")
     private var section = 0
+    private var shownSection = -1
     private var items: List<SItem> = emptyList()
     private lateinit var itemsView: RecyclerView
     private lateinit var secView: RecyclerView
@@ -55,7 +56,8 @@ class SettingsActivity : BaseActivity() {
 
     override fun onResume() { super.onResume(); showSection(section) }
 
-    private fun refresh() { itemAdapter.notifyDataSetChanged() }
+    /** Repaints values in place so the focused row keeps its focus. */
+    private fun refresh() { itemAdapter.notifyItemRangeChanged(0, items.size) }
 
     private fun showSection(i: Int) {
         section = i
@@ -67,9 +69,22 @@ class SettingsActivity : BaseActivity() {
                 val mapped = pl?.let { db.live().mappedCount(it.id) } ?: 0
                 epgStats = "${db.epg().channelCount()} guide channels • ${db.epg().programmeCount()} programmes • $mapped of ${pl?.liveCount ?: 0} channels linked • updated ${Fmt.ago(Prefs.epgLastUpdated)}"
             }
-            items = build(i)
-            itemAdapter.notifyDataSetChanged()
-            secView.adapter?.notifyDataSetChanged()
+            val newItems = build(i)
+            val sameSection = i == shownSection
+            val oldSize = items.size
+            items = newItems
+            if (sameSection && oldSize == newItems.size) itemAdapter.notifyItemRangeChanged(0, newItems.size)
+            else {
+                itemAdapter.notifyDataSetChanged()
+                // keep the focus on the sections column when browsing sections
+                if (itemsView.hasFocus()) itemsView.post { itemsView.getChildAt(0)?.requestFocus() }
+            }
+            if (shownSection != i) {
+                val old = shownSection
+                shownSection = i
+                if (old >= 0) secView.adapter?.notifyItemChanged(old, "act")
+                secView.adapter?.notifyItemChanged(i, "act")
+            }
         }
     }
 
@@ -101,9 +116,7 @@ class SettingsActivity : BaseActivity() {
             },
             SItem("Also update the TV guide", { onOff(Prefs.updateEpgToo) }) { Prefs.updateEpgToo = !Prefs.updateEpgToo; refresh() },
             SItem("Update everything now", { val s = Importer.state.value; if (s.running) s.stage else "Playlists + TV guide" }) {
-                val ctx = applicationContext
-                ProcessLifecycleOwner.get().lifecycleScope.launch { Importer.refreshAll(ctx); EpgImporter.importAll(ctx) }
-                toast("Updating in the background – you can keep watching")
+                RefreshUi.run(this)
             },
             SItem("Note", { "If the box was switched off at the scheduled time, Zapp TV catches up as soon as it is opened." }) {}
         )
@@ -255,7 +268,7 @@ class SettingsActivity : BaseActivity() {
         )
 
         else -> listOf(
-            SItem("Version", { "Zapp TV ${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE})" }) {},
+            SItem("Version", { "Zapp ${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE})" }) {},
             SItem("Check for app update", { "Download link: github.com/${BuildConfig.REPO_SLUG}/releases" }) {
                 lifecycleScope.launch {
                     val r = AppUpdater.newer()
@@ -265,7 +278,7 @@ class SettingsActivity : BaseActivity() {
             SItem("Clear image cache", { "Frees storage used by logos and posters" }) {
                 imageLoader.memoryCache?.clear(); cacheDir.resolve("img").deleteRecursively(); toast("Image cache cleared")
             },
-            SItem("Exit Zapp TV", { "Stops playback and closes the app completely (or press BACK twice on the home screen)" }) { AppExit.quit(this) },
+            SItem("Exit Zapp", { "Stops playback and closes the app completely (or press BACK twice on the home screen)" }) { AppExit.quit(this) },
             SItem("Security", { "Logins are encrypted with a hardware-backed Android Keystore key and excluded from cloud backups." }) {}
         )
     }
@@ -324,6 +337,10 @@ class SettingsActivity : BaseActivity() {
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) =
             object : RecyclerView.ViewHolder(LayoutInflater.from(parent.context).inflate(R.layout.item_category, parent, false)) {}
         override fun getItemCount() = sections.size
+        override fun onBindViewHolder(h: RecyclerView.ViewHolder, pos: Int, payloads: MutableList<Any>) {
+            if (payloads.isNotEmpty()) { h.itemView.isActivated = pos == section; return }
+            onBindViewHolder(h, pos)
+        }
         override fun onBindViewHolder(h: RecyclerView.ViewHolder, pos: Int) {
             h.itemView.findViewById<TextView>(R.id.name).text = sections[pos]
             h.itemView.findViewById<TextView>(R.id.count).text = ""

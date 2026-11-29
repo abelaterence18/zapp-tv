@@ -188,7 +188,7 @@ class LiveActivity : BaseActivity() {
         mode = m
         when (m) {
             BROWSE -> {
-                root.setBackgroundColor(attrColor(R.attr.zBg))
+                root.setBackgroundResource(R.drawable.bg_screen)
                 panels.show(true); panels.background = null; rightCol.visibility = View.VISIBLE
                 catsView.visibility = View.VISIBLE
                 findViewById<View>(R.id.header).visibility = View.VISIBLE
@@ -276,8 +276,11 @@ class LiveActivity : BaseActivity() {
             Dialogs.pin(this) { adultUnlocked = true; selectCategory(id, focusList) }
             return
         }
+        val oldIdx = cats.indexOfFirst { it.catId == browseCat }
         browseCat = id
-        catAdapter.notifyDataSetChanged()
+        // only repaint the two rows that changed: a full refresh would steal the focus and jump to the top
+        if (oldIdx >= 0) catAdapter.notifyItemChanged(oldIdx, "act")
+        cats.indexOfFirst { it.catId == id }.let { if (it >= 0) catAdapter.notifyItemChanged(it, "act") }
         findViewById<TextView>(R.id.catTitle).text = catName(id).ifEmpty { "Live TV" }
         findViewById<TextView>(R.id.catCount).text = c?.cnt?.takeIf { it > 0 }?.let { "%,d".format(it) } ?: ""
         pagingJob?.cancel()
@@ -484,6 +487,7 @@ class LiveActivity : BaseActivity() {
             if (isFav) "Remove from favourites" else "Add to favourites",
             "Audio track", "Subtitles", "Aspect ratio", "Reload stream", "Set TV guide channel", "Remove TV guide link", "Hide this category"
         )
+        opts.add("TV guide for this channel")
         if (pipSupported()) opts.add("Picture-in-picture (small window)")
         Dialogs.choose(this, ch.name, opts) { w ->
             when (w) {
@@ -509,7 +513,26 @@ class LiveActivity : BaseActivity() {
                     Prefs.hiddenCats = (Prefs.hiddenCats.split('\n').filter { it.isNotEmpty() } + key).joinToString("\n")
                     lifecycleScope.launch { loadCategories(); toast("Category hidden (restore in Settings → Live TV)") }
                 }
-                8 -> { if (playing == null) play(ch, browseCat); enterPip() }
+                8 -> channelGuide(ch)
+                9 -> { if (playing == null) play(ch, browseCat); enterPip() }
+            }
+        }
+    }
+
+    /** Full programme list for one channel (next 24 hours). */
+    private fun channelGuide(ch: LiveChannel) {
+        if (ch.epgId.isEmpty()) { toast("No TV guide linked – use MENU → Set TV guide channel"); return }
+        lifecycleScope.launch {
+            val now = System.currentTimeMillis()
+            val list = Repo.db.epg().range(ch.epgId, now, now + 24 * 3600_000L)
+            if (list.isEmpty()) { toast("No programmes in the guide for ${ch.name}"); return@launch }
+            val labels = list.map { p -> (if (p.start <= now) "▶ NOW  " else "") + "${Fmt.time(p.start)} – ${Fmt.time(p.stop)}   ${p.title}" }
+            Dialogs.choose(this@LiveActivity, "${ch.name} – TV guide", labels) { i ->
+                val p = list[i]
+                androidx.appcompat.app.AlertDialog.Builder(this@LiveActivity).setTitle(p.title)
+                    .setMessage("${Fmt.dayTime(p.start)} – ${Fmt.time(p.stop)}\n\n${p.descr.ifEmpty { "No description." }}")
+                    .setPositiveButton("Watch channel") { _, _ -> play(ch, browseCat); setMode(FULL) }
+                    .setNegativeButton("Back", null).show()
             }
         }
     }
@@ -522,6 +545,10 @@ class LiveActivity : BaseActivity() {
         }
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) = VH(LayoutInflater.from(parent.context).inflate(R.layout.item_category, parent, false))
         override fun getItemCount() = cats.size
+        override fun onBindViewHolder(h: VH, pos: Int, payloads: MutableList<Any>) {
+            if (payloads.isNotEmpty()) { h.itemView.isActivated = cats[pos].catId == browseCat; return }
+            onBindViewHolder(h, pos)
+        }
         override fun onBindViewHolder(h: VH, pos: Int) {
             val c = cats[pos]
             h.name.text = if (Prefs.lockAdult && Norm.isAdult(c.name)) "🔒 ${c.name}" else c.name

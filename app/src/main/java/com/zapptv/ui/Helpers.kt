@@ -99,14 +99,21 @@ object EpgPicker {
 object UpdateUi {
     fun install(a: BaseActivity, r: AppUpdater.Release) {
         if (!AppUpdater.canInstall(a)) {
-            a.toast("Allow Zapp TV to install updates, then press Install again")
+            a.toast("Allow Zapp to install updates, then press Install again")
             AppUpdater.openInstallPermission(a)
             return
         }
-        val d = AlertDialog.Builder(a).setTitle("Downloading update…").setMessage("0%").setCancelable(false).show()
+        val box = android.widget.LinearLayout(a).apply { orientation = android.widget.LinearLayout.VERTICAL; setPadding(a.dp(24), a.dp(20), a.dp(24), a.dp(8)) }
+        val label = android.widget.TextView(a).apply { text = "Downloading ${r.name}…  0%"; textSize = 16f; setTextColor(0xFFFFFFFF.toInt()) }
+        val bar = android.widget.ProgressBar(a, null, android.R.attr.progressBarStyleHorizontal).apply { max = 100; progress = 0 }
+        box.addView(label); box.addView(bar, android.widget.LinearLayout.LayoutParams(a.dp(360), a.dp(10)).apply { topMargin = a.dp(14) })
+        val d = AlertDialog.Builder(a).setTitle("Updating Zapp").setView(box).setCancelable(false).show()
         a.lifecycleScope.launch {
             try {
-                AppUpdater.downloadAndInstall(a, r) { pct -> a.runOnUiThread { d.setMessage("$pct%") } }
+                AppUpdater.downloadAndInstall(a, r) { pct -> a.runOnUiThread { bar.progress = pct; label.text = "Downloading ${r.name}…  $pct%" } }
+                label.text = "Download complete – press Install on the next screen"
+                bar.progress = 100
+                kotlinx.coroutines.delay(1500)
             } catch (e: Exception) { a.toast("Update failed: ${e.message}") }
             d.dismiss()
         }
@@ -143,7 +150,7 @@ object BackupUi {
             try {
                 Backup.startSending(Backup.encrypted(code))
                 AlertDialog.Builder(a).setTitle("Send to another box")
-                    .setMessage("On the other box open Zapp TV → Restore backup → From another box, and enter:\n\nAddress:  ${Backup.localIp()}\nCode:  $code\n\nKeep this window open until the other box has finished.")
+                    .setMessage("On the other box open Zapp → Restore backup → From another box, and enter:\n\nAddress:  ${Backup.localIp()}\nCode:  $code\n\nKeep this window open until the other box has finished.")
                     .setPositiveButton("Done") { _, _ -> Backup.stopSending() }
                     .setOnDismissListener { Backup.stopSending() }
                     .show()
@@ -283,5 +290,73 @@ object SubStyle {
         sv.setStyle(st)
         sv.setFractionalTextSize(when (com.zapptv.core.Prefs.subsSize) { 0 -> 0.045f; 2 -> 0.068f; 3 -> 0.085f; else -> 0.056f })
         sv.setBottomPaddingFraction(when (com.zapptv.core.Prefs.subsPosition) { 0 -> 0.04f; 2 -> 0.16f; else -> 0.08f })
+    }
+}
+
+/** "Update now" window: animated while working, then shows a summary with a Close button. */
+object RefreshUi {
+    fun run(a: BaseActivity, playlist: Boolean = true, guide: Boolean = true) {
+        val pad = a.dp(22)
+        val box = android.widget.LinearLayout(a).apply { orientation = android.widget.LinearLayout.VERTICAL; setPadding(pad, pad, pad, a.dp(8)); gravity = android.view.Gravity.CENTER_HORIZONTAL }
+        val spinner = android.widget.ProgressBar(a).apply { isIndeterminate = true }
+        val done = android.widget.TextView(a).apply { text = "✓"; textSize = 46f; setTextColor(0xFF4CAF50.toInt()); visibility = android.view.View.GONE; gravity = android.view.Gravity.CENTER }
+        val title = android.widget.TextView(a).apply { text = "Updating…"; textSize = 20f; setTextColor(0xFFFFFFFF.toInt()); setPadding(0, a.dp(12), 0, a.dp(4)); gravity = android.view.Gravity.CENTER }
+        val stage = android.widget.TextView(a).apply { text = "Starting"; textSize = 14f; setTextColor(0xFFB0BEC5.toInt()); gravity = android.view.Gravity.CENTER; minLines = 3 }
+        val bar = android.widget.ProgressBar(a, null, android.R.attr.progressBarStyleHorizontal).apply { isIndeterminate = true }
+        box.addView(spinner, a.dp(64), a.dp(64)); box.addView(done)
+        box.addView(title); box.addView(stage)
+        box.addView(bar, android.widget.LinearLayout.LayoutParams(a.dp(320), a.dp(8)).apply { topMargin = a.dp(10) })
+        // gentle pulse on the spinner (cheap property animation)
+        val pulse = android.animation.ObjectAnimator.ofFloat(spinner, "alpha", 1f, 0.55f).apply {
+            duration = 700; repeatMode = android.animation.ValueAnimator.REVERSE; repeatCount = android.animation.ValueAnimator.INFINITE; start()
+        }
+        val d = AlertDialog.Builder(a).setView(box).setCancelable(false)
+            .setNegativeButton("Hide (keeps updating)", null)
+            .setPositiveButton("Close", null).show()
+        d.getButton(android.content.DialogInterface.BUTTON_POSITIVE).visibility = android.view.View.GONE
+        val t0 = System.currentTimeMillis()
+        val watch = a.lifecycleScope.launch {
+            while (true) {
+                val p = Importer.state.value; val g = EpgImporter.state.value
+                val secs = (System.currentTimeMillis() - t0) / 1000
+                stage.text = (if (p.running) p.stage else if (g.running) g.stage else "Working…") + "\n${secs}s"
+                kotlinx.coroutines.delay(400)
+            }
+        }
+        val ctx = a.applicationContext
+        ProcessLifecycleOwner.get().lifecycleScope.launch {
+            var err = ""
+            if (!playlist && !guide) {
+                // an update is already running: just follow it
+                while (Importer.state.value.running || EpgImporter.state.value.running) kotlinx.coroutines.delay(500)
+            }
+            if (playlist) {
+                val all = Repo.db.playlists().all()
+                for (p in all) { val r = Importer.refresh(ctx, p.id); if (r.isFailure) err += "${p.name}: ${r.exceptionOrNull()?.message}\n" }
+            }
+            if (guide) { val r = EpgImporter.importAll(ctx); if (r.isFailure) err += "TV guide: ${r.exceptionOrNull()?.message}\n" }
+            val pl = Repo.active()
+            val summary = buildString {
+                if (pl != null) append("${"%,d".format(pl.liveCount)} channels • ${"%,d".format(pl.movieCount)} movies • ${"%,d".format(pl.seriesCount)} series\n")
+                if (guide) append(EpgImporter.state.value.stage).append('\n')
+                if (pl != null) append(Fmt.expiry(pl.expiry))
+            }
+            a.runOnUiThread {
+                watch.cancel(); pulse.cancel()
+                if (!d.isShowing) {
+                    android.widget.Toast.makeText(ctx, if (err.isEmpty()) "Update complete" else "Update finished with errors", android.widget.Toast.LENGTH_LONG).show()
+                    return@runOnUiThread
+                }
+                spinner.visibility = android.view.View.GONE; bar.visibility = android.view.View.GONE
+                done.visibility = android.view.View.VISIBLE
+                if (err.isNotEmpty()) { done.text = "!"; done.setTextColor(0xFFFFA726.toInt()) }
+                done.scaleX = 0.3f; done.scaleY = 0.3f
+                done.animate().scaleX(1f).scaleY(1f).setDuration(250).start()
+                title.text = if (err.isEmpty()) "Update complete" else "Update finished with problems"
+                stage.text = (err + summary).trim()
+                d.getButton(android.content.DialogInterface.BUTTON_NEGATIVE).visibility = android.view.View.GONE
+                d.getButton(android.content.DialogInterface.BUTTON_POSITIVE).apply { visibility = android.view.View.VISIBLE; requestFocus() }
+            }
+        }
     }
 }

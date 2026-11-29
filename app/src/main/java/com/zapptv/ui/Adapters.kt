@@ -42,9 +42,6 @@ class PosterAdapter<T : Any>(
                 if (pos >= 0 && pos % spanProvider() == 0) { onLeftEdge.invoke(); true } else false
             } else false
         }
-        vh.itemView.setOnFocusChangeListener { v, has ->
-            v.animate().scaleX(if (has) 1.06f else 1f).scaleY(if (has) 1.06f else 1f).setDuration(120).start()
-        }
         return vh
     }
 
@@ -76,8 +73,20 @@ class CatListAdapter(
         val count: TextView = v.findViewById(R.id.count)
     }
 
+    /** Marks a category as selected repainting only the affected rows (keeps D-pad focus where it is). */
+    fun select(id: String) {
+        val old = items.indexOfFirst { it.catId == selected }
+        selected = id
+        if (old >= 0) notifyItemChanged(old, "act")
+        items.indexOfFirst { it.catId == id }.let { if (it >= 0) notifyItemChanged(it, "act") }
+    }
+
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) = VH(LayoutInflater.from(parent.context).inflate(R.layout.item_category, parent, false))
     override fun getItemCount() = items.size
+    override fun onBindViewHolder(h: VH, pos: Int, payloads: MutableList<Any>) {
+        if (payloads.isNotEmpty()) { h.itemView.isActivated = items[pos].catId == selected; return }
+        onBindViewHolder(h, pos)
+    }
     override fun onBindViewHolder(h: VH, pos: Int) {
         val c = items[pos]
         h.name.text = labeler(c)

@@ -41,7 +41,7 @@
             </intent-filter>
         </activity>
 
-        <activity android:name=".ui.AddPlaylistActivity" android:screenOrientation="landscape" android:windowSoftInputMode="adjustPan" />
+        <activity android:name=".ui.AddPlaylistActivity" android:screenOrientation="landscape" android:windowSoftInputMode="adjustResize|stateHidden" />
         <activity android:name=".ui.HomeActivity" android:screenOrientation="landscape" android:launchMode="singleTask" />
         <activity
             android:name=".ui.LiveActivity"
@@ -58,8 +58,8 @@
             android:screenOrientation="landscape" />
         <activity android:name=".ui.GuideActivity" android:screenOrientation="landscape" />
         <activity android:name=".ui.FootballActivity" android:screenOrientation="landscape" />
-        <activity android:name=".ui.SearchActivity" android:screenOrientation="landscape" android:windowSoftInputMode="adjustPan" />
-        <activity android:name=".ui.SettingsActivity" android:screenOrientation="landscape" android:windowSoftInputMode="adjustPan" />
+        <activity android:name=".ui.SearchActivity" android:screenOrientation="landscape" android:windowSoftInputMode="adjustResize|stateHidden" />
+        <activity android:name=".ui.SettingsActivity" android:screenOrientation="landscape" android:windowSoftInputMode="adjustResize|stateHidden" />
 
         <provider
             android:name="androidx.core.content.FileProvider"

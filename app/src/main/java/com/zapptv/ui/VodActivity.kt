@@ -113,8 +113,7 @@ class VodActivity : BaseActivity() {
         if (Prefs.lockAdult && !unlocked && Norm.isAdult(c.name)) {
             Dialogs.pin(this) { unlocked = true; selectCat(c, focusGrid) }; return
         }
-        catAdapter.selected = c.catId
-        catAdapter.notifyDataSetChanged()
+        catAdapter.select(c.catId)
         pageJob?.cancel()
         val pid = pl.id
         val cfg = PagingConfig(pageSize = span * 6, prefetchDistance = span * 4, enablePlaceholders = true, initialLoadSize = span * 10)

@@ -3,7 +3,9 @@
     <style name="Theme.Zapp.Base" parent="Theme.AppCompat.NoActionBar">
         <item name="android:windowFullscreen">true</item>
         <item name="android:windowContentOverlay">@null</item>
-        <item name="android:windowBackground">?attr/zBg</item>
+        <item name="android:windowBackground">@drawable/bg_screen</item>
+        <item name="android:fontFamily">@font/inter</item>
+        <item name="fontFamily">@font/inter</item>
         <item name="android:textColorPrimary">?attr/zText</item>
         <item name="android:textColorSecondary">?attr/zTextDim</item>
         <item name="android:textColor">?attr/zText</item>
@@ -12,10 +14,19 @@
         <item name="colorAccent">?attr/zAccent</item>
         <item name="colorControlActivated">?attr/zAccent</item>
         <item name="alertDialogTheme">@style/ZDialog</item>
-        <item name="android:windowAnimationStyle">@null</item>
+        <item name="android:windowAnimationStyle">@style/ZFade</item>
+    </style>
+
+    <style name="ZFade" parent="@android:style/Animation.Activity">
+        <item name="android:activityOpenEnterAnimation">@android:anim/fade_in</item>
+        <item name="android:activityOpenExitAnimation">@android:anim/fade_out</item>
+        <item name="android:activityCloseEnterAnimation">@android:anim/fade_in</item>
+        <item name="android:activityCloseExitAnimation">@android:anim/fade_out</item>
     </style>
 
     <style name="ZDialog" parent="Theme.AppCompat.Dialog.Alert">
+        <item name="android:fontFamily">@font/inter</item>
+        <item name="fontFamily">@font/inter</item>
         <item name="colorAccent">#FF29B6F6</item>
         <item name="android:background">#FF1A2233</item>
         <item name="android:textColorPrimary">#FFFFFFFF</item>

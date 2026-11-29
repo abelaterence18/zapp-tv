@@ -73,13 +73,17 @@ object Football {
         val c = cache
         if (!force && c != null && cacheKey == key && System.currentTimeMillis() - c.first < 5 * 60_000) return@withContext c.second
         val fmt = SimpleDateFormat("yyyyMMdd", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }
-        val range = fmt.format(fromMs - 86400_000L) + "-" + fmt.format(fromMs + days * 86400_000L)
+        // ESPN rejects date ranges ("Failed to get events endpoint"): ask one UTC day at a time
+        val dates = (0..days).map { fmt.format(fromMs + it * 86400_000L) }.distinct()
         val enabled = enabledLeagues()
+        val gate = kotlinx.coroutines.sync.Semaphore(6)
         val all = coroutineScope {
-            enabled.map { lg ->
+            enabled.flatMap { lg -> dates.map { d -> lg to d } }.map { (lg, d) ->
                 async {
-                    try { parse(lg, Net.getString("https://site.api.espn.com/apis/site/v2/sports/soccer/${lg.slug}/scoreboard?dates=$range&limit=300")) }
+                    gate.acquire()
+                    try { parse(lg, Net.getString("https://site.api.espn.com/apis/site/v2/sports/soccer/${lg.slug}/scoreboard?dates=$d")) }
                     catch (e: Exception) { emptyList() }
+                    finally { gate.release() }
                 }
             }.awaitAll().flatten()
         }

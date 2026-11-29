@@ -1,13 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent" android:layout_height="match_parent"
-    android:background="?attr/zBg" android:orientation="vertical"
+    android:background="@drawable/bg_screen" android:orientation="vertical" android:clipChildren="false" android:clipToPadding="false"
     android:paddingStart="32dp" android:paddingTop="20dp" android:paddingEnd="32dp" android:paddingBottom="14dp">
 
     <LinearLayout android:layout_width="match_parent" android:layout_height="52dp" android:gravity="center_vertical" android:orientation="horizontal">
-        <ImageView android:layout_width="38dp" android:layout_height="38dp" android:src="@mipmap/ic_launcher" />
-        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="10dp"
-            android:text="Zapp TV" android:textColor="?attr/zText" android:textSize="22sp" android:textStyle="bold" />
+        <ImageView android:layout_width="124dp" android:layout_height="38dp" android:scaleType="fitStart" android:src="@drawable/logo_word" />
         <View android:layout_width="0dp" android:layout_height="1dp" android:layout_weight="1" />
         <LinearLayout android:id="@+id/accountBtn" android:layout_width="wrap_content" android:layout_height="match_parent"
             android:background="@drawable/focus_item" android:focusable="true" android:gravity="center_vertical"
@@ -22,15 +20,11 @@
             android:paddingStart="14dp" android:paddingEnd="14dp" android:text="⬆  New version" android:textColor="#FFFFD54F"
             android:textSize="14sp" android:textStyle="bold" android:visibility="gone" />
         <TextView android:id="@+id/netBadge" android:layout_width="wrap_content" android:layout_height="40dp" android:layout_marginStart="8dp"
-            android:background="@drawable/chip_bg" android:focusable="true" android:clickable="true" android:gravity="center"
+            android:background="@drawable/chip_bg" android:focusable="true" android:clickable="true" android:gravity="center" android:stateListAnimator="@animator/focus_lift_small"
             android:paddingStart="14dp" android:paddingEnd="14dp" android:text="Speed test" android:textColor="?attr/zText" android:textSize="14sp" />
-        <ImageButton android:id="@+id/refreshBtn" android:layout_width="46dp" android:layout_height="46dp" android:layout_marginStart="8dp"
-            android:background="@drawable/button_bg" android:padding="10dp" android:scaleType="fitCenter" android:src="@drawable/ic_refresh" />
-        <ImageButton android:id="@+id/settingsBtn" android:layout_width="46dp" android:layout_height="46dp" android:layout_marginStart="8dp"
-            android:background="@drawable/button_bg" android:padding="10dp" android:scaleType="fitCenter" android:src="@drawable/ic_settings" />
-        <TextView android:id="@+id/exitBtn" android:layout_width="wrap_content" android:layout_height="46dp" android:layout_marginStart="8dp"
-            android:background="@drawable/button_bg" android:focusable="true" android:clickable="true" android:gravity="center"
-            android:paddingStart="16dp" android:paddingEnd="16dp" android:text="⏻  Exit" android:textColor="?attr/zText" android:textSize="15sp" />
+        <ImageButton android:id="@+id/refreshBtn" style="@style/ZRoundBtn" android:contentDescription="Update now" android:src="@drawable/ic_refresh" />
+        <ImageButton android:id="@+id/settingsBtn" style="@style/ZRoundBtn" android:contentDescription="Settings" android:src="@drawable/ic_settings" />
+        <ImageButton android:id="@+id/exitBtn" style="@style/ZRoundBtn" android:background="@drawable/round_btn_exit" android:contentDescription="Exit" android:src="@drawable/ic_power" />
         <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="18dp"
             android:gravity="end" android:orientation="vertical">
             <TextClock android:id="@+id/clock" style="@style/ZHeaderClock" android:textSize="24sp" android:textStyle="bold" />
@@ -39,8 +33,8 @@
         </LinearLayout>
     </LinearLayout>
 
-    <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_marginTop="16dp"
-        android:layout_weight="1" android:orientation="horizontal">
+    <LinearLayout android:id="@+id/tiles" android:layout_width="match_parent" android:layout_height="0dp" android:layout_marginTop="16dp"
+        android:layout_weight="1" android:orientation="horizontal" android:clipChildren="false" android:clipToPadding="false">
 
         <LinearLayout android:id="@+id/tileLive" style="@style/ZTile" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1.25">
             <ImageView android:layout_width="86dp" android:layout_height="86dp" android:src="@drawable/ic_tv" />
@@ -49,7 +43,7 @@
         </LinearLayout>
 
         <LinearLayout android:layout_width="0dp" android:layout_height="match_parent" android:layout_marginStart="14dp"
-            android:layout_weight="1" android:orientation="vertical">
+            android:layout_weight="1" android:orientation="vertical" android:clipChildren="false">
             <LinearLayout android:id="@+id/tileMovies" style="@style/ZTile" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1">
                 <ImageView android:layout_width="54dp" android:layout_height="54dp" android:src="@drawable/ic_movie" />
                 <TextView style="@style/ZTileText" android:text="MOVIES" />
@@ -64,14 +58,10 @@
         </LinearLayout>
 
         <LinearLayout android:layout_width="0dp" android:layout_height="match_parent" android:layout_marginStart="14dp"
-            android:layout_weight="0.85" android:orientation="vertical">
+            android:layout_weight="0.85" android:orientation="vertical" android:clipChildren="false">
             <LinearLayout android:id="@+id/tileFootball" style="@style/ZTileRow" android:layout_height="0dp" android:layout_weight="1">
                 <ImageView style="@style/ZTileIcon" android:src="@drawable/ic_ball" />
                 <TextView style="@style/ZTileRowText" android:text="Football" />
-            </LinearLayout>
-            <LinearLayout android:id="@+id/tileGuide" style="@style/ZTileRow" android:layout_height="0dp" android:layout_marginTop="10dp" android:layout_weight="1">
-                <ImageView style="@style/ZTileIcon" android:src="@drawable/ic_guide" />
-                <TextView style="@style/ZTileRowText" android:text="TV Guide" />
             </LinearLayout>
             <LinearLayout android:id="@+id/tileFav" style="@style/ZTileRow" android:layout_height="0dp" android:layout_marginTop="10dp" android:layout_weight="1">
                 <ImageView style="@style/ZTileIcon" android:src="@drawable/ic_star" />

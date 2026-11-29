@@ -47,7 +47,7 @@ object LiveOnSat {
 
     private val mem = HashMap<String, Pair<Long, List<Block>>>()
 
-    data class Block(val home: String, val away: String, val day: Int, val month: Int, val channels: List<LiveSoccerTv.Listing>)
+    data class Block(val home: String, val away: String, val day: Int, val month: Int, val channels: List<LiveSoccerTv.Listing>, val startMs: Long = 0)
 
     private val MONTHS = listOf("january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december")
     private val DATE = Regex("""(?i)^(monday|tuesday|wednesday|thursday|friday|saturday|sunday),?\s+(\d{1,2})(?:st|nd|rd|th)?\s+([a-z]+)""")
@@ -62,8 +62,36 @@ object LiveOnSat {
         return text.lines().map { it.replace(Regex("""\s+"""), " ").trim() }.filter { it.isNotEmpty() }
     }
 
-    /** Parses one league page into match blocks. Public so it can be unit-tested. */
+    // Real page structure (checked on the live site): the fixture is <div class = fLeft ...>Home v Away</div>,
+    // the kick-off is data-timestamp="epoch seconds", each channel is <a class = chan_live_xxx ...>Name</a>.
+    // Their onmouseover attributes contain raw '<' and '>' so they are removed first.
+    private val ON_ATTR = Regex("""\son\w+\s*=\s*"[^"]*"""")
+    private val FIX = Regex("""<div class\s*=\s*"?fLeft"?[^>]*>([^<]{2,80}?\s+v\s+[^<]{2,80})</div>""")
+    private val TS = Regex("""data-timestamp="(\d+)"""")
+    private val CHAN = Regex("""<a [^>]*class\s*=\s*"?chan_live[^\s">]*"?[^>]*>([^<]+)</a>""")
+
     fun parse(html: String): List<Block> {
+        val h = html.replace(ON_ATTR, "")
+        val fixes = FIX.findAll(h).toList()
+        if (fixes.isEmpty()) return parseText(html)
+        val out = ArrayList<Block>()
+        val cal = Calendar.getInstance()
+        for ((i, f) in fixes.withIndex()) {
+            val end = if (i + 1 < fixes.size) fixes[i + 1].range.first else minOf(h.length, f.range.last + 200_000)
+            val seg = h.substring(f.range.first, end)
+            val tm = TITLE.find(f.groupValues[1].replace("&amp;", "&").replace(Regex("""\s+"""), " ").trim()) ?: continue
+            val ts = TS.find(seg)?.groupValues?.get(1)?.toLongOrNull()?.let { it * 1000 } ?: 0L
+            val chans = CHAN.findAll(seg).mapNotNull { listing(it.groupValues[1].replace("&nbsp;", " ").replace("&amp;", "&").trim()) }
+                .distinctBy { it.country + it.key }.toList()
+            if (ts > 0) cal.timeInMillis = ts
+            out.add(Block(tm.groupValues[1].trim(), tm.groupValues[2].trim(), if (ts > 0) cal.get(Calendar.DAY_OF_MONTH) else 0,
+                if (ts > 0) cal.get(Calendar.MONTH) + 1 else 0, chans, ts))
+        }
+        return out
+    }
+
+    /** Fallback when the markup changes: read the page as plain text lines. */
+    fun parseText(html: String): List<Block> {
         val lines = toLines(html)
         val out = ArrayList<Block>()
         var day = 0; var month = 0
@@ -131,7 +159,8 @@ object LiveOnSat {
             val cal = Calendar.getInstance().apply { timeInMillis = m.kickoff }
             val b = blocks.firstOrNull { b ->
                 LiveSoccerTv.sideMatches(b.home, m.homeAliases) && LiveSoccerTv.sideMatches(b.away, m.awayAliases) &&
-                    (b.day == 0 || Math.abs(b.day - cal.get(Calendar.DAY_OF_MONTH)) <= 1 || b.month != cal.get(Calendar.MONTH) + 1)
+                    (if (b.startMs > 0) Math.abs(b.startMs - m.kickoff) < 6 * 3600_000L
+                     else b.day == 0 || Math.abs(b.day - cal.get(Calendar.DAY_OF_MONTH)) <= 1 || b.month != cal.get(Calendar.MONTH) + 1)
             } ?: continue
             if (b.channels.isNotEmpty()) out[m.id] = b.channels
         }

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="250dp" android:layout_height="match_parent" android:layout_marginEnd="12dp"
-    android:background="@drawable/focus_card" android:focusable="true" android:clickable="true"
+    android:background="@drawable/focus_card" android:focusable="true" android:stateListAnimator="@animator/focus_lift" android:clickable="true"
     android:gravity="center_vertical" android:orientation="horizontal" android:padding="8dp">
     <ImageView android:id="@+id/img" android:layout_width="54dp" android:layout_height="76dp" android:scaleType="centerCrop" />
     <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginStart="10dp"

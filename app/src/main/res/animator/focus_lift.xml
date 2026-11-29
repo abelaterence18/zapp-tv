@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Smooth, GPU-only lift on focus: scale + shadow. Cheap even on low-end boxes. -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_focused="true">
+        <set>
+            <objectAnimator android:duration="140" android:propertyName="scaleX" android:valueTo="1.06" android:valueType="floatType" android:interpolator="@android:interpolator/decelerate_quad" />
+            <objectAnimator android:duration="140" android:propertyName="scaleY" android:valueTo="1.06" android:valueType="floatType" android:interpolator="@android:interpolator/decelerate_quad" />
+            <objectAnimator android:duration="140" android:propertyName="translationZ" android:valueTo="10dp" android:valueType="floatType" />
+        </set>
+    </item>
+    <item>
+        <set>
+            <objectAnimator android:duration="120" android:propertyName="scaleX" android:valueTo="1.0" android:valueType="floatType" />
+            <objectAnimator android:duration="120" android:propertyName="scaleY" android:valueTo="1.0" android:valueType="floatType" />
+            <objectAnimator android:duration="120" android:propertyName="translationZ" android:valueTo="0dp" android:valueType="floatType" />
+        </set>
+    </item>
+</selector>

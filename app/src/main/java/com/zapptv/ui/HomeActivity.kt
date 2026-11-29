@@ -47,7 +47,6 @@ class HomeActivity : BaseActivity() {
         findViewById<View>(R.id.tileMovies).setOnClickListener { startActivity(Intent(this, VodActivity::class.java).putExtra("kind", Kind.MOVIE)) }
         findViewById<View>(R.id.tileSeries).setOnClickListener { startActivity(Intent(this, VodActivity::class.java).putExtra("kind", Kind.SERIES)) }
         findViewById<View>(R.id.tileFootball).setOnClickListener { startActivity(Intent(this, FootballActivity::class.java)) }
-        findViewById<View>(R.id.tileGuide).setOnClickListener { startActivity(Intent(this, GuideActivity::class.java)) }
         findViewById<View>(R.id.tileFav).setOnClickListener { startActivity(Intent(this, LiveActivity::class.java).putExtra("cat", LiveActivity.CAT_FAV)) }
         findViewById<View>(R.id.tileSearch).setOnClickListener { startActivity(Intent(this, SearchActivity::class.java)) }
         findViewById<View>(R.id.settingsBtn).setOnClickListener { startActivity(Intent(this, SettingsActivity::class.java)) }
@@ -73,6 +72,7 @@ class HomeActivity : BaseActivity() {
         list.layoutManager = LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false)
         list.adapter = continueAdapter
         findViewById<View>(R.id.tileLive).requestFocus()
+        if (Prefs.animations) introAnimation()
 
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -83,6 +83,7 @@ class HomeActivity : BaseActivity() {
                         a.error.isNotEmpty() && a.finishedAt > 0 -> "Playlist update failed: ${a.error}"
                         else -> statusIdle()
                     }
+                    setSpinning(a.running || b.running)
                     if (!a.running && a.finishedAt > lastFinish) { lastFinish = a.finishedAt; loadInfo() }
                 }
             }
@@ -99,6 +100,17 @@ class HomeActivity : BaseActivity() {
             Football.refreshRights()
         }
         checkAppUpdate()
+    }
+
+    /** Tiles slide in once when the home screen opens (GPU-only, ~300 ms). */
+    private fun introAnimation() {
+        val ids = intArrayOf(R.id.tileLive, R.id.tileMovies, R.id.tileSeries, R.id.tileFootball, R.id.tileFav, R.id.tileSearch)
+        ids.forEachIndexed { i, id ->
+            val v = findViewById<View>(id) ?: return@forEachIndexed
+            v.alpha = 0f; v.translationY = dp(24).toFloat()
+            v.animate().alpha(1f).translationY(0f).setStartDelay(40L * i).setDuration(260)
+                .setInterpolator(android.view.animation.DecelerateInterpolator()).start()
+        }
     }
 
     private fun statusIdle(): String {
@@ -135,13 +147,19 @@ class HomeActivity : BaseActivity() {
     }
 
     private fun refreshMenu() {
+        if (Importer.state.value.running || EpgImporter.state.value.running) { RefreshUi.run(this, false, false); return }
         Dialogs.choose(this, "Update now", listOf("Update playlist + TV guide", "Update playlist only", "Update TV guide only")) { w ->
-            val ctx = applicationContext
-            ProcessLifecycleOwner.get().lifecycleScope.launch {
-                if (w == 0 || w == 1) Repo.active()?.let { Importer.refresh(ctx, it.id) }
-                if (w == 0 || w == 2) EpgImporter.importAll(ctx)
-            }
+            RefreshUi.run(this, playlist = w != 2, guide = w != 1)
         }
+    }
+
+    private var spin: android.animation.ObjectAnimator? = null
+    private fun setSpinning(on: Boolean) {
+        val v = findViewById<View>(R.id.refreshBtn)
+        if (on && spin == null) spin = android.animation.ObjectAnimator.ofFloat(v, "rotation", 0f, 360f).apply {
+            duration = 1100; repeatCount = android.animation.ValueAnimator.INFINITE; interpolator = android.view.animation.LinearInterpolator(); start()
+        }
+        if (!on) { spin?.cancel(); spin = null; v.rotation = 0f }
     }
 
     private fun switchPlaylist() {
