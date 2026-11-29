@@ -78,8 +78,9 @@
                         <TextView android:id="@+id/epgChannel" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginStart="10dp"
                             android:layout_weight="1" android:singleLine="true" android:ellipsize="end" android:textColor="?attr/zText" android:textSize="15sp" android:textStyle="bold" />
                         <TextView android:id="@+id/epgArchive" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="6dp"
-                            android:background="@drawable/archive_badge" android:paddingStart="7dp" android:paddingEnd="7dp" android:paddingTop="2dp" android:paddingBottom="2dp"
-                            android:text="⟲ CATCH-UP" android:textColor="#FFFFFFFF" android:textSize="10sp" android:textStyle="bold" android:visibility="gone" />
+                            android:background="@drawable/archive_badge" android:paddingStart="7dp" android:paddingEnd="9dp" android:paddingTop="3dp" android:paddingBottom="3dp"
+                            android:drawableStart="@drawable/ic_catchup_small" android:drawablePadding="5dp" android:gravity="center_vertical"
+                            android:text="Catch-up" android:textColor="#FFD2BCFF" android:textSize="11sp" android:textStyle="bold" android:visibility="gone" />
                     </LinearLayout>
                     <View android:layout_width="match_parent" android:layout_height="1dp" android:layout_marginTop="10dp" android:background="#1FFFFFFF" />
                     <!-- now -->
@@ -106,22 +107,42 @@
     </LinearLayout>
 
     <LinearLayout android:id="@+id/infoBar" android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:layout_gravity="bottom" android:background="@drawable/scrim_bottom" android:gravity="center_vertical"
-        android:orientation="horizontal" android:paddingStart="40dp" android:paddingTop="60dp" android:paddingEnd="40dp"
-        android:paddingBottom="28dp" android:visibility="gone">
-        <ImageView android:id="@+id/infoLogo" android:layout_width="104dp" android:layout_height="70dp" android:scaleType="fitCenter" android:background="@drawable/logo_plate" android:padding="6dp" />
-        <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginStart="18dp"
-            android:layout_weight="1" android:orientation="vertical">
-            <TextView android:id="@+id/infoName" android:layout_width="match_parent" android:layout_height="wrap_content"
-                android:singleLine="true" android:textColor="#FFFFFFFF" android:textSize="22sp" android:textStyle="bold" />
-            <TextView android:id="@+id/infoNow" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="2dp"
-                android:singleLine="true" android:textColor="#FFFFFFFF" android:textSize="16sp" />
-            <ProgressBar android:id="@+id/infoProg" style="?android:attr/progressBarStyleHorizontal" android:layout_width="match_parent"
-                android:layout_height="4dp" android:layout_marginTop="6dp" android:max="100" android:progressDrawable="@drawable/progress_epg" />
-            <TextView android:id="@+id/infoNext" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp"
-                android:singleLine="true" android:textColor="#FFB0BEC5" android:textSize="14sp" />
+        android:layout_gravity="bottom" android:background="@drawable/info_panel_bg" android:orientation="vertical"
+        android:paddingStart="48dp" android:paddingTop="70dp" android:paddingEnd="48dp" android:paddingBottom="30dp" android:visibility="gone">
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal">
+            <ImageView android:id="@+id/infoLogo" android:layout_width="104dp" android:layout_height="70dp" android:scaleType="fitCenter" android:background="@drawable/logo_plate" android:padding="6dp" />
+            <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginStart="18dp"
+                android:layout_weight="1" android:orientation="vertical">
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical">
+                    <TextView android:id="@+id/infoName" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+                        android:singleLine="true" android:ellipsize="end" android:textColor="#FFFFFFFF" android:textSize="22sp" android:textStyle="bold" />
+                    <TextView android:id="@+id/infoArchive" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="10dp"
+                        android:background="@drawable/archive_badge" android:paddingStart="7dp" android:paddingEnd="9dp" android:paddingTop="3dp" android:paddingBottom="3dp"
+                        android:drawableStart="@drawable/ic_catchup_small" android:drawablePadding="5dp" android:gravity="center_vertical"
+                        android:text="Catch-up" android:textColor="#FFD2BCFF" android:textSize="12sp" android:textStyle="bold" android:visibility="gone" />
+                </LinearLayout>
+                <TextView android:id="@+id/infoNow" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="3dp"
+                    android:singleLine="true" android:ellipsize="end" android:textColor="#FFFFFFFF" android:textSize="17sp" />
+                <ProgressBar android:id="@+id/infoProg" style="?android:attr/progressBarStyleHorizontal" android:layout_width="match_parent"
+                    android:layout_height="4dp" android:layout_marginTop="7dp" android:max="100" android:progressDrawable="@drawable/progress_epg" />
+                <TextView android:id="@+id/infoNext" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="5dp"
+                    android:singleLine="true" android:ellipsize="end" android:textColor="#FFB0BEC5" android:textSize="14sp" />
+            </LinearLayout>
+            <TextClock style="@style/ZHeaderClock" android:layout_marginStart="18dp" android:textColor="#FFFFFFFF" android:textSize="26sp" />
         </LinearLayout>
-        <TextClock style="@style/ZHeaderClock" android:layout_marginStart="18dp" android:textColor="#FFFFFFFF" android:textSize="26sp" />
+        <!-- expanded part (OK): description, catch-up timeline, quick buttons -->
+        <LinearLayout android:id="@+id/infoMore" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:visibility="gone">
+            <TextView android:id="@+id/infoDesc" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginStart="122dp" android:layout_marginTop="10dp"
+                android:maxLines="2" android:ellipsize="end" android:lineSpacingExtra="2dp" android:textColor="#D9FFFFFF" android:textSize="14sp" />
+            <com.zapptv.ui.TimelineBar android:id="@+id/timeline" android:layout_width="match_parent" android:layout_height="64dp" android:layout_marginTop="12dp"
+                android:focusable="true" android:visibility="gone" />
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="14dp" android:orientation="horizontal">
+                <TextView android:id="@+id/btnHistory" style="@style/ZInfoBtn" android:drawableStart="@drawable/ic_history" android:text="History" />
+                <TextView android:id="@+id/btnCatchup" style="@style/ZInfoBtn" android:drawableStart="@drawable/ic_catchup" android:text="Past programmes" />
+                <TextView android:id="@+id/btnGuide" style="@style/ZInfoBtn" android:drawableStart="@drawable/ic_list" android:text="TV guide" />
+                <TextView android:id="@+id/btnOptions" style="@style/ZInfoBtn" android:drawableStart="@drawable/ic_more" android:text="Options" />
+            </LinearLayout>
+        </LinearLayout>
     </LinearLayout>
 
     <TextView android:id="@+id/numEntry" android:layout_width="wrap_content" android:layout_height="wrap_content"

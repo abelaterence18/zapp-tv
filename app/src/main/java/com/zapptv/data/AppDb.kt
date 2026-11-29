@@ -27,6 +27,7 @@ abstract class AppDb : RoomDatabase() {
         fun get(ctx: Context): AppDb = inst ?: synchronized(this) {
             inst ?: Room.databaseBuilder(ctx.applicationContext, AppDb::class.java, "zapp.db")
                 .setJournalMode(JournalMode.WRITE_AHEAD_LOGGING)
+                .setTransactionExecutor(com.zapptv.core.Bg.dbWrites)
                 .fallbackToDestructiveMigration()
                 .build().also { inst = it }
         }

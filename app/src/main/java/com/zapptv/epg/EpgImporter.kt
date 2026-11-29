@@ -2,7 +2,6 @@ package com.zapptv.epg
 
 import android.content.Context
 import android.util.Xml
-import androidx.room.withTransaction
 import com.zapptv.core.Norm
 import com.zapptv.core.Prefs
 import com.zapptv.data.EpgChannel
@@ -45,8 +44,19 @@ object EpgImporter {
     fun customSources(): MutableList<String> =
         EpgSources.list().filter { it.type == EpgSources.URL }.map { it.value }.toMutableList()
 
-    private fun open(f: File): InputStream {
-        val bis = BufferedInputStream(FileInputStream(f), 128 * 1024)
+    /** 0..1 while programmes are read (for a real progress bar), -1 when unknown. Polled by the UI, never pushed. */
+    @Volatile var progress = -1f
+        private set
+    @Volatile private var readBytes = 0L
+
+    private class Counting(i: InputStream, val onRead: (Int) -> Unit) : java.io.FilterInputStream(i) {
+        override fun read(): Int = super.read().also { if (it >= 0) onRead(1) }
+        override fun read(b: ByteArray, off: Int, len: Int): Int = super.read(b, off, len).also { if (it > 0) onRead(it) }
+    }
+
+    private fun open(f: File, counter: ((Int) -> Unit)? = null): InputStream {
+        val raw: InputStream = if (counter != null) Counting(FileInputStream(f), counter) else FileInputStream(f)
+        val bis = BufferedInputStream(raw, 128 * 1024)
         bis.mark(4)
         val b1 = bis.read(); val b2 = bis.read()
         bis.reset()
@@ -60,7 +70,7 @@ object EpgImporter {
      * Downloads all sources in parallel (only what changed since last time), then rebuilds the guide.
      * When nothing changed and the guide is recent, only the fast matching step runs.
      */
-    suspend fun importAll(ctx: Context, force: Boolean = false): Result<Int> = withContext(Dispatchers.IO) {
+    suspend fun importAll(ctx: Context, force: Boolean = false): Result<Int> = withContext(com.zapptv.core.Bg.io) {
         lock.withLock {
             val db = Repo.db
             val dir = File(ctx.filesDir, "epgcache").apply { mkdirs() }
@@ -110,11 +120,14 @@ object EpgImporter {
                 val to = now + Prefs.epgDays.coerceIn(1, 7) * 86400_000L
                 var total = 0
                 db.epg().clearProgrammes()
+                val allBytes = results.sumOf { it.second.length() }.coerceAtLeast(1L)
+                readBytes = 0L; progress = 0f
                 results.forEachIndexed { i, (s, f, _) ->
                     _state.value = EpgState(true, "Loading programmes ${i + 1}/${results.size} (${s.label})…")
-                    try { total += readProgrammes(f, s, needed, from, to) } catch (e: Exception) { errors.add("${s.label}: ${e.message}") }
+                    try { total += readProgrammes(f, s, needed, from, to) { n -> readBytes += n; progress = (readBytes.toFloat() / allBytes).coerceAtMost(1f) } } catch (e: Exception) { errors.add("${s.label}: ${e.message}") }
                 }
 
+                progress = -1f
                 // 5. fallback: channels with no programmes in the primary use the next source
                 _state.value = EpgState(true, "Applying primary / secondary guides…")
                 EpgMatcher.finalizeWithProgrammes()
@@ -127,6 +140,7 @@ object EpgImporter {
                 _state.value = EpgState(false, "Guide updated: $total programmes", err, System.currentTimeMillis())
                 Result.success(total)
             } catch (e: Exception) {
+                progress = -1f
                 _state.value = EpgState(false, "Guide update failed", e.message ?: "error", System.currentTimeMillis())
                 Result.failure(e)
             }
@@ -140,7 +154,7 @@ object EpgImporter {
         val done = java.util.concurrent.atomic.AtomicInteger(0)
         return coroutineScope {
             srcs.map { s ->
-                async(Dispatchers.IO) {
+                async(com.zapptv.core.Bg.io) {
                     val f = File(dir, "${s.key}.xml")
                     val m = synchronized(meta) { meta.optJSONObject(s.key) }
                     try {
@@ -159,7 +173,7 @@ object EpgImporter {
     }
 
     /** Downloads the guide files in the background (e.g. while the playlist is loading) so the import is quicker. */
-    suspend fun prefetch(ctx: Context) = withContext(Dispatchers.IO) {
+    suspend fun prefetch(ctx: Context) = withContext(com.zapptv.core.Bg.io) {
         try {
             val dir = File(ctx.filesDir, "epgcache").apply { mkdirs() }
             val srcs = EpgSources.resolve()
@@ -170,7 +184,7 @@ object EpgImporter {
     }
 
     /** Re-run only the matching step (after editing sources/overrides). */
-    suspend fun rematch() = withContext(Dispatchers.IO) { EpgMatcher.rematchAll(); EpgRepo.clearCache() }
+    suspend fun rematch() = withContext(com.zapptv.core.Bg.io) { EpgMatcher.rematchAll(); EpgRepo.clearCache() }
 
     private suspend fun readChannels(f: File, src: EpgSources.Source) {
         val db = Repo.db
@@ -210,45 +224,45 @@ object EpgImporter {
         if (batch.isNotEmpty()) db.epg().insertChannels(batch)
     }
 
-    private suspend fun readProgrammes(f: File, src: EpgSources.Source, needed: Set<String>, from: Long, to: Long): Int {
+    /** Streams the file once; commits every 4000 programmes in short transactions so the database never stays locked. */
+    private suspend fun readProgrammes(f: File, src: EpgSources.Source, needed: Set<String>, from: Long, to: Long, counter: (Int) -> Unit): Int {
         val db = Repo.db
         val offset = Prefs.epgOffsetMin * 60_000L
         var count = 0
-        val batch = ArrayList<EpgProgramme>(2000)
-        open(f).use { input ->
+        var batch = ArrayList<EpgProgramme>(4000)
+        val prefix = src.key + "|"
+        open(f, counter).use { input ->
             val p = Xml.newPullParser()
             p.setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, false)
             p.setInput(input, null)
             var ev = p.eventType
             var ch = ""; var start = 0L; var stop = 0L; var title = ""; var desc = ""; var keep = false
-            db.withTransaction {
-                while (ev != XmlPullParser.END_DOCUMENT) {
-                    if (ev == XmlPullParser.START_TAG) {
-                        when (p.name) {
-                            "programme" -> {
-                                ch = src.key + "|" + p.getAttributeValue(null, "channel").orEmpty()
-                                keep = ch in needed
-                                if (keep) {
-                                    start = parseTime(p.getAttributeValue(null, "start").orEmpty()) + offset
-                                    stop = parseTime(p.getAttributeValue(null, "stop").orEmpty()) + offset
-                                    if (stop <= start) stop = start + 30 * 60_000L
-                                    keep = stop > from && start < to && start > 0
-                                }
-                                title = ""; desc = ""
+            while (ev != XmlPullParser.END_DOCUMENT) {
+                if (ev == XmlPullParser.START_TAG) {
+                    when (p.name) {
+                        "programme" -> {
+                            ch = prefix + p.getAttributeValue(null, "channel").orEmpty()
+                            keep = ch in needed
+                            if (keep) {
+                                start = parseTime(p.getAttributeValue(null, "start").orEmpty()) + offset
+                                stop = parseTime(p.getAttributeValue(null, "stop").orEmpty()) + offset
+                                if (stop <= start) stop = start + 30 * 60_000L
+                                keep = stop > from && start < to && start > 0
                             }
-                            "title" -> if (keep && title.isEmpty()) title = p.nextText().trim()
-                            "desc" -> if (keep && desc.isEmpty()) desc = p.nextText().trim().take(400)
+                            title = ""; desc = ""
                         }
-                    } else if (ev == XmlPullParser.END_TAG && p.name == "programme" && keep) {
-                        batch.add(EpgProgramme(0, ch, start, stop, title, desc))
-                        count++
-                        if (batch.size >= 2000) { db.epg().insertProgrammes(batch); batch.clear() }
-                        keep = false
+                        "title" -> if (keep && title.isEmpty()) title = p.nextText().trim()
+                        "desc" -> if (keep && desc.isEmpty()) desc = p.nextText().trim().take(400)
                     }
-                    ev = p.next()
+                } else if (ev == XmlPullParser.END_TAG && keep && p.name == "programme") {
+                    batch.add(EpgProgramme(0, ch, start, stop, title, desc))
+                    count++
+                    if (batch.size >= 4000) { db.epg().insertProgrammes(batch); batch = ArrayList(4000) }
+                    keep = false
                 }
-                if (batch.isNotEmpty()) db.epg().insertProgrammes(batch)
+                ev = p.next()
             }
+            if (batch.isNotEmpty()) db.epg().insertProgrammes(batch)
         }
         return count
     }

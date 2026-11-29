@@ -18,6 +18,7 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import coil.load
 import com.zapptv.R
 import com.zapptv.core.Prefs
 import java.text.SimpleDateFormat
@@ -147,6 +148,52 @@ object Dialogs {
     }
 
     fun styled(d: AlertDialog): AlertDialog = d
+
+    /** A row of a rich list: big title, small line under it, optional logo or number and a role badge on the right. */
+    data class Row(val title: String, val sub: String = "", val badge: String = "", val badgeStyle: Int = 0,
+                   val logo: String? = null, val rank: String = "")
+    const val BADGE_PRIMARY = 1; const val BADGE_OUTLINE = 2; const val BADGE_DIM = 3
+
+    fun rich(a: Activity, title: String, rows: List<Row>, focus: Int = 0, button: String? = null, onButton: (() -> Unit)? = null, onPick: (Int) -> Unit) {
+        var dialog: AlertDialog? = null
+        val rv = androidx.recyclerview.widget.RecyclerView(a)
+        rv.layoutManager = androidx.recyclerview.widget.LinearLayoutManager(a)
+        rv.itemAnimator = null
+        rv.overScrollMode = View.OVER_SCROLL_NEVER
+        rv.adapter = object : androidx.recyclerview.widget.RecyclerView.Adapter<androidx.recyclerview.widget.RecyclerView.ViewHolder>() {
+            override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) =
+                object : androidx.recyclerview.widget.RecyclerView.ViewHolder(a.layoutInflater.inflate(R.layout.item_rich_row, parent, false)) {}
+            override fun getItemCount() = rows.size
+            override fun onBindViewHolder(h: androidx.recyclerview.widget.RecyclerView.ViewHolder, pos: Int) {
+                val r = rows[pos]; val v = h.itemView
+                v.findViewById<TextView>(R.id.title).text = r.title
+                v.findViewById<TextView>(R.id.sub).apply { text = r.sub; show(r.sub.isNotEmpty()) }
+                v.findViewById<TextView>(R.id.rank).apply { text = r.rank; show(r.rank.isNotEmpty()) }
+                v.findViewById<android.widget.ImageView>(R.id.logo).apply {
+                    show(r.logo != null)
+                    if (r.logo != null) load(r.logo.ifEmpty { null }) { size(124, 80); error(R.drawable.ic_tv) }
+                }
+                v.findViewById<TextView>(R.id.badge).apply {
+                    show(r.badge.isNotEmpty()); text = r.badge
+                    when (r.badgeStyle) {
+                        BADGE_PRIMARY -> { setBackgroundResource(R.drawable.role_primary); setTypeface(null, android.graphics.Typeface.BOLD); alpha = 1f }
+                        BADGE_OUTLINE -> { setBackgroundResource(R.drawable.role_outline); setTypeface(null, android.graphics.Typeface.NORMAL); alpha = 1f }
+                        else -> { setBackgroundResource(R.drawable.role_outline); setTypeface(null, android.graphics.Typeface.NORMAL); alpha = 0.55f }
+                    }
+                }
+                v.setOnClickListener { dialog?.dismiss(); onPick(pos) }
+            }
+        }
+        val maxH = (a.resources.displayMetrics.heightPixels * 0.62).toInt()
+        val box = LinearLayout(a).apply { setPadding(0, a.dp(6), 0, a.dp(4)) }
+        box.addView(rv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, minOf(maxH, a.dp(70) * rows.size + a.dp(8))))
+        val b = AlertDialog.Builder(a).setTitle(title).setView(box).setNegativeButton("Close", null)
+        if (button != null && onButton != null) b.setPositiveButton(button) { _, _ -> onButton() }
+        dialog = b.show()
+        val start = focus.coerceIn(0, maxOf(0, rows.size - 1))
+        rv.scrollToPosition(start)
+        rv.post { rv.findViewHolderForAdapterPosition(start)?.itemView?.requestFocus() ?: rv.getChildAt(0)?.requestFocus() }
+    }
 
     fun multi(a: Activity, title: String, items: List<String>, checked: BooleanArray, onDone: (BooleanArray) -> Unit) {
         val state = checked.copyOf()

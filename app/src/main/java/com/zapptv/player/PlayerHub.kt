@@ -89,7 +89,7 @@ object PlayerHub {
         val (minB, maxB, playB, rebufB) = when (Prefs.bufferProfile) {
             0 -> listOf(6_000, 25_000, 500, 1_500)      // fastest zapping
             2 -> listOf(30_000, 90_000, 2_500, 5_000)   // most stable (weak connections)
-            else -> listOf(15_000, 50_000, 700, 2_000)   // balanced
+            else -> listOf(20_000, 60_000, 600, 2_500)   // balanced: quick start, deep cushion afterwards
         }
         val lc = DefaultLoadControl.Builder()
             .setBufferDurationsMs(minB, maxB, playB, rebufB)
@@ -107,11 +107,19 @@ object PlayerHub {
         ts.setParameters(pb)
         trackSelector = ts
 
-        val http = OkHttpDataSource.Factory(Net.client).setUserAgent(Prefs.userAgent)
+        // streams get their own short timeouts: a frozen connection is dropped and re-opened within seconds
+        val streamClient = Net.client.newBuilder()
+            .connectTimeout(7, java.util.concurrent.TimeUnit.SECONDS)
+            .readTimeout(9, java.util.concurrent.TimeUnit.SECONDS)
+            .retryOnConnectionFailure(true)
+            .build()
+        val http = OkHttpDataSource.Factory(streamClient).setUserAgent(Prefs.userAgent)
         val extractors = DefaultExtractorsFactory()
             .setTsExtractorFlags(DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES)
             .setConstantBitrateSeekingEnabled(true)
         val msf = DefaultMediaSourceFactory(http, extractors)
+            // network hiccups on HLS segments are retried quietly instead of interrupting the picture
+            .setLoadErrorHandlingPolicy(androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy(6))
 
         val p = ExoPlayer.Builder(app, renderers)
             .setLoadControl(lc)
@@ -131,7 +139,27 @@ object PlayerHub {
         if (item != null) start(item, live, title, if (live) 0 else pos)
     }
 
+    // ------------------------------------------------------------------ black-picture guard
+    // Some boxes keep the sound but show no picture after the video surface changes (screen switch)
+    // or after a zap. If no frame reaches the screen within a few seconds the stream is re-opened.
+    private var frameSeen = false
+    private var frameWaitSince = 0L
+    private var blackFixes = 0
+
+    /** Connects a screen's video view to the shared player and starts watching for a first frame. */
+    fun attach(view: androidx.media3.ui.PlayerView) {
+        val p = player()
+        if (view.player !== p) view.player = p
+        expectFrame()
+    }
+
+    private fun expectFrame() { frameSeen = false; frameWaitSince = System.currentTimeMillis(); blackFixes = 0; ensureWatchdog() }
+
+    private fun hasVideo(p: ExoPlayer) = try { p.currentTracks.isTypeSelected(C.TRACK_TYPE_VIDEO) } catch (_: Exception) { false }
+
     private val listener = object : Player.Listener {
+        override fun onRenderedFirstFrame() { frameSeen = true }
+
         override fun onPlaybackStateChanged(state: Int) {
             when (state) {
                 Player.STATE_READY -> {
@@ -175,6 +203,17 @@ object PlayerHub {
         p.prepare()
         p.playWhenReady = true
         bufferingSince = System.currentTimeMillis()
+        frameSeen = false; frameWaitSince = bufferingSince
+    }
+
+    /** Re-opens the same stream without the "reconnecting" message (used by the black-picture guard). */
+    private fun reopen() {
+        val p = exo ?: return
+        val item = current ?: return
+        val keep = blackFixes
+        if (isLive) p.setMediaItem(item) else p.setMediaItem(item, p.currentPosition)
+        p.prepare(); p.playWhenReady = true
+        frameSeen = false; blackFixes = keep
     }
 
     /** Retry the current stream immediately (OK on the offline screen). */
@@ -211,6 +250,10 @@ object PlayerHub {
                         }
                     }
                     Player.STATE_READY -> {
+                        if (!frameSeen && frameWaitSince > 0 && now - frameWaitSince > 3500 && p.isPlaying && hasVideo(p) && blackFixes < 2) {
+                            blackFixes++; frameWaitSince = now
+                            reopen()
+                        }
                         val pos = p.currentPosition
                         if (!isLive) lastPos = pos
                         // frozen picture detection: position not advancing while "playing"
@@ -277,6 +320,7 @@ object PlayerHub {
         attempts = 0; frozenSince = 0; lastPosSample = -1; lastPos = startMs
         bufferingSince = System.currentTimeMillis()
         current = item; isLive = live; currentTitle = title
+        expectFrame()
         val p = player()
         if (live || startMs <= 0) p.setMediaItem(item) else p.setMediaItem(item, startMs)
         p.prepare()

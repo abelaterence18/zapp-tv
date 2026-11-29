@@ -165,17 +165,10 @@ class SettingsActivity : BaseActivity() {
         4 -> listOf(
             SItem("Status", { epgStats }) {},
             SItem("Guide sources & priority", {
-                EpgSources.list().filter { it.enabled }.mapIndexed { n, e -> "${n + 1}. ${EpgSources.label(e)}" }.joinToString("   ").ifEmpty { "None" }
+                val on = EpgSources.list().filter { it.enabled }
+                if (on.isEmpty()) "None" else on.mapIndexed { n, e -> (if (n == 0) "PRIMARY: " else if (n == 1) "secondary: " else "backup: ") + EpgSources.nice(e).first }.take(3).joinToString("   •   ")
             }) { manageSources() },
-            SItem("+  Add guide link (XMLTV URL)", { "Any .xml or .xml.gz link – add as many as you like" }) {
-                Dialogs.input(this, "XMLTV URL (.xml or .xml.gz)", "https://") { u ->
-                    val url = u.trim()
-                    if (!url.startsWith("http")) return@input
-                    val l = EpgSources.list()
-                    if (l.none { it.type == EpgSources.URL && it.value == url }) { l.add(EpgSources.Entry(EpgSources.URL, url)); EpgSources.save(l) }
-                    refresh(); askEpgUpdate()
-                }
-            },
+            SItem("+  Add guide link (XMLTV URL)", { "Any .xml or .xml.gz link – add as many as you like" }) { addGuideLink() },
             SItem("+  Add free country guide", { "Generated per country – UK, Italy, Spain, Germany, France…" }) {
                 val l = EpgSources.list()
                 val have = l.filter { it.type == EpgSources.PRESET }.map { it.value }.toSet()
@@ -267,30 +260,52 @@ class SettingsActivity : BaseActivity() {
     }
 
     /** Ordered source list: 1 = primary, 2 = secondary, … Each channel uses the first source that has its guide. */
-    private fun manageSources() {
+    private fun manageSources(focus: Int = 0) {
         val l = EpgSources.list()
         if (l.isEmpty()) { toast("No guide sources yet – add a link or a country guide"); return }
         var rank = 0
-        val labels = l.map { e ->
-            val role = if (!e.enabled) "off" else when (rank++) { 0 -> "PRIMARY"; 1 -> "secondary"; else -> "backup ${rank}" }
-            "${EpgSources.label(e)}   ($role)"
+        val rows = l.map { e ->
+            val (title, sub) = EpgSources.nice(e)
+            if (!e.enabled) Dialogs.Row(title, sub, "Off", Dialogs.BADGE_DIM, rank = "–")
+            else {
+                val r = rank++
+                val badge = when (r) { 0 -> "PRIMARY"; 1 -> "secondary"; else -> "backup" }
+                Dialogs.Row(title, sub, badge, if (r == 0) Dialogs.BADGE_PRIMARY else Dialogs.BADGE_OUTLINE, rank = "${r + 1}")
+            }
         }
-        Dialogs.choose(this, "Guide sources (top = primary)", labels) { w ->
+        Dialogs.rich(this, "Guide sources", rows, focus, "+ Add guide link", { addGuideLink() }) { w ->
             val e = l[w]
-            val acts = listOf("Make primary", "Move up", "Move down", if (e.enabled) "Turn off" else "Turn on", "Remove")
-            Dialogs.choose(this, EpgSources.label(e), acts) { a ->
-                when (a) {
-                    0 -> { l.removeAt(w); l.add(0, e) }
-                    1 -> if (w > 0) { l.removeAt(w); l.add(w - 1, e) }
-                    2 -> if (w < l.size - 1) { l.removeAt(w); l.add(w + 1, e) }
-                    3 -> l[w] = e.copy(enabled = !e.enabled)
-                    4 -> if (e.type == EpgSources.PROVIDER) { l[w] = e.copy(enabled = false); toast("Provider guide turned off (it cannot be removed)") } else l.removeAt(w)
+            val acts = buildList {
+                if (w > 0) add("Make primary")
+                if (w > 0) add("Move up")
+                if (w < l.size - 1) add("Move down")
+                add(if (e.enabled) "Turn off" else "Turn on")
+                add(if (e.type == EpgSources.PROVIDER) "Remove (turns it off)" else "Remove")
+            }
+            Dialogs.choose(this, EpgSources.nice(e).first, acts) { a ->
+                var at = w
+                when (acts[a]) {
+                    "Make primary" -> { l.removeAt(w); l.add(0, e); at = 0 }
+                    "Move up" -> { l.removeAt(w); l.add(w - 1, e); at = w - 1 }
+                    "Move down" -> { l.removeAt(w); l.add(w + 1, e); at = w + 1 }
+                    "Turn off", "Turn on" -> l[w] = e.copy(enabled = !e.enabled)
+                    else -> if (e.type == EpgSources.PROVIDER) { l[w] = e.copy(enabled = false); toast("Provider guide turned off (it cannot be removed)") } else { l.removeAt(w); at = 0 }
                 }
                 EpgSources.save(l)
                 refresh()
-                manageSources()
+                manageSources(at)
                 lifecycleScope.launch { EpgImporter.rematch() }
             }
+        }
+    }
+
+    private fun addGuideLink() {
+        Dialogs.input(this, "XMLTV URL (.xml or .xml.gz)", "https://") { u ->
+            val url = u.trim()
+            if (!url.startsWith("http")) return@input
+            val l = EpgSources.list()
+            if (l.none { it.type == EpgSources.URL && it.value == url }) { l.add(EpgSources.Entry(EpgSources.URL, url)); EpgSources.save(l) }
+            refresh(); askEpgUpdate()
         }
     }
 

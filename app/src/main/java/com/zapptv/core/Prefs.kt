@@ -28,7 +28,7 @@ object Prefs {
     var clickFullscreen: Boolean get() = b("clickFullscreen", false); set(v) = sp.edit().putBoolean("clickFullscreen", v).apply()
     var zapDelayMs: Int get() = i("zapDelay", 250); set(v) = sp.edit().putInt("zapDelay", v).apply()
     var autoReconnect: Boolean get() = b("autoReconnect", true); set(v) = sp.edit().putBoolean("autoReconnect", v).apply()
-    var stallTimeoutSec: Int get() = i("stallTimeout", 12); set(v) = sp.edit().putInt("stallTimeout", v).apply()
+    var stallTimeoutSec: Int get() = i("stallTimeout", 8); set(v) = sp.edit().putInt("stallTimeout", v).apply()
     var resumeLastChannel: Boolean get() = b("resumeLast2", true); set(v) = sp.edit().putBoolean("resumeLast2", v).apply()
     var lastChannel: String get() = s("lastChannel", ""); set(v) = sp.edit().putString("lastChannel", v).apply()
     var lastCat: String get() = s("lastCat", ""); set(v) = sp.edit().putString("lastCat", v).apply()

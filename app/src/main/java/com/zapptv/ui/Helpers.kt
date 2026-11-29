@@ -306,10 +306,7 @@ object RefreshUi {
         box.addView(spinner, a.dp(64), a.dp(64)); box.addView(done)
         box.addView(title); box.addView(stage)
         box.addView(bar, android.widget.LinearLayout.LayoutParams(a.dp(320), a.dp(8)).apply { topMargin = a.dp(10) })
-        // gentle pulse on the spinner (cheap property animation)
-        val pulse = android.animation.ObjectAnimator.ofFloat(spinner, "alpha", 1f, 0.55f).apply {
-            duration = 700; repeatMode = android.animation.ValueAnimator.REVERSE; repeatCount = android.animation.ValueAnimator.INFINITE; start()
-        }
+        bar.max = 1000
         val d = AlertDialog.Builder(a).setView(box).setCancelable(false)
             .setNegativeButton("Hide (keeps updating)", null)
             .setPositiveButton("Close", null).show()
@@ -319,8 +316,13 @@ object RefreshUi {
             while (true) {
                 val p = Importer.state.value; val g = EpgImporter.state.value
                 val secs = (System.currentTimeMillis() - t0) / 1000
-                stage.text = (if (p.running) p.stage else if (g.running) g.stage else "Working…") + "\n${secs}s"
-                kotlinx.coroutines.delay(400)
+                val txt = (if (p.running) p.stage else if (g.running) g.stage else "Working…") + "\n${secs}s"
+                if (stage.text.toString() != txt) stage.text = txt
+                // real percentage while the guide is read; the animated bar otherwise
+                val f = if (!p.running && g.running) EpgImporter.progress else -1f
+                if (f >= 0f) { if (bar.isIndeterminate) bar.isIndeterminate = false; bar.progress = (f * 1000).toInt() }
+                else if (!bar.isIndeterminate) bar.isIndeterminate = true
+                kotlinx.coroutines.delay(500)
             }
         }
         val ctx = a.applicationContext
@@ -346,7 +348,7 @@ object RefreshUi {
                 if (pl != null) append(Fmt.expiry(pl.expiry))
             }
             a.runOnUiThread {
-                watch.cancel(); pulse.cancel()
+                watch.cancel()
                 if (!d.isShowing) {
                     android.widget.Toast.makeText(ctx, if (err.isEmpty()) "Update complete" else "Update finished with errors", android.widget.Toast.LENGTH_LONG).show()
                     return@runOnUiThread

@@ -52,6 +52,17 @@ object EpgSources {
         else -> e.value.removePrefix("https://").removePrefix("http://").let { if (it.length > 48) it.take(45) + "…" else it }
     }
 
+    /** Friendly name + detail line for lists: "myepg.app" / "https://myepg.app/…/guide.xml.gz". */
+    fun nice(e: Entry): Pair<String, String> = when (e.type) {
+        PROVIDER -> "My provider's guide" to "Included with your playlist login"
+        PRESET -> (EpgPresets.byCode(e.value)?.name ?: e.value) to "Free country guide (epgshare01)"
+        else -> {
+            val host = try { java.net.URI(e.value).host.orEmpty().removePrefix("www.") } catch (_: Exception) { "" }
+            val file = e.value.substringBefore('?').substringAfterLast('/')
+            (host.ifEmpty { "Custom guide" } + if (file.isNotEmpty() && file.length < 40) "  ·  $file" else "") to e.value
+        }
+    }
+
     private fun short(s: String): String {
         val d = MessageDigest.getInstance("MD5").digest(s.toByteArray())
         return d.take(4).joinToString("") { String.format("%02x", it) }

@@ -50,7 +50,7 @@ object Importer {
 
     private fun stage(pid: Long, s: String) { _state.value = ImportState(true, pid, s) }
 
-    suspend fun refresh(ctx: Context, playlistId: Long): Result<Unit> = withContext(Dispatchers.IO) {
+    suspend fun refresh(ctx: Context, playlistId: Long): Result<Unit> = withContext(com.zapptv.core.Bg.io) {
         lock.withLock {
             val db = Repo.db
             val p = db.playlists().get(playlistId) ?: return@withLock Result.failure(IOException("Playlist not found"))
