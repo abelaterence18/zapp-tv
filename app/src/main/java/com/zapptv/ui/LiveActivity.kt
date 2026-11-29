@@ -226,7 +226,7 @@ class LiveActivity : BaseActivity() {
         when (m) {
             BROWSE -> {
                 closePanel()
-                panels.animate().cancel(); panels.alpha = 1f; panels.translationX = 0f
+                hidePanelsUntilFocused()
                 root.setBackgroundResource(R.drawable.bg_screen)
                 panels.show(true); panels.background = null; rightCol.visibility = View.VISIBLE
                 catsView.visibility = View.VISIBLE
@@ -256,12 +256,7 @@ class LiveActivity : BaseActivity() {
                 closePanel()
                 root.setBackgroundColor(0xFF000000.toInt())
                 fullPlayer()
-                panels.show(true)
-                if (Prefs.animations) {
-                    panels.alpha = 0f; panels.translationX = -dp(40).toFloat()
-                    panels.animate().alpha(1f).translationX(0f).setDuration(160).withLayer()
-                        .setInterpolator(android.view.animation.DecelerateInterpolator()).start()
-                }
+                hidePanelsUntilFocused()
                 panels.setBackgroundResource(R.drawable.scrim_left)
                 rightCol.visibility = View.INVISIBLE
                 // picture stays visible: a see-through list of the playing folder along the left, full height
@@ -269,10 +264,31 @@ class LiveActivity : BaseActivity() {
                 catsView.setBackgroundResource(R.drawable.overlay_panel)
                 findViewById<View>(R.id.chCol).setBackgroundResource(R.drawable.overlay_panel)
                 findViewById<View>(R.id.header).visibility = View.GONE
+                panels.show(true)
                 infoBar.show(false)
                 focusPlaying()
             }
         }
+    }
+
+    // The menu stays invisible while the list lays itself out and scrolls to your channel, then fades in
+    // already in place – so it never visibly slides up or down when LEFT / BACK opens it.
+    private var revealPending = false
+    private val revealFallback = Runnable { revealPanels() }
+
+    private fun hidePanelsUntilFocused() {
+        panels.animate().cancel(); panels.translationX = 0f; panels.translationY = 0f
+        panels.alpha = 0f
+        revealPending = true
+        root.removeCallbacks(revealFallback)
+        root.postDelayed(revealFallback, 450)
+    }
+
+    private fun revealPanels() {
+        if (!revealPending) return
+        revealPending = false
+        root.removeCallbacks(revealFallback)
+        if (Prefs.animations) panels.animate().alpha(1f).setDuration(130).withLayer().start() else panels.alpha = 1f
     }
 
     private fun fullPlayer() {
@@ -415,8 +431,11 @@ class LiveActivity : BaseActivity() {
         }
         chView.postDelayed({
             val vh = chView.findViewHolderForAdapterPosition(pos)
-            if (vh != null) vh.itemView.requestFocus()
-            else chView.postDelayed({ chView.findViewHolderForAdapterPosition(pos)?.itemView?.requestFocus() ?: chView.getChildAt(0)?.requestFocus() }, 150)
+            if (vh != null) { vh.itemView.requestFocus(); chView.postDelayed({ revealPanels() }, 40) }
+            else chView.postDelayed({
+                chView.findViewHolderForAdapterPosition(pos)?.itemView?.requestFocus() ?: chView.getChildAt(0)?.requestFocus()
+                chView.postDelayed({ revealPanels() }, 40)
+            }, 150)
         }, 60)
     }
 
