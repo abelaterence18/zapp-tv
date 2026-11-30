@@ -143,18 +143,47 @@ class VodActivity : BaseActivity() {
         return false
     }
 
-    private suspend fun load() {
-        pl = Repo.active() ?: run { finish(); return }
+    private suspend fun buildCats(): List<Category> {
         val count = if (kind == Kind.MOVIE) pl.movieCount else pl.seriesCount
-        findViewById<TextView>(R.id.count).text = "%,d".format(count)
         val hidden = Prefs.hiddenCats.split('\n').toSet()
         val real = Repo.db.categories().list(pl.id, kind).filter { "${pl.id}:${it.catId}" !in hidden }
-        catAdapter.items = listOf(
+        return listOf(
             Category(pl.id, kind, CONT, "Continue watching", -4, 0),
             Category(pl.id, kind, RECENT, "Recently added", -3, 0),
             Category(pl.id, kind, FAV, "★ Favourites", -2, 0),
             Category(pl.id, kind, ALL, "All", -1, count)
         ) + real
+    }
+
+    /** A playlist update finished while this screen is open: folders and counts refresh in place. */
+    private var seenImport = 0L
+    private fun watchUpdates() {
+        seenImport = maxOf(seenImport, com.zapptv.data.Importer.state.value.finishedAt)
+        lifecycleScope.launch {
+            repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
+                com.zapptv.data.Importer.state.collect { st ->
+                    if (st.running || st.finishedAt <= seenImport || !::pl.isInitialized) return@collect
+                    seenImport = st.finishedAt
+                    if (st.error.isNotEmpty()) return@collect
+                    pl = Repo.active() ?: return@collect
+                    findViewById<TextView>(R.id.count).text = "%,d".format(if (kind == Kind.MOVIE) pl.movieCount else pl.seriesCount)
+                    val fresh = buildCats()
+                    if (FolderDiff.same(catAdapter.items, fresh)) return@collect
+                    val old = catAdapter.items
+                    catAdapter.items = fresh
+                    FolderDiff.apply(old, fresh, catAdapter)
+                    if (fresh.none { it.catId == catAdapter.selected }) selectCat(fresh[3], false)
+                }
+            }
+        }
+    }
+
+    private suspend fun load() {
+        pl = Repo.active() ?: run { finish(); return }
+        val count = if (kind == Kind.MOVIE) pl.movieCount else pl.seriesCount
+        findViewById<TextView>(R.id.count).text = "%,d".format(count)
+        catAdapter.items = buildCats()
+        watchUpdates()
         catAdapter.labeler = { if (Prefs.lockAdult && Norm.isAdult(it.name)) "🔒 ${it.name}" else it.name }
         catAdapter.notifyDataSetChanged()
         selectCat(catAdapter.items[3], false)

@@ -188,6 +188,7 @@ class LiveActivity : BaseActivity() {
             pl = Repo.active() ?: run { finish(); return@launch }
             favIds = Repo.db.live().favList(pl.id).map { it.streamId }.toHashSet()
             loadCategories()
+            watchUpdates()
             val startCat = intent.getStringExtra("cat") ?: CAT_ALL
             val directId = intent.getStringExtra("streamId")
             selectCategory(startCat, focusList = false)
@@ -402,7 +403,7 @@ class LiveActivity : BaseActivity() {
     }
 
     // ------------------------------------------------------------------ categories & channels
-    private suspend fun loadCategories() {
+    private suspend fun buildCategories(): List<Category> {
         val hidden = Prefs.hiddenCats.split('\n').toSet()
         val real = Repo.db.categories().list(pl.id, Kind.LIVE).filter { "${pl.id}:${it.catId}" !in hidden }
         val virtual = listOf(
@@ -410,8 +411,35 @@ class LiveActivity : BaseActivity() {
             Category(pl.id, Kind.LIVE, CAT_FAV, "★ Favourites", -2, favIds.size),
             Category(pl.id, Kind.LIVE, CAT_RECENT, "Recently Watched", -1, 0)
         )
-        cats = virtual + real
+        return virtual + real
+    }
+
+    private suspend fun loadCategories() {
+        cats = buildCategories()
         catAdapter.notifyDataSetChanged()
+    }
+
+    /** A playlist update finished while this screen is open: folders refresh in place (channels refresh by themselves). */
+    private var seenImport = 0L
+    private fun watchUpdates() {
+        seenImport = maxOf(seenImport, com.zapptv.data.Importer.state.value.finishedAt)
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                com.zapptv.data.Importer.state.collect { st ->
+                    if (st.running || st.finishedAt <= seenImport || !::pl.isInitialized) return@collect
+                    seenImport = st.finishedAt
+                    if (st.error.isNotEmpty() || searching) return@collect
+                    pl = Repo.active() ?: return@collect
+                    val fresh = buildCategories()
+                    if (FolderDiff.same(cats, fresh)) return@collect
+                    val old = cats
+                    cats = fresh
+                    FolderDiff.apply(old, fresh, catAdapter)
+                    if (cats.none { it.catId == browseCat }) selectCategory(CAT_ALL, focusList = false)
+                    else findViewById<TextView>(R.id.catCount).text = cats.firstOrNull { it.catId == browseCat }?.cnt?.takeIf { it > 0 }?.let { "%,d".format(it) } ?: ""
+                }
+            }
+        }
     }
 
     private fun catName(id: String) = cats.firstOrNull { it.catId == id }?.name ?: ""
