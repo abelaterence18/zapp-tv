@@ -152,8 +152,9 @@ object Importer {
         if (liveChanged) {
         stage(p.id, "Indexing live channels…")
         val oldLinks: Map<String, String> = try { db.live().epgLinks(p.id).associate { it.streamId to it.epgId } } catch (_: Exception) { emptyMap() }
-        db.withTransaction {
-            db.live().clear(p.id)
+        // new list saved beside the old one in short steps (the old list stays usable), then swapped in one go
+        run {
+            db.live().clear(-p.id)
             val counts = HashMap<String, Int>()
             val batch = ArrayList<LiveChannel>(BATCH)
             var idx = 0
@@ -165,17 +166,17 @@ object Importer {
                 counts[cat] = (counts[cat] ?: 0) + 1
                 batch.add(
                     LiveChannel(
-                        p.id, id, o["num"]?.toIntOrNull() ?: (idx + 1), name, Norm.searchKey(name),
+                        -p.id, id, o["num"]?.toIntOrNull() ?: (idx + 1), name, Norm.searchKey(name),
                         o["stream_icon"].orEmpty(), cat, o["epg_channel_id"].orEmpty().trim(), oldLinks[id] ?: "",
                         o["tv_archive"]?.toIntOrNull() ?: 0, "", idx
                     )
                 )
                 idx++
-                if (batch.size >= BATCH) { db.live().insertAll(batch); batch.clear() }
+                if (batch.size >= BATCH) { db.live().insertAll(batch); batch.clear(); kotlinx.coroutines.delay(com.zapptv.core.Bg.breather) }
             }
             if (batch.isNotEmpty()) db.live().insertAll(batch)
             liveCount = idx
-            writeCats(p.id, Kind.LIVE, liveCats, counts)
+            db.withTransaction { db.live().clear(p.id); db.live().promote(p.id, -p.id); writeCats(p.id, Kind.LIVE, liveCats, counts) }
         }
         Prefs.setSig(p.id, "live", liveSig)
         }
@@ -185,8 +186,9 @@ object Importer {
         val vodSig = signature(vodFile, vodCats)
         if (vodSig != Prefs.sig(p.id, "vod") || p.movieCount == 0) {
         stage(p.id, "Indexing movies…")
-        db.withTransaction {
-            db.movies().clear(p.id)
+        // new list saved beside the old one in short steps (the old list stays usable), then swapped in one go
+        run {
+            db.movies().clear(-p.id)
             val counts = HashMap<String, Int>()
             val batch = ArrayList<Movie>(BATCH)
             var idx = 0
@@ -198,17 +200,17 @@ object Importer {
                 counts[cat] = (counts[cat] ?: 0) + 1
                 batch.add(
                     Movie(
-                        p.id, id, name, Norm.searchKey(name), o["stream_icon"].orEmpty(), cat,
+                        -p.id, id, name, Norm.searchKey(name), o["stream_icon"].orEmpty(), cat,
                         ratingOf(o), o["added"]?.toLongOrNull() ?: 0L, o["container_extension"].orEmpty(),
                         o["tmdb"].orEmpty().ifEmpty { o["tmdb_id"].orEmpty() }, o["year"].orEmpty(), "", idx
                     )
                 )
                 idx++
-                if (batch.size >= BATCH) { db.movies().insertAll(batch); batch.clear() }
+                if (batch.size >= BATCH) { db.movies().insertAll(batch); batch.clear(); kotlinx.coroutines.delay(com.zapptv.core.Bg.breather) }
             }
             if (batch.isNotEmpty()) db.movies().insertAll(batch)
             movieCount = idx
-            writeCats(p.id, Kind.MOVIE, vodCats, counts)
+            db.withTransaction { db.movies().clear(p.id); db.movies().promote(p.id, -p.id); writeCats(p.id, Kind.MOVIE, vodCats, counts) }
         }
         Prefs.setSig(p.id, "vod", vodSig)
         }
@@ -218,8 +220,9 @@ object Importer {
         val serSig = signature(serFile, serCats)
         if (serSig != Prefs.sig(p.id, "series") || p.seriesCount == 0) {
         stage(p.id, "Indexing series…")
-        db.withTransaction {
-            db.series().clear(p.id)
+        // new list saved beside the old one in short steps (the old list stays usable), then swapped in one go
+        run {
+            db.series().clear(-p.id)
             val counts = HashMap<String, Int>()
             val batch = ArrayList<Series>(BATCH)
             var idx = 0
@@ -232,16 +235,16 @@ object Importer {
                 val year = o["year"].orEmpty().ifEmpty { o["releaseDate"].orEmpty().take(4) }
                 batch.add(
                     Series(
-                        p.id, id, name, Norm.searchKey(name), o["cover"].orEmpty(), cat, ratingOf(o),
+                        -p.id, id, name, Norm.searchKey(name), o["cover"].orEmpty(), cat, ratingOf(o),
                         o["plot"].orEmpty().take(600), year, o["last_modified"]?.toLongOrNull() ?: 0L, idx
                     )
                 )
                 idx++
-                if (batch.size >= BATCH) { db.series().insertAll(batch); batch.clear() }
+                if (batch.size >= BATCH) { db.series().insertAll(batch); batch.clear(); kotlinx.coroutines.delay(com.zapptv.core.Bg.breather) }
             }
             if (batch.isNotEmpty()) db.series().insertAll(batch)
             seriesCount = idx
-            writeCats(p.id, Kind.SERIES, serCats, counts)
+            db.withTransaction { db.series().clear(p.id); db.series().promote(p.id, -p.id); writeCats(p.id, Kind.SERIES, serCats, counts) }
         }
         Prefs.setSig(p.id, "series", serSig)
         }
@@ -391,8 +394,10 @@ object Importer {
         }
 
         val m3uLinks: Map<String, String> = try { db.live().epgLinks(p.id).associate { it.streamId to it.epgId } } catch (_: Exception) { emptyMap() }
-        db.withTransaction {
-            db.live().clear(p.id); db.movies().clear(p.id); db.series().clear(p.id); db.series().clearEpisodes(p.id)
+        // the new lists are saved beside the old ones in short steps (the old lists stay usable), then swapped in one go
+        val tmp = -p.id
+        db.withTransaction { db.live().clear(tmp); db.movies().clear(tmp); db.series().clear(tmp); db.series().clearEpisodes(tmp) }
+        run {
             val lb = ArrayList<LiveChannel>(BATCH); val mb = ArrayList<Movie>(BATCH)
             val sb = ArrayList<Series>(BATCH); val eb = ArrayList<M3uEpisode>(BATCH)
             var attrs: Map<String, String> = emptyMap()
@@ -446,13 +451,13 @@ object Importer {
                             val serId = md5(grp + "|" + sName)
                             if (seenSeries.add(serId)) {
                                 val cat = catFor(Kind.SERIES, grp)
-                                sb.add(Series(p.id, serId, sName, Norm.searchKey(sName), logo, cat, "", "", "", 0L, seriesIdx++))
+                                sb.add(Series(tmp, serId, sName, Norm.searchKey(sName), logo, cat, "", "", "", 0L, seriesIdx++))
                             }
-                            eb.add(M3uEpisode(p.id, serId, season, epNo, title, tUrl))
+                            eb.add(M3uEpisode(tmp, serId, season, epNo, title, tUrl))
                         }
                         lower.contains("/movie/") || ext in VOD_EXT -> {
                             val cat = catFor(Kind.MOVIE, grp)
-                            mb.add(Movie(p.id, sid, title, Norm.searchKey(title), logo, cat, "", 0L, ext, "", "", tUrl, movieIdx++))
+                            mb.add(Movie(tmp, sid, title, Norm.searchKey(title), logo, cat, "", 0L, ext, "", "", tUrl, movieIdx++))
                         }
                         else -> {
                             val cat = catFor(Kind.LIVE, grp)
@@ -460,22 +465,28 @@ object Importer {
                             val lid = if (idMatch != null) sid else md5(url)
                             lb.add(
                                 LiveChannel(
-                                    p.id, lid, num, title, Norm.searchKey(title), logo, cat,
+                                    tmp, lid, num, title, Norm.searchKey(title), logo, cat,
                                     attrs["tvg-id"].orEmpty().trim(), m3uLinks[lid] ?: "", if (attrs.containsKey("catchup")) 1 else 0, tUrl, liveIdx++
                                 )
                             )
                         }
                     }
-                    if (lb.size >= BATCH) { db.live().insertAll(lb); lb.clear() }
-                    if (mb.size >= BATCH) { db.movies().insertAll(mb); mb.clear() }
-                    if (sb.size >= BATCH) { db.series().insertAll(sb); sb.clear() }
-                    if (eb.size >= BATCH) { db.series().insertEpisodes(eb); eb.clear() }
+                    var saved = false
+                    if (lb.size >= BATCH) { db.live().insertAll(lb); lb.clear(); saved = true }
+                    if (mb.size >= BATCH) { db.movies().insertAll(mb); mb.clear(); saved = true }
+                    if (sb.size >= BATCH) { db.series().insertAll(sb); sb.clear(); saved = true }
+                    if (eb.size >= BATCH) { db.series().insertEpisodes(eb); eb.clear(); saved = true }
+                    if (saved) kotlinx.coroutines.delay(com.zapptv.core.Bg.breather)
                 }
             }
             if (lb.isNotEmpty()) db.live().insertAll(lb)
             if (mb.isNotEmpty()) db.movies().insertAll(mb)
             if (sb.isNotEmpty()) db.series().insertAll(sb)
             if (eb.isNotEmpty()) db.series().insertEpisodes(eb)
+        }
+        db.withTransaction {
+            db.live().clear(p.id); db.movies().clear(p.id); db.series().clear(p.id); db.series().clearEpisodes(p.id)
+            db.live().promote(p.id, tmp); db.movies().promote(p.id, tmp); db.series().promote(p.id, tmp); db.series().promoteEpisodes(p.id, tmp)
             for (k in 0..2) {
                 val list = catIds[k].entries.map { it.value to it.key }
                 writeCats(p.id, k, list, counts[k])

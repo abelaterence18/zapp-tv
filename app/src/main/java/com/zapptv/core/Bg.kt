@@ -27,10 +27,17 @@ object Bg {
     val breather: Long get() {
         val ctx = try { com.zapptv.data.Repo.appCtx } catch (_: Throwable) { return 8L }
         return when (com.zapptv.sync.UiState.read(ctx)) {
-            com.zapptv.sync.UiState.HOME -> if (Prefs.liteMode) 60L else 30L
-            com.zapptv.sync.UiState.MENU -> if (Prefs.liteMode) 20L else 10L
+            // long enough for the app to get its turn on the database between two saved batches
+            com.zapptv.sync.UiState.HOME -> if (Prefs.liteMode) 220L else 140L
+            com.zapptv.sync.UiState.MENU -> if (Prefs.liteMode) 160L else 100L
             else -> 0L
         }
+    }
+
+    /** rows saved per step: small steps while you use the app, big ones when it is hidden / full-screen */
+    val batchRows: Int get() {
+        val ctx = try { com.zapptv.data.Repo.appCtx } catch (_: Throwable) { return 3000 }
+        return when (com.zapptv.sync.UiState.read(ctx)) { com.zapptv.sync.UiState.HOME, com.zapptv.sync.UiState.MENU -> 2500; else -> 8000 }
     }
     val io = executor.asCoroutineDispatcher()
     /** Room writes (single serial lane is enough) */

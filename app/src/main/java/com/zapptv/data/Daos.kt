@@ -71,6 +71,7 @@ interface LiveDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertAll(list: List<LiveChannel>)
     @Query("DELETE FROM live WHERE playlistId = :p") suspend fun clear(p: Long)
+    @Query("UPDATE live SET playlistId = :p WHERE playlistId = :tmp") suspend fun promote(p: Long, tmp: Long)
     @Query("SELECT COUNT(*) FROM live WHERE playlistId = :p") suspend fun count(p: Long): Int
 }
 
@@ -88,6 +89,7 @@ interface MovieDao {
     @Query("SELECT * FROM movie WHERE playlistId = :p AND cover != '' ORDER BY added DESC LIMIT :n") suspend fun latest(p: Long, n: Int): List<Movie>
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertAll(list: List<Movie>)
     @Query("DELETE FROM movie WHERE playlistId = :p") suspend fun clear(p: Long)
+    @Query("UPDATE movie SET playlistId = :p WHERE playlistId = :tmp") suspend fun promote(p: Long, tmp: Long)
 }
 
 @Dao
@@ -104,9 +106,11 @@ interface SeriesDao {
     @Query("SELECT * FROM series WHERE playlistId = :p AND cover != '' ORDER BY added DESC LIMIT :n") suspend fun latest(p: Long, n: Int): List<Series>
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertAll(list: List<Series>)
     @Query("DELETE FROM series WHERE playlistId = :p") suspend fun clear(p: Long)
+    @Query("UPDATE series SET playlistId = :p WHERE playlistId = :tmp") suspend fun promote(p: Long, tmp: Long)
 
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertEpisodes(list: List<M3uEpisode>)
     @Query("DELETE FROM m3u_episode WHERE playlistId = :p") suspend fun clearEpisodes(p: Long)
+    @Query("UPDATE m3u_episode SET playlistId = :p WHERE playlistId = :tmp") suspend fun promoteEpisodes(p: Long, tmp: Long)
     @Query("SELECT * FROM m3u_episode WHERE playlistId = :p AND seriesId = :s ORDER BY season, episode") suspend fun episodes(p: Long, s: String): List<M3uEpisode>
 }
 

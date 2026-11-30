@@ -145,7 +145,7 @@ object EpgMatcher {
                 val first = cands.firstOrNull() ?: ""
                 if (first != r.epgId) changes.add(r.streamId to first)
             }
-            if (changes.isNotEmpty()) db.withTransaction { for ((s, e) in changes) db.live().setEpg(pid, s, e) }
+            if (changes.isNotEmpty()) { db.withTransaction { for ((s, e) in changes) db.live().setEpg(pid, s, e) }; kotlinx.coroutines.delay(com.zapptv.core.Bg.breather) }
             offset += rows.size
         }
         candidates[pid] = map
