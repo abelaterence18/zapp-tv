@@ -140,7 +140,10 @@ class LiveActivity : BaseActivity() {
             repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
                 val badge = findViewById<View>(R.id.aiSrBadge)
                 while (true) {
-                    val h = PlayerHub.player().videoFormat?.height ?: 0
+                    val vf = PlayerHub.player().videoFormat
+                    val fps = vf?.frameRate?.takeIf { it > 0 }?.let { Math.round(it) } ?: PlayerHub.measuredFps
+                    if (fps > 0) com.zapptv.player.FrameRate.apply(this@LiveActivity, fps)
+                    val h = vf?.height ?: 0
                     badge.show((mode == FULL || mode == OVERLAY) && infoBar.visibility != View.VISIBLE && PlayerHub.current != null &&
                         com.zapptv.core.AiSr.enhancing(this@LiveActivity, h))
                     delay(1500)
@@ -230,6 +233,7 @@ class LiveActivity : BaseActivity() {
     }
 
     override fun onStop() {
+        com.zapptv.player.FrameRate.reset(this)
         super.onStop()
         PlayerHub.stopIfOwner(this)
         playerView.player = null

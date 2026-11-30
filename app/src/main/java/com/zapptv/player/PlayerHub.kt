@@ -92,7 +92,8 @@ object PlayerHub {
         val (minB, maxB, playB, rebufB) = when (Prefs.bufferProfile) {
             0 -> listOf(6_000, 25_000, 500, 1_500)      // fastest zapping
             2 -> listOf(30_000, 90_000, 2_500, 5_000)   // most stable (weak connections)
-            else -> listOf(20_000, 60_000, 600, 2_500)   // balanced: quick start, deep cushion afterwards
+            else -> if (Prefs.liteMode) listOf(30_000, 80_000, 900, 3_000)   // slower boxes / Wi-Fi: deeper cushion
+                    else listOf(20_000, 60_000, 600, 2_500)   // balanced: quick start, deep cushion afterwards
         }
         val lc = DefaultLoadControl.Builder()
             .setBufferDurationsMs(minB, maxB, playB, rebufB)
