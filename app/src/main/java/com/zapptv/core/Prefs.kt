@@ -80,6 +80,11 @@ object Prefs {
     var homePreview: Boolean get() = b("homePreview", true); set(v) = sp.edit().putBoolean("homePreview", v).apply()
     var showFootball: Boolean get() = b("showFootball", false); set(v) = sp.edit().putBoolean("showFootball", v).apply()
     var animations: Boolean get() = b("anim", true); set(v) = sp.edit().putBoolean("anim", v).apply()
+    /** Low-end device mode: on by default for boxes with about 1.5 GB of memory or less */
+    var liteMode: Boolean
+        get() = if (sp.contains("lite")) b("lite", false) else lowRamBox
+        set(v) = sp.edit().putBoolean("lite", v).apply()
+    @Volatile var lowRamBox = false
     var clock24: Boolean get() = b("clock24", true); set(v) = sp.edit().putBoolean("clock24", v).apply()
     var lastVersion: Int get() = i("lastVersion", 0); set(v) = sp.edit().putInt("lastVersion", v).apply()
     var lastUpdateCheck: Long get() = l("lastUpdCheck", 0); set(v) = sp.edit().putLong("lastUpdCheck", v).apply()

@@ -62,6 +62,10 @@
                 <androidx.media3.ui.PlayerView android:id="@+id/homePlayer" android:layout_width="match_parent" android:layout_height="match_parent"
                     android:focusable="false" app:use_controller="false" app:surface_type="texture_view" app:resize_mode="zoom"
                     app:shutter_background_color="#00000000" />
+                <!-- low-end mode: the box draws the video itself, so it stays fluid while the app is busy -->
+                <androidx.media3.ui.PlayerView android:id="@+id/homePlayerLite" android:layout_width="match_parent" android:layout_height="match_parent"
+                    android:focusable="false" android:visibility="gone" app:use_controller="false" app:surface_type="surface_view" app:resize_mode="fill"
+                    app:shutter_background_color="#00000000" />
                 <!-- empty state: no channel watched yet -->
                 <LinearLayout android:id="@+id/liveIcon" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_gravity="center"
                     android:gravity="center_horizontal" android:orientation="vertical">

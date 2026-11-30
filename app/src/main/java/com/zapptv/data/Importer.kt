@@ -157,7 +157,7 @@ object Importer {
                     )
                 )
                 idx++
-                if (batch.size >= BATCH) { db.live().insertAll(batch); batch.clear(); kotlinx.coroutines.delay(8) }
+                if (batch.size >= BATCH) { db.live().insertAll(batch); batch.clear(); kotlinx.coroutines.delay(com.zapptv.core.Bg.breather) }
             }
             if (batch.isNotEmpty()) db.live().insertAll(batch)
             liveCount = idx
@@ -190,7 +190,7 @@ object Importer {
                     )
                 )
                 idx++
-                if (batch.size >= BATCH) { db.movies().insertAll(batch); batch.clear(); kotlinx.coroutines.delay(8) }
+                if (batch.size >= BATCH) { db.movies().insertAll(batch); batch.clear(); kotlinx.coroutines.delay(com.zapptv.core.Bg.breather) }
             }
             if (batch.isNotEmpty()) db.movies().insertAll(batch)
             movieCount = idx
@@ -223,7 +223,7 @@ object Importer {
                     )
                 )
                 idx++
-                if (batch.size >= BATCH) { db.series().insertAll(batch); batch.clear(); kotlinx.coroutines.delay(8) }
+                if (batch.size >= BATCH) { db.series().insertAll(batch); batch.clear(); kotlinx.coroutines.delay(com.zapptv.core.Bg.breather) }
             }
             if (batch.isNotEmpty()) db.series().insertAll(batch)
             seriesCount = idx
@@ -450,9 +450,9 @@ object Importer {
                             )
                         }
                     }
-                    if (lb.size >= BATCH) { db.live().insertAll(lb); lb.clear(); kotlinx.coroutines.delay(8) }
-                    if (mb.size >= BATCH) { db.movies().insertAll(mb); mb.clear(); kotlinx.coroutines.delay(8) }
-                    if (sb.size >= BATCH) { db.series().insertAll(sb); sb.clear(); kotlinx.coroutines.delay(8) }
+                    if (lb.size >= BATCH) { db.live().insertAll(lb); lb.clear(); kotlinx.coroutines.delay(com.zapptv.core.Bg.breather) }
+                    if (mb.size >= BATCH) { db.movies().insertAll(mb); mb.clear(); kotlinx.coroutines.delay(com.zapptv.core.Bg.breather) }
+                    if (sb.size >= BATCH) { db.series().insertAll(sb); sb.clear(); kotlinx.coroutines.delay(com.zapptv.core.Bg.breather) }
                     if (eb.size >= BATCH) { db.series().insertEpisodes(eb); eb.clear() }
                 }
             }

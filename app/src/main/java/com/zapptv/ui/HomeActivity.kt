@@ -31,6 +31,8 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 
 class HomeActivity : BaseActivity() {
+    private val lite = Prefs.liteMode   // fixed for this screen; a change applies after restarting Zapp
+    private val homePv get() = if (lite) R.id.homePlayerLite else R.id.homePlayer
     private lateinit var plName: TextView
     private lateinit var plInfo: TextView
     private lateinit var status: TextView
@@ -53,12 +55,18 @@ class HomeActivity : BaseActivity() {
             }
             clipToOutline = true
         }
+        // low-end mode: video drawn by the box itself (square corners), no card animations
+        if (lite) {
+            findViewById<View>(R.id.homePlayer).visibility = View.GONE
+            findViewById<View>(R.id.homePlayerLite).visibility = View.VISIBLE
+        }
         // Movies / Series cards: a soft lift drawn by the render thread from a cached image of the card
         // (no shadow recalculation, no redraw of the posters per frame) – fluid even on slow boxes
         for (id in intArrayOf(R.id.tileMovies, R.id.tileSeries)) {
             val card = findViewById<View>(id)
             card.stateListAnimator = null
             card.setOnFocusChangeListener { v, has ->
+                if (lite) return@setOnFocusChangeListener
                 v.animate().cancel()
                 v.animate().scaleX(if (has) 1.035f else 1f).scaleY(if (has) 1.035f else 1f)
                     .setDuration(if (has) 180L else 150L).setInterpolator(android.view.animation.DecelerateInterpolator(1.5f))
@@ -190,7 +198,7 @@ class HomeActivity : BaseActivity() {
             // the stream coming back from Live TV is shown at once, without waiting for the database (busy during guide updates)
             if (PlayerHub.current != null) {
                 findViewById<View>(R.id.liveIcon).show(false)
-                PlayerHub.attach(findViewById(R.id.homePlayer))
+                PlayerHub.attach(findViewById(homePv))
             }
         }
         startPreview()
@@ -199,7 +207,7 @@ class HomeActivity : BaseActivity() {
     override fun onStop() {
         super.onStop()
         previewJob?.cancel()
-        findViewById<androidx.media3.ui.PlayerView>(R.id.homePlayer).player = null
+        findViewById<androidx.media3.ui.PlayerView>(homePv).player = null
         if (!launchingLive) PlayerHub.stopIfOwner(this)
         pendingAutoLive = false
     }
@@ -228,7 +236,7 @@ class HomeActivity : BaseActivity() {
             badge.show(true)
             if (Prefs.homePreview) {
                 icon.show(false)
-                val pv = findViewById<androidx.media3.ui.PlayerView>(R.id.homePlayer)
+                val pv = findViewById<androidx.media3.ui.PlayerView>(homePv)
                 PlayerHub.claim(this@HomeActivity)
                 PlayerHub.player().volume = 1f
                 PlayerHub.attach(pv)
@@ -250,7 +258,7 @@ class HomeActivity : BaseActivity() {
         if (Prefs.lastChannel.isNotEmpty()) i.putExtra("streamId", Prefs.lastChannel).putExtra("playCat", Prefs.lastCat).putExtra("full", true)
         // hand the current picture over so the switch to full screen is seamless
         PlayerHub.handoffFrame = try {
-            val tv = findViewById<androidx.media3.ui.PlayerView>(R.id.homePlayer).videoSurfaceView as? android.view.TextureView
+            val tv = if (lite) null else findViewById<androidx.media3.ui.PlayerView>(R.id.homePlayer).videoSurfaceView as? android.view.TextureView
             // the TextureView holds the whole video frame (the card only crops it), so it matches the full-screen picture exactly
             if (tv != null && tv.isAvailable && PlayerHub.current != null && tv.width > 0) tv.getBitmap(1280, (1280L * tv.height / tv.width).toInt()) else null
         } catch (_: Throwable) { null }

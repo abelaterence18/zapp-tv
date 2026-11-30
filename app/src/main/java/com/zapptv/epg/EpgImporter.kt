@@ -359,7 +359,7 @@ object EpgImporter {
                 val body = if (selfClosed) "" else String(buf, gt + 1, e0 - gt - 1, Charsets.UTF_8)
                 batch.add(EpgProgramme(0, ch, start, stop, child(body, "title"), child(body, "desc").take(400)))
                 count++
-                if (batch.size >= 4000) { db.epg().insertProgrammes(batch); batch = ArrayList(4000); kotlinx.coroutines.delay(4) }
+                if (batch.size >= 4000) { db.epg().insertProgrammes(batch); batch = ArrayList(4000); kotlinx.coroutines.delay(com.zapptv.core.Bg.breather) }
             }
         }
         if (batch.isNotEmpty()) db.epg().insertProgrammes(batch)
@@ -401,7 +401,7 @@ object EpgImporter {
                     count++
                     if (batch.size >= 4000) {
                         db.epg().insertProgrammes(batch); batch = ArrayList(4000)
-                        kotlinx.coroutines.delay(12)   // breather: the screen and the video get the CPU first
+                        kotlinx.coroutines.delay(com.zapptv.core.Bg.breather)   // breather: the screen and the video get the CPU first
                     }
                     keep = false
                 }

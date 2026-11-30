@@ -17,6 +17,11 @@ import com.zapptv.player.PlayerHub
 class App : Application(), ImageLoaderFactory {
     override fun onCreate() {
         super.onCreate()
+        try {
+            val am = getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+            val mi = ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }
+            Prefs.lowRamBox = am.isLowRamDevice || mi.totalMem < 1_700L * 1024 * 1024
+        } catch (_: Throwable) {}
         // keep the last crash report (Settings → About → Last error) so problems can be fixed precisely
         val prev = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { t, e ->
@@ -37,7 +42,7 @@ class App : Application(), ImageLoaderFactory {
     /** Image loading tuned for low-memory TV boxes: RGB_565, small caches, shared HTTP client. */
     override fun newImageLoader(): ImageLoader {
         val am = getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
-        val low = am.isLowRamDevice || am.memoryClass <= 192
+        val low = am.isLowRamDevice || am.memoryClass <= 192 || Prefs.liteMode
         return ImageLoader.Builder(this)
             .okHttpClient { Net.client }
             .allowRgb565(true)

@@ -302,6 +302,10 @@ class SettingsActivity : BaseActivity() {
         )
 
         6 -> listOf(
+            SItem("Low-End Device Mode", { if (Prefs.liteMode) "On – lighter Home screen and updates for slower boxes" + (if (Prefs.lowRamBox) " (recommended for this box)" else "") else "Off" + (if (Prefs.lowRamBox) " – recommended ON for this box" else "") }) {
+                Prefs.liteMode = !Prefs.liteMode; refresh()
+                toast(if (Prefs.liteMode) "Low-end mode on – fully applied after restarting Zapp" else "Low-end mode off – fully applied after restarting Zapp")
+            },
             SItem("Colour Theme", { Themes.NAMES[Prefs.theme] }) { Dialogs.choose(this, "Theme", Themes.NAMES, Prefs.theme) { Prefs.theme = it; recreate() } },
             SItem("24-Hour Clock", { onOff(Prefs.clock24) }) { Prefs.clock24 = !Prefs.clock24; refresh() },
             SItem("Live Preview on Home Screen", { if (Prefs.homePreview) "On – your last channel plays silently in the Live card" else "Off" }) { Prefs.homePreview = !Prefs.homePreview; refresh() },
