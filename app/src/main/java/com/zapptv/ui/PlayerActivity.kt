@@ -232,6 +232,7 @@ class PlayerActivity : BaseActivity() {
     private var lastKey = 0L
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.action == KeyEvent.ACTION_DOWN && timingVisible()) return timingKey(event)
         if (event.action == KeyEvent.ACTION_DOWN) {
             lastKey = System.currentTimeMillis()
             val k = event.keyCode
@@ -406,37 +407,43 @@ class PlayerActivity : BaseActivity() {
         }
     }
 
-    /** Move downloaded subtitles earlier / later when they do not match the speech: minutes and seconds. */
+    // ------------------------------------------------------------------ subtitle timing (small box)
+    private var timingIdle: Job? = null
+    private fun timingVisible() = findViewById<android.view.View>(R.id.timingBox).visibility == android.view.View.VISIBLE
+
+    private fun showTimingValue() {
+        val o = PlayerHub.subOffsetMs
+        findViewById<TextView>(R.id.timingValue).text =
+            if (o == 0L) "0.0 s" else (if (o > 0) "+" else "−") + String.format(java.util.Locale.US, "%.1f s", kotlin.math.abs(o) / 1000.0)
+    }
+
+    /** ◀ / ▶ move downloaded subtitles by 0.1 s (faster while held), OK or BACK closes. */
     private fun subtitleTiming() {
         if (PlayerHub.external == null) {
             Dialogs.info(this, "Subtitle timing", "Timing can be changed for subtitles loaded from \"Find subtitles\". Subtitles built into the video are already in time with it."); return
         }
-        val pad = dp(18)
-        val box = android.widget.LinearLayout(this).apply { orientation = android.widget.LinearLayout.VERTICAL; setPadding(pad, pad, pad, dp(6)); gravity = android.view.Gravity.CENTER_HORIZONTAL }
-        val value = TextView(this).apply { textSize = 26f; setTypeface(null, android.graphics.Typeface.BOLD); setTextColor(0xFFFFFFFF.toInt()); gravity = android.view.Gravity.CENTER }
-        val hint = TextView(this).apply { textSize = 13f; setTextColor(0xB3FFFFFF.toInt()); gravity = android.view.Gravity.CENTER; setPadding(0, dp(4), 0, dp(14)) }
-        fun show() {
-            val o = PlayerHub.subOffsetMs; val absMs = kotlin.math.abs(o)
-            val min = absMs / 60_000; val sec = (absMs % 60_000) / 1000.0
-            val secTxt = if (absMs % 1000 == 0L) "${sec.toLong()} s" else String.format(java.util.Locale.US, "%.1f s", sec)
-            value.text = if (o == 0L) "In sync (0 s)" else (if (o > 0) "+" else "−") + (if (min > 0) "$min min $secTxt" else secTxt)
-            hint.text = when { o > 0 -> "Subtitles appear later"; o < 0 -> "Subtitles appear earlier"; else -> "Subtitles too early? press +.  Too late? press −." }
+        hideInfo()
+        findViewById<android.view.View>(R.id.timingBox).show(true)
+        showTimingValue()
+        bumpTimingIdle()
+    }
+
+    private fun bumpTimingIdle() {
+        timingIdle?.cancel()
+        timingIdle = lifecycleScope.launch { delay(6000); findViewById<android.view.View>(R.id.timingBox).show(false) }
+    }
+
+    private fun timingKey(e: KeyEvent): Boolean {
+        val k = e.keyCode
+        val dir = when (k) { KeyEvent.KEYCODE_DPAD_LEFT -> -1; KeyEvent.KEYCODE_DPAD_RIGHT -> 1; else -> 0 }
+        if (dir != 0) {
+            // held down: 0.1 s → 0.5 s → 1 s steps
+            val step = when { e.repeatCount > 40 -> 1000L; e.repeatCount > 12 -> 500L; else -> 100L }
+            PlayerHub.subOffsetMs = ((PlayerHub.subOffsetMs + dir * step) / 100) * 100
+            showTimingValue(); bumpTimingIdle(); return true
         }
-        val row = android.widget.LinearLayout(this).apply { orientation = android.widget.LinearLayout.HORIZONTAL; gravity = android.view.Gravity.CENTER }
-        val steps = listOf("−1 min" to -60_000L, "−10 s" to -10_000L, "−1 s" to -1_000L, "−0.1 s" to -100L,
-            "+0.1 s" to 100L, "+1 s" to 1_000L, "+10 s" to 10_000L, "+1 min" to 60_000L)
-        for ((label, d) in steps) row.addView(TextView(this).apply {
-            text = label; textSize = 15f; setTextColor(0xFFFFFFFF.toInt()); gravity = android.view.Gravity.CENTER
-            setBackgroundResource(R.drawable.chip_bg); isFocusable = true; isClickable = true
-            setPadding(dp(11), dp(9), dp(11), dp(9))
-            setOnClickListener { PlayerHub.subOffsetMs += d; show() }
-        }, android.widget.LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(4); marginEnd = dp(4) })
-        box.addView(value); box.addView(hint); box.addView(row)
-        show()
-        androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Subtitle timing").setView(box)
-            .setNegativeButton("Reset") { _, _ -> PlayerHub.subOffsetMs = 0 }
-            .setPositiveButton("Done", null).show()
-        row.post { row.getChildAt(4)?.requestFocus() }
+        if (Keys.isOk(k) || k == KeyEvent.KEYCODE_BACK) { timingIdle?.cancel(); findViewById<android.view.View>(R.id.timingBox).show(false); return true }
+        return true
     }
 
     private fun menu() {
