@@ -44,7 +44,7 @@ object TrackUi {
         val p = PlayerHub.player()
         val labels = ArrayList<String>()
         val refs = ArrayList<Pair<Tracks.Group, Int>>()
-        if (type == C.TRACK_TYPE_TEXT) labels.add("Off")
+        if (type == C.TRACK_TYPE_TEXT) labels.add(if (PlayerHub.external != null) "Off  (now: ${PlayerHub.external?.label})" else "Off")
         for (g in p.currentTracks.groups) {
             if (g.type != type) continue
             for (i in 0 until g.length) {
@@ -58,6 +58,7 @@ object TrackUi {
         Dialogs.choose(a, title, labels) { w ->
             if (extra != null && w == labels.size - 1) { extra(); return@choose }
             val b = p.trackSelectionParameters.buildUpon()
+            if (type == C.TRACK_TYPE_TEXT) PlayerHub.external = null
             if (type == C.TRACK_TYPE_TEXT && w == 0) b.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
             else {
                 val idx = if (type == C.TRACK_TYPE_TEXT) w - 1 else w

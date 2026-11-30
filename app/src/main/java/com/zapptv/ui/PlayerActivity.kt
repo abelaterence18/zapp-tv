@@ -73,6 +73,23 @@ class PlayerActivity : BaseActivity() {
         pv.resizeMode = when (Prefs.aspectMode) { 1 -> AspectRatioFrameLayout.RESIZE_MODE_FILL; 2 -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM; else -> AspectRatioFrameLayout.RESIZE_MODE_FIT }
         pv.subtitleView?.let { SubStyle.apply(it) }
         setupButtons()
+        // downloaded subtitles: the right line for the current moment, ~6 times a second (cheap binary search)
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                var shown: com.zapptv.player.Srt.Cue? = null
+                while (true) {
+                    val ext = PlayerHub.external
+                    if (ext != null) {
+                        val c = com.zapptv.player.Srt.at(ext.cues, PlayerHub.player().currentPosition)
+                        if (c !== shown) {
+                            shown = c
+                            pv.subtitleView?.setCues(if (c == null) emptyList() else listOf(androidx.media3.common.text.Cue.Builder().setText(c.text).build()))
+                        }
+                    } else if (shown != null) { shown = null; pv.subtitleView?.setCues(emptyList()) }
+                    delay(160)
+                }
+            }
+        }
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 val badge = findViewById<android.view.View>(R.id.aiSrBadge)
@@ -108,6 +125,7 @@ class PlayerActivity : BaseActivity() {
         val cur = queue.getOrNull(index) ?: run { finish(); return }
         item = cur
         autoSubsTried = false
+        PlayerHub.external = null
         findViewById<TextView>(R.id.title).text = cur.title
         findViewById<TextView>(R.id.vodSub).text = if (cur.kind == Kind.EPISODE) "${cur.seriesName}   •   Season ${cur.season}, Episode ${cur.episode}" else "Movie"
         val h = Repo.db.user().history(pl.id, cur.kind, cur.itemId)
@@ -149,7 +167,7 @@ class PlayerActivity : BaseActivity() {
             if (state == Player.STATE_ENDED && !PlayerHub.isLive) onEnded()
         }
         override fun onTracksChanged(tracks: Tracks) {
-            if (autoSubsTried || !Prefs.subsAuto || !Subtitles.configured()) return
+            if (autoSubsTried || !Prefs.subsAuto) return
             val cur = item ?: return
             if (tracks.groups.isEmpty()) return
             autoSubsTried = true
@@ -157,11 +175,13 @@ class PlayerActivity : BaseActivity() {
             val hasLang = tracks.groups.any { g ->
                 g.type == C.TRACK_TYPE_TEXT && (0 until g.length).any { i -> g.getTrackFormat(i).language?.lowercase()?.startsWith(want) == true }
             }
-            if (hasLang) return
+            // the film carries its own subtitles in your language: use them (instant, no download)
+            if (hasLang) { PlayerHub.preferEmbeddedSubs(want); return }
+            if (!Subtitles.configured()) return
             lifecycleScope.launch {
                 val seriesTitle = if (cur.kind == Kind.EPISODE) cur.seriesName.ifEmpty { cur.title } else cur.title
                 val sub = Subtitles.auto(applicationContext, seriesTitle, cur.tmdb, cur.season, cur.episode)
-                if (sub != null && item == cur) { PlayerHub.addSubtitle(sub); toast("Subtitles added (${sub.language})") }
+                if (sub != null && item == cur) { PlayerHub.addSubtitle(sub.cues, sub.label); toast("Subtitles added (${sub.language.uppercase()})") }
             }
         }
     }
@@ -422,7 +442,7 @@ class PlayerActivity : BaseActivity() {
                     if (res.isEmpty()) { toast("No subtitles found"); return@launch }
                     Dialogs.choose(this@PlayerActivity, "Choose subtitles", res.take(25).map { "${it.language.uppercase()}  ${it.release.take(60)}  (${it.downloads}↓)" }) { ri ->
                         lifecycleScope.launch {
-                            try { PlayerHub.addSubtitle(Subtitles.download(applicationContext, res[ri])); toast("Subtitles loaded") }
+                            try { val l = Subtitles.download(applicationContext, res[ri]); PlayerHub.addSubtitle(l.cues, l.label); toast("Subtitles loaded") }
                             catch (e: Exception) { toast(e.message ?: "Download failed") }
                         }
                     }

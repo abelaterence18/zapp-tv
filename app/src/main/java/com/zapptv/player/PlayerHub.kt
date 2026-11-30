@@ -362,19 +362,20 @@ object PlayerHub {
     }
 
     /** Adds an external subtitle file to the playing VOD without losing position. */
-    fun addSubtitle(sub: MediaItem.SubtitleConfiguration) {
-        val p = exo ?: return
-        val item = current ?: return
-        val subs = (item.localConfiguration?.subtitleConfigurations ?: emptyList()) + sub
-        val pos = p.currentPosition
-        val newItem = item.buildUpon().setSubtitleConfigurations(subs).build()
-        current = newItem
-        p.setMediaItem(newItem, pos)
-        p.prepare()
-        p.playWhenReady = true
-        trackSelector?.let { ts ->
-            ts.setParameters(ts.buildUponParameters().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false).setPreferredTextLanguage(sub.language ?: Prefs.subsLang))
-        }
+    /** Downloaded subtitles, drawn by the player screen in step with the video – the stream is never re-opened for them. */
+    data class ExtSubs(val cues: List<com.zapptv.player.Srt.Cue>, val label: String)
+    @Volatile var external: ExtSubs? = null
+
+    fun addSubtitle(cues: List<com.zapptv.player.Srt.Cue>, label: String) {
+        external = ExtSubs(cues, label)
+        // the stream's own subtitle track (if any) is switched off while these are shown
+        trackSelector?.let { ts -> ts.setParameters(ts.buildUponParameters().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)) }
+    }
+
+    /** Turns the stream's own subtitle track in a language on (embedded subtitles). */
+    fun preferEmbeddedSubs(lang: String) {
+        external = null
+        trackSelector?.let { ts -> ts.setParameters(ts.buildUponParameters().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false).setPreferredTextLanguage(lang)) }
     }
 
     private fun start(item: MediaItem, live: Boolean, title: String, startMs: Long) {

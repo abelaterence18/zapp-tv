@@ -89,7 +89,9 @@ object Subtitles {
             }
         }
 
-    suspend fun download(ctx: Context, res: Result): MediaItem.SubtitleConfiguration = withContext(Dispatchers.IO) {
+    data class Loaded(val cues: List<Srt.Cue>, val label: String, val language: String)
+
+    suspend fun download(ctx: Context, res: Result): Loaded = withContext(Dispatchers.IO) {
         login()
         val body = JSONObject().put("file_id", res.fileId).toString().toRequestBody("application/json".toMediaType())
         val req = base("$BASE/download").post(body)
@@ -105,17 +107,14 @@ object Subtitles {
         if (link.isEmpty()) throw IOException("No download link")
         val dir = File(ctx.cacheDir, "subs").apply { mkdirs() }
         val f = File(dir, "${res.fileId}.srt")
-        Net.download(link, f)
-        MediaItem.SubtitleConfiguration.Builder(Uri.fromFile(f))
-            .setMimeType(MimeTypes.APPLICATION_SUBRIP)
-            .setLanguage(res.language)
-            .setLabel("${res.language.uppercase()} (online)")
-            .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
-            .build()
+        if (!f.exists() || f.length() == 0L) Net.download(link, f)
+        val cues = Srt.parse(f)
+        if (cues.isEmpty()) throw IOException("Subtitle file was empty")
+        Loaded(cues, "${res.language.uppercase()} (online)", res.language)
     }
 
     /** Auto mode: best match in the preferred language, or null. */
-    suspend fun auto(ctx: Context, title: String, tmdb: String, season: Int, episode: Int): MediaItem.SubtitleConfiguration? {
+    suspend fun auto(ctx: Context, title: String, tmdb: String, season: Int, episode: Int): Loaded? {
         if (!configured()) return null
         val list = try { search(title, tmdb, season, episode) } catch (_: Exception) { emptyList() }
         val best = list.firstOrNull() ?: return null
