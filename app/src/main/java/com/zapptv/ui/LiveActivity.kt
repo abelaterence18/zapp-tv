@@ -175,11 +175,12 @@ class LiveActivity : BaseActivity() {
         applyAspect()
         previewHole.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> if (mode == BROWSE) placePlayer() }
         setupGuide()
-        rightCol.post {
-            // 16:9 preview
-            val lp = previewHole.layoutParams
-            lp.height = (rightCol.width * 9) / 16
-            previewHole.layoutParams = lp
+        // 16:9 preview, sized whenever the right column gets its width (also when the screen opened full screen first)
+        rightCol.addOnLayoutChangeListener { _, l, _, r, _, _, _, _, _ ->
+            val want = ((r - l) * 9) / 16
+            if (want > 0 && previewHole.layoutParams.height != want) {
+                previewHole.post { previewHole.layoutParams = previewHole.layoutParams.apply { height = want } }
+            }
         }
 
         // opened straight into a channel (Home live card, search): start full screen at once, no menu flash
@@ -915,7 +916,10 @@ class LiveActivity : BaseActivity() {
         val days = findViewById<RecyclerView>(R.id.guideDays)
         days.layoutManager = LinearLayoutManager(this); days.adapter = gDayAdapter; days.itemAnimator = null
         val right = findViewById<View>(R.id.guideRight); val hole = findViewById<View>(R.id.guideHole)
-        right.post { hole.layoutParams = hole.layoutParams.apply { height = right.width * 9 / 16 } }
+        right.addOnLayoutChangeListener { _, l, _, r, _, _, _, _, _ ->
+            val want = (r - l) * 9 / 16
+            if (want > 0 && hole.layoutParams.height != want) hole.post { hole.layoutParams = hole.layoutParams.apply { height = want } }
+        }
         hole.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> if (mode == GUIDE) placePlayer(hole) }
     }
 
