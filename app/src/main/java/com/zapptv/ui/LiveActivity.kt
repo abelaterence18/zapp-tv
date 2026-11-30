@@ -1200,16 +1200,18 @@ class LiveActivity : BaseActivity() {
     }
 
     /** Moves the focus to the folder you are browsing (never to a random one). */
-    /** Keeps the folder you are in visible (centred) in the folder list, without moving the highlight. */
+    /** Keeps the folder you are in in the middle of the folder list (always the same place after LEFT / BACK). */
     private fun showFolderInList(id: String) {
         val i = cats.indexOfFirst { it.catId == id }
         if (i < 0) return
-        catsView.post {
+        val center = Runnable {
             val lm = catsView.layoutManager as LinearLayoutManager
-            val v = lm.findViewByPosition(i)
-            if (v != null && v.top >= 0 && v.bottom <= catsView.height) return@post
-            lm.scrollToPositionWithOffset(i, maxOf(0, catsView.height / 2 - dp(26)))
+            val rowH = catsView.getChildAt(0)?.height?.takeIf { it > 0 } ?: dp(52)
+            lm.scrollToPositionWithOffset(i, maxOf(0, catsView.height / 2 - rowH / 2))
         }
+        // once now and once after the menu has finished its layout (the list changes height when the header appears)
+        catsView.post(center)
+        catsView.postOnAnimation { catsView.post(center) }
     }
 
     private fun focusCurrentFolder() {
