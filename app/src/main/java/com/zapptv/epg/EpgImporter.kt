@@ -110,7 +110,7 @@ object EpgImporter {
 
                 // 2. channels of every source (ids are prefixed with the source key)
                 _state.value = EpgState(true, "Reading guide channels…")
-                db.epg().clearChannels()
+                // guide channels are replaced in place (no empty moment if the app is closed now)
                 for ((s, f, _) in results) {
                     try { readChannels(f, s) } catch (e: Exception) { errors.add("${s.label}: ${e.message}") }
                 }
@@ -124,7 +124,8 @@ object EpgImporter {
                 val from = now - 6 * 3600_000L
                 val to = now + Prefs.epgDays.coerceIn(1, 7) * 86400_000L
                 var total = 0
-                db.epg().clearProgrammes()
+                // the old programmes stay until the new ones are complete: closing the app mid-update never empties the guide
+                val oldMax = db.epg().maxProgrammeId()
                 val allBytes = results.sumOf { it.second.length() }.coerceAtLeast(1L)
                 readBytes = 0L; progress = 0f
                 results.forEachIndexed { i, (s, f, _) ->
@@ -133,6 +134,7 @@ object EpgImporter {
                 }
 
                 progress = -1f
+                if (total > 0) db.epg().deleteProgrammesUpTo(oldMax)
                 // 5. fallback: channels with no programmes in the primary use the next source
                 _state.value = EpgState(true, "Applying primary / secondary guides…")
                 EpgMatcher.finalizeWithProgrammes()
