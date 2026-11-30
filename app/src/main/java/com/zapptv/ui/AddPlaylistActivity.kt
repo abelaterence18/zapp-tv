@@ -51,7 +51,12 @@ class AddPlaylistActivity : BaseActivity() {
         }
         for (f in listOf(name, server, user, pass, m3u, epg)) {
             f.setOnFocusChangeListener { v, has -> if (has) { v.post { lift(v) }; v.postDelayed({ lift(v) }, 350) } }
-            f.setOnClickListener { v -> lift(v) }
+            // OK on a field opens the keyboard (a click handler stops Android from doing it by itself on some boxes)
+            f.setOnClickListener { v ->
+                lift(v)
+                v.requestFocus()
+                (getSystemService(INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager).showSoftInput(v, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
+            }
         }
 
         fun setType(t: Int) {
