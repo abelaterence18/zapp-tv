@@ -41,6 +41,8 @@ open class BaseActivity : AppCompatActivity() {
     private var appliedTheme = -1
     /** Screens with text fields: leave full-screen mode so the keyboard pushes the form up instead of covering it. */
     protected open val hasTextFields = false
+    /** what this screen means for background updates (Home slows them down, full-screen video does not) */
+    protected open val uiState: String get() = com.zapptv.sync.UiState.MENU
 
     override fun onCreate(savedInstanceState: Bundle?) {
         appliedTheme = Prefs.theme
@@ -59,6 +61,8 @@ open class BaseActivity : AppCompatActivity() {
         super.onResume()
         if (appliedTheme != -1 && appliedTheme != Prefs.theme) recreate()
         UpdateUi.resumeIfAllowed(this)
+        com.zapptv.sync.UiState.set(this, uiState)
+        com.zapptv.sync.SyncClient.startMirror(this)
     }
 
     fun toast(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_LONG).show()

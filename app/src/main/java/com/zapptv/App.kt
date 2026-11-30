@@ -31,10 +31,17 @@ class App : Application(), ImageLoaderFactory {
             } catch (_: Throwable) {}
             prev?.uncaughtException(t, e)
         }
+        com.zapptv.sync.SyncProc.detect(this)
+        val updater = com.zapptv.sync.SyncProc.isUpdater
         CryptoBox.init(this)
-        Prefs.init(this)
+        Prefs.init(this, inUpdater = updater)
         Repo.init(this)
+        if (updater) return   // background updater: no player, no scheduling, no images
         PlayerHub.init(this)
+        // the app tells the updater when it is in the background (updates then run at full speed)
+        androidx.lifecycle.ProcessLifecycleOwner.get().lifecycle.addObserver(object : androidx.lifecycle.DefaultLifecycleObserver {
+            override fun onStop(owner: androidx.lifecycle.LifecycleOwner) { com.zapptv.sync.UiState.set(this@App, com.zapptv.sync.UiState.BG) }
+        })
         // background scheduling does not need to hold up the first screen
         Thread { try { Scheduler.schedule(this) } catch (_: Exception) {} }.apply { priority = Thread.MIN_PRIORITY }.start()
     }

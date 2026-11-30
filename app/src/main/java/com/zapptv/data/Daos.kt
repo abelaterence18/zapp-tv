@@ -155,6 +155,8 @@ interface EpgDao {
     @Query("DELETE FROM epg_programme") suspend fun clearProgrammes()
     @Query("SELECT COALESCE(MAX(pid), 0) FROM epg_programme") suspend fun maxProgrammeId(): Long
     @Query("DELETE FROM epg_programme WHERE pid <= :maxPid") suspend fun deleteProgrammesUpTo(maxPid: Long)
+    @Query("DELETE FROM epg_programme WHERE pid <= :maxPid AND start >= :from AND start < :to") suspend fun deleteWindowUpTo(maxPid: Long, from: Long, to: Long)
+    @Query("SELECT channelId, MAX(start) AS last FROM epg_programme GROUP BY channelId") suspend fun lastStarts(): List<ChannelLast>
     @Query("SELECT * FROM epg_channel") suspend fun allChannels(): List<EpgChannel>
     @Query("SELECT COUNT(*) FROM epg_channel") suspend fun channelCount(): Int
     @Query("SELECT COUNT(*) FROM epg_programme") suspend fun programmeCount(): Int

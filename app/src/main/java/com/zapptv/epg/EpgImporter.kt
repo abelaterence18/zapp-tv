@@ -47,7 +47,6 @@ object EpgImporter {
     /** 0..1 while programmes are read (for a real progress bar), -1 when unknown. Polled by the UI, never pushed. */
     @Volatile var runningSince = 0L
     @Volatile var progress = -1f
-        private set
     @Volatile private var readBytes = 0L
 
     private class Counting(i: InputStream, val onRead: (Int) -> Unit) : java.io.FilterInputStream(i) {
@@ -71,7 +70,14 @@ object EpgImporter {
      * Downloads all sources in parallel (only what changed since last time), then rebuilds the guide.
      * When nothing changed and the guide is recent, only the fast matching step runs.
      */
-    suspend fun importAll(ctx: Context, force: Boolean = false): Result<Int> = withContext(com.zapptv.core.Bg.io) {
+    /** App: runs in the background updater process. Updater: does the work. force = full reload instead of the quick refresh. */
+    suspend fun importAll(ctx: Context, force: Boolean = false): Result<Int> =
+        if (com.zapptv.sync.SyncProc.isUpdater) importAllLocal(ctx, force)
+        else com.zapptv.sync.SyncClient.call(ctx, "epg", 0, force).let { if (it.isEmpty()) Result.success(0) else Result.failure(java.io.IOException(it)) }
+
+    fun mirror(s: EpgState, since: Long, prog: Float) { if (_state.value != s) _state.value = s; runningSince = since; progress = prog }
+
+    suspend fun importAllLocal(ctx: Context, force: Boolean = false): Result<Int> = withContext(com.zapptv.core.Bg.io) {
         Prefs.resumeEpg = true
         runningSince = System.currentTimeMillis()
         try { importAllInner(ctx, force) } finally { Prefs.resumeEpg = false; runningSince = 0L }
@@ -125,26 +131,47 @@ object EpgImporter {
                 val now = System.currentTimeMillis()
                 val from = now - 6 * 3600_000L
                 val to = now + Prefs.epgDays.coerceIn(1, 7) * 86400_000L
+                // Quick refresh: the programmes you already have stay; only today/tomorrow (where schedules change)
+                // and the days beyond what is stored are read again. A full reload happens when the sources or the
+                // linked channels changed, when asked for, or every 3 days.
+                val neededHash = needed.sorted().hashCode().toString()
+                val full = force || !sameSet || db.epg().programmeCount() == 0 ||
+                    now - Prefs.epgLastFull > 3 * 86400_000L || Prefs.epgNeededHash != neededHash
+                val winFrom = now - 3600_000L
+                val winTo = now + 30 * 3600_000L
+                // per channel: the last programme already stored (new days are added after it)
+                val horizon: Map<String, Long> = if (full) emptyMap() else db.epg().lastStarts().associate { it.channelId to it.last }
+                val keep: (String, Long, Long) -> Boolean = if (full) { _, a, b -> b > from && a < to }
+                    else { c, a, _ -> a < to && ((a >= winFrom && a < winTo) || a > (horizon[c] ?: 0L)) }
                 var total = 0
                 // the old programmes stay until the new ones are complete: closing the app mid-update never empties the guide
                 val oldMax = db.epg().maxProgrammeId()
                 val allBytes = results.sumOf { it.second.length() }.coerceAtLeast(1L)
                 readBytes = 0L; progress = 0f
-                results.forEachIndexed { i, (s, f, _) ->
-                    _state.value = EpgState(true, "Loading programmes ${i + 1}/${results.size} (${s.label})…")
-                    try {
-                        val cnt: (Int) -> Unit = { n -> readBytes += n; progress = (readBytes.toFloat() / allBytes).coerceAtMost(1f) }
-                        val before = readBytes
-                        total += try { readProgrammesFast(f, s, needed, from, to, cnt) } catch (e: Exception) {
-                            if (e is kotlinx.coroutines.CancellationException) throw e
-                            readBytes = before
-                            readProgrammes(f, s, needed, from, to, cnt)
-                        }
-                    } catch (e: Exception) { errors.add("${s.label}: ${e.message}") }
-                }
+                fastWrites(true)
+                try {
+                    results.forEachIndexed { i, (s, f, _) ->
+                        _state.value = EpgState(true, (if (full) "Loading programmes" else "Refreshing programmes") + " ${i + 1}/${results.size} (${s.label})…")
+                        try {
+                            val cnt: (Int) -> Unit = { n -> readBytes += n; progress = (readBytes.toFloat() / allBytes).coerceAtMost(1f) }
+                            val before = readBytes
+                            total += try { readProgrammesFast(f, s, needed, keep, cnt) } catch (e: Exception) {
+                                if (e is kotlinx.coroutines.CancellationException) throw e
+                                readBytes = before
+                                readProgrammes(f, s, needed, keep, cnt)
+                            }
+                        } catch (e: Exception) { errors.add("${s.label}: ${e.message}") }
+                    }
+                } finally { fastWrites(false) }
 
                 progress = -1f
-                if (total > 0) db.epg().deleteProgrammesUpTo(oldMax)
+                if (total > 0) {
+                    if (full) db.epg().deleteProgrammesUpTo(oldMax)
+                    else db.epg().deleteWindowUpTo(oldMax, winFrom, winTo)   // replace only the refreshed window
+                }
+                // past programmes are kept 3 days (catch-up guide), older ones go
+                db.epg().purgeOlderThan(now - 72 * 3600_000L)
+                if (full && total > 0) { Prefs.epgLastFull = now; Prefs.epgNeededHash = neededHash }
                 // 5. fallback: channels with no programmes in the primary use the next source
                 _state.value = EpgState(true, "Applying primary / secondary guides…")
                 EpgMatcher.finalizeWithProgrammes()
@@ -162,6 +189,16 @@ object EpgImporter {
                 Result.failure(e)
             }
         }
+    }
+
+    /** Fewer disk syncs while saving many programmes (checkpoint the write log rarely), normal again afterwards. */
+    private fun fastWrites(on: Boolean) {
+        try {
+            Repo.db.runInTransaction {
+                Repo.db.openHelper.writableDatabase.query("PRAGMA wal_autocheckpoint=" + if (on) 20000 else 1000).use { it.moveToFirst() }
+            }
+            if (!on) Repo.db.openHelper.writableDatabase.query("PRAGMA wal_checkpoint(PASSIVE)").use { it.moveToFirst() }
+        } catch (_: Throwable) {}
     }
 
     private val dlLock = Mutex()
@@ -190,7 +227,11 @@ object EpgImporter {
     }
 
     /** Downloads the guide files in the background (e.g. while the playlist is loading) so the import is quicker. */
-    suspend fun prefetch(ctx: Context) = withContext(com.zapptv.core.Bg.io) {
+    suspend fun prefetch(ctx: Context) {
+        if (com.zapptv.sync.SyncProc.isUpdater) prefetchLocal(ctx) else com.zapptv.sync.SyncClient.call(ctx, "prefetch")
+    }
+
+    suspend fun prefetchLocal(ctx: Context) = withContext(com.zapptv.core.Bg.io) {
         try {
             val dir = File(ctx.filesDir, "epgcache").apply { mkdirs() }
             val srcs = EpgSources.resolve()
@@ -201,7 +242,11 @@ object EpgImporter {
     }
 
     /** Re-run only the matching step (after editing sources/overrides). */
-    suspend fun rematch() = withContext(com.zapptv.core.Bg.io) { EpgMatcher.rematchAll(); EpgRepo.clearCache() }
+    suspend fun rematch() {
+        if (com.zapptv.sync.SyncProc.isUpdater) rematchLocal()
+        else { com.zapptv.sync.SyncClient.call(Repo.appCtx, "rematch"); EpgRepo.clearCache() }
+    }
+    suspend fun rematchLocal() = withContext(com.zapptv.core.Bg.io) { EpgMatcher.rematchAll(); EpgRepo.clearCache() }
 
     private suspend fun readChannels(f: File, src: EpgSources.Source) {
         val db = Repo.db
@@ -311,7 +356,7 @@ object EpgImporter {
         return unescape(t).trim()
     }
 
-    private suspend fun readProgrammesFast(f: File, src: EpgSources.Source, needed: Set<String>, from: Long, to: Long, counter: (Int) -> Unit): Int {
+    private suspend fun readProgrammesFast(f: File, src: EpgSources.Source, needed: Set<String>, keep: (String, Long, Long) -> Boolean, counter: (Int) -> Unit): Int {
         val db = Repo.db
         val offset = Prefs.epgOffsetMin * 60_000L
         val prefix = src.key + "|"
@@ -355,11 +400,11 @@ object EpgImporter {
                 var stop = parseTime(attr(tag, "stop")) + offset
                 if (start <= 0) continue
                 if (stop <= start) stop = start + 30 * 60_000L
-                if (stop <= from || start >= to) continue
+                if (!keep(ch, start, stop)) continue
                 val body = if (selfClosed) "" else String(buf, gt + 1, e0 - gt - 1, Charsets.UTF_8)
                 batch.add(EpgProgramme(0, ch, start, stop, child(body, "title"), child(body, "desc").take(400)))
                 count++
-                if (batch.size >= 4000) { db.epg().insertProgrammes(batch); batch = ArrayList(4000); kotlinx.coroutines.delay(com.zapptv.core.Bg.breather) }
+                if (batch.size >= 8000) { db.epg().insertProgrammes(batch); batch = ArrayList(8000); kotlinx.coroutines.delay(com.zapptv.core.Bg.breather) }
             }
         }
         if (batch.isNotEmpty()) db.epg().insertProgrammes(batch)
@@ -367,7 +412,7 @@ object EpgImporter {
     }
 
     /** Streams the file once; commits every 4000 programmes in short transactions so the database never stays locked. */
-    private suspend fun readProgrammes(f: File, src: EpgSources.Source, needed: Set<String>, from: Long, to: Long, counter: (Int) -> Unit): Int {
+    private suspend fun readProgrammes(f: File, src: EpgSources.Source, needed: Set<String>, keepFn: (String, Long, Long) -> Boolean, counter: (Int) -> Unit): Int {
         val db = Repo.db
         val offset = Prefs.epgOffsetMin * 60_000L
         var count = 0
@@ -389,7 +434,7 @@ object EpgImporter {
                                 start = parseTime(p.getAttributeValue(null, "start").orEmpty()) + offset
                                 stop = parseTime(p.getAttributeValue(null, "stop").orEmpty()) + offset
                                 if (stop <= start) stop = start + 30 * 60_000L
-                                keep = stop > from && start < to && start > 0
+                                keep = start > 0 && keepFn(ch, start, stop)
                             }
                             title = ""; desc = ""
                         }

@@ -27,6 +27,8 @@ abstract class AppDb : RoomDatabase() {
         fun get(ctx: Context): AppDb = inst ?: synchronized(this) {
             inst ?: Room.databaseBuilder(ctx.applicationContext, AppDb::class.java, "zapp.db")
                 .setJournalMode(JournalMode.WRITE_AHEAD_LOGGING)
+                // the app and the background updater share this database: changes made by one appear at once in the other
+                .enableMultiInstanceInvalidation()
                 .setTransactionExecutor(com.zapptv.core.Bg.dbWrites)
                 .fallbackToDestructiveMigration()
                 .build().also { inst = it }

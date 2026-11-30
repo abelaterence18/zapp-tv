@@ -13,7 +13,9 @@ object Repo {
         private set
     private val credCache = ConcurrentHashMap<Long, Creds>()
 
-    fun init(ctx: Context) { db = AppDb.get(ctx) }
+    lateinit var appCtx: Context
+        private set
+    fun init(ctx: Context) { appCtx = ctx.applicationContext; db = AppDb.get(ctx) }
 
     fun creds(p: Playlist): Creds = credCache.getOrPut(p.id) {
         Creds(

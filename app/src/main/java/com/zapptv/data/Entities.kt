@@ -189,3 +189,6 @@ data class FootballPin(
 
 /** light projection used during EPG matching */
 data class LiveLite(val streamId: String, val name: String, val categoryId: String, val epgChannelId: String, val epgId: String)
+
+/** last programme start per guide channel (quick TV Guide refresh) */
+data class ChannelLast(val channelId: String, val last: Long)

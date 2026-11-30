@@ -42,6 +42,7 @@ data class VodItem(
 }
 
 class PlayerActivity : BaseActivity() {
+    override val uiState: String get() = com.zapptv.sync.UiState.FULL
     companion object {
         private var queue: List<VodItem> = emptyList()
         private var index = 0

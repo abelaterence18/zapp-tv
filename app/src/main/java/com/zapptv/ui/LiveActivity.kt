@@ -52,6 +52,7 @@ private val CH_DIFF = object : DiffUtil.ItemCallback<LiveChannel>() {
  * so switching between browse and full screen is instant and never re-buffers.
  */
 class LiveActivity : BaseActivity() {
+    override val uiState: String get() = if (mode == FULL) com.zapptv.sync.UiState.FULL else com.zapptv.sync.UiState.MENU
     companion object {
         const val CAT_ALL = "__all"; const val CAT_FAV = "__fav"; const val CAT_RECENT = "__recent"
         private const val BROWSE = 0; private const val FULL = 1; private const val OVERLAY = 2; private const val GUIDE = 3
@@ -266,6 +267,7 @@ class LiveActivity : BaseActivity() {
 
     // ------------------------------------------------------------------ modes & layout
     private fun setMode(m: Int) {
+        com.zapptv.sync.UiState.set(this, if (m == FULL) com.zapptv.sync.UiState.FULL else com.zapptv.sync.UiState.MENU)
         val numbersChange = (mode == BROWSE) != (m == BROWSE)
         mode = m
         if (numbersChange) chAdapter.notifyItemRangeChanged(0, chAdapter.itemCount, "mode")

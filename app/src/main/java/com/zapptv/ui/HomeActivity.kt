@@ -31,6 +31,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 
 class HomeActivity : BaseActivity() {
+    override val uiState: String get() = com.zapptv.sync.UiState.HOME
     private val lite = Prefs.liteMode   // fixed for this screen; a change applies after restarting Zapp
     private val homePv get() = if (lite) R.id.homePlayerLite else R.id.homePlayer
     private lateinit var plName: TextView

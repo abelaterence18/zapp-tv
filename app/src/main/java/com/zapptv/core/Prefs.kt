@@ -7,7 +7,27 @@ import org.json.JSONObject
 /** Plain (non-secret) settings. Secrets go through CryptoBox. */
 object Prefs {
     private lateinit var sp: SharedPreferences
-    fun init(ctx: Context) { sp = ctx.getSharedPreferences("zapp_settings", Context.MODE_PRIVATE) }
+    fun init(ctx: Context, inUpdater: Boolean = false) {
+        // updater-owned values that may still sit in the main file from older versions are copied over once
+        val split = SplitPrefs(ctx, inUpdater)
+        if (!inUpdater) migrateSyncKeys(ctx)
+        sp = split
+    }
+    /** updater process: pick up settings changed in the app since the last run */
+    fun reload() { (sp as? SplitPrefs)?.reloadMain() }
+
+    private fun migrateSyncKeys(ctx: Context) {
+        val main = ctx.getSharedPreferences(SplitPrefs.MAIN, Context.MODE_PRIVATE)
+        @Suppress("DEPRECATION") val side = ctx.getSharedPreferences(SplitPrefs.SIDE, Context.MODE_MULTI_PROCESS)
+        val move = main.all.filterKeys { SplitPrefs.isSyncKey(it) }
+        if (move.isEmpty()) return
+        val se = side.edit(); val me = main.edit()
+        for ((k, v) in move) {
+            if (!side.contains(k)) when (v) { is String -> se.putString(k, v); is Long -> se.putLong(k, v); is Int -> se.putInt(k, v); is Boolean -> se.putBoolean(k, v); is Float -> se.putFloat(k, v) }
+            me.remove(k)
+        }
+        se.commit(); me.apply()
+    }
 
     private fun s(k: String, d: String) = sp.getString(k, d) ?: d
     private fun i(k: String, d: Int) = sp.getInt(k, d)
@@ -51,6 +71,8 @@ object Prefs {
     var epgCountries: String get() = s("epgCountries", "GB,IT"); set(v) = sp.edit().putString("epgCountries", v).apply()
     var epgUseProvider: Boolean get() = b("epgProvider", true); set(v) = sp.edit().putBoolean("epgProvider", v).apply()
     var epgOffsetMin: Int get() = i("epgOffset", 0); set(v) = sp.edit().putInt("epgOffset", v).apply()
+    var epgLastFull: Long get() = l("epgFullAt", 0); set(v) = sp.edit().putLong("epgFullAt", v).apply()
+    var epgNeededHash: String get() = s("epgNeedHash", ""); set(v) = sp.edit().putString("epgNeedHash", v).apply()
     var epgLastUpdated: Long get() = l("epgLast", 0); set(v) = sp.edit().putLong("epgLast", v).apply()
     var epgDays: Int get() = i("epgDays", 3); set(v) = sp.edit().putInt("epgDays", v).apply()
 

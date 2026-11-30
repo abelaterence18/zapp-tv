@@ -76,6 +76,8 @@
         <activity android:name=".ui.SearchActivity" android:screenOrientation="landscape" android:windowSoftInputMode="adjustResize|stateHidden" />
         <activity android:name=".ui.SettingsActivity" android:screenOrientation="landscape" android:windowSoftInputMode="adjustResize|stateHidden" />
 
+        <!-- background updater: playlist and TV Guide imports run in their own process -->
+        <service android:name=".sync.SyncService" android:process=":sync" android:exported="false" />
         <receiver android:name=".backup.InstallReceiver" android:exported="false" />
         <receiver android:name=".backup.UpdatedReceiver" android:exported="false">
             <intent-filter><action android:name="android.intent.action.MY_PACKAGE_REPLACED" /></intent-filter>
