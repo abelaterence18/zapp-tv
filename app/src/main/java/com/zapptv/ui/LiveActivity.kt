@@ -222,7 +222,10 @@ class LiveActivity : BaseActivity() {
         super.onStart()
         PlayerHub.claim(this)
         PlayerHub.player().volume = 1f
-        PlayerHub.attach(playerView)
+        // first start from Home: fresh start on this screen (some boxes freeze the picture when it is handed over)
+        if (!startedOnce && intent.getStringExtra("streamId") != null && PlayerHub.current != null) PlayerHub.attachFresh(playerView)
+        else PlayerHub.attach(playerView)
+        startedOnce = true
         if (PlayerHub.current == null) playing?.let { stopTimeshiftUi(); PlayerHub.playLive(Repo.liveUrl(pl, it), it.name) }
     }
 
@@ -784,6 +787,7 @@ class LiveActivity : BaseActivity() {
     }
 
     private var backLongDone = false
+    private var startedOnce = false
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         // hold BACK for 1.5 s while browsing folders: jump straight back to the folder and channel you are watching

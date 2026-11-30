@@ -152,6 +152,13 @@ object PlayerHub {
     /** Connects a screen's video view to the shared player and starts watching for a first frame. */
     private var attached: java.lang.ref.WeakReference<androidx.media3.ui.PlayerView>? = null
 
+    /** Live TV opened from Home: the running stream is opened again on the full-screen picture.
+     *  The last Home frame covers the moment, so it looks seamless – and no box can keep a frozen picture. */
+    fun attachFresh(view: androidx.media3.ui.PlayerView) {
+        attach(view)
+        if (isLive && current != null) handler.postDelayed({ if (attached?.get() === view) { blackFixes = 0; reopen() } }, 60)
+    }
+
     fun attach(view: androidx.media3.ui.PlayerView) {
         val p = player()
         val moved = view.player !== p
