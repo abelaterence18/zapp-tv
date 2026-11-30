@@ -55,7 +55,7 @@ class AddPlaylistActivity : BaseActivity() {
             f.setOnClickListener { v ->
                 lift(v)
                 v.requestFocus()
-                (getSystemService(INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager).showSoftInput(v, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
+                (getSystemService(INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager).showSoftInput(v, 0)
             }
         }
 
