@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- LEFT menu: full-height panel from the screen edge, with a fine line where it meets the picture -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item><shape><solid android:color="#E60A0E16" /></shape></item>
+    <item android:gravity="end|fill_vertical" android:width="1dp"><shape><solid android:color="#26FFFFFF" /></shape></item>
+</layer-list>

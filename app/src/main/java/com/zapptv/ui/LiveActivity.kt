@@ -272,7 +272,11 @@ class LiveActivity : BaseActivity() {
                 panels.show(true); panels.background = null; rightCol.visibility = View.VISIBLE
                 catsView.visibility = View.VISIBLE; catsView.alpha = 1f
                 catsView.setBackgroundResource(R.drawable.panel_bg)
-                findViewById<View>(R.id.chCol).setBackgroundResource(R.drawable.panel_bg)
+                panels.setPadding(dp(24), dp(14), dp(24), dp(14))
+                findViewById<View>(R.id.chCol).apply {
+                    setBackgroundResource(R.drawable.panel_bg)
+                    layoutParams = (layoutParams as LinearLayout.LayoutParams).apply { marginStart = dp(10) }
+                }
                 findViewById<View>(R.id.header).visibility = View.VISIBLE
                 showFolderInList(playCat)
                 placePlayer()
@@ -304,8 +308,13 @@ class LiveActivity : BaseActivity() {
                 rightCol.visibility = View.INVISIBLE
                 // picture stays visible: a see-through list of the playing folder along the left, full height
                 catsView.visibility = View.GONE
-                catsView.setBackgroundResource(R.drawable.overlay_panel)
-                findViewById<View>(R.id.chCol).setBackgroundResource(R.drawable.overlay_panel)
+                // flush against the left edge of the screen, full height: no gap before the list
+                panels.setPadding(0, 0, 0, 0)
+                catsView.setBackgroundResource(R.drawable.overlay_panel_flat)
+                findViewById<View>(R.id.chCol).apply {
+                    setBackgroundResource(R.drawable.overlay_panel_edge)
+                    layoutParams = (layoutParams as LinearLayout.LayoutParams).apply { marginStart = 0 }
+                }
                 findViewById<View>(R.id.header).visibility = View.GONE
                 panels.show(true)
                 infoBar.show(false)
