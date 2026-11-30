@@ -86,7 +86,7 @@ class PlayerActivity : BaseActivity() {
                             pv.subtitleView?.setCues(if (c == null) emptyList() else listOf(androidx.media3.common.text.Cue.Builder().setText(c.text).build()))
                         }
                     } else if (shown != null) { shown = null; pv.subtitleView?.setCues(emptyList()) }
-                    delay(160)
+                    delay(50)
                 }
             }
         }
@@ -416,16 +416,19 @@ class PlayerActivity : BaseActivity() {
         val value = TextView(this).apply { textSize = 26f; setTypeface(null, android.graphics.Typeface.BOLD); setTextColor(0xFFFFFFFF.toInt()); gravity = android.view.Gravity.CENTER }
         val hint = TextView(this).apply { textSize = 13f; setTextColor(0xB3FFFFFF.toInt()); gravity = android.view.Gravity.CENTER; setPadding(0, dp(4), 0, dp(14)) }
         fun show() {
-            val o = PlayerHub.subOffsetMs; val a = kotlin.math.abs(o) / 1000
-            value.text = if (o == 0L) "In sync (0 s)" else (if (o > 0) "+" else "−") + (if (a >= 60) "${a / 60} min ${a % 60} s" else "$a s")
+            val o = PlayerHub.subOffsetMs; val absMs = kotlin.math.abs(o)
+            val min = absMs / 60_000; val sec = (absMs % 60_000) / 1000.0
+            val secTxt = if (absMs % 1000 == 0L) "${sec.toLong()} s" else String.format(java.util.Locale.US, "%.1f s", sec)
+            value.text = if (o == 0L) "In sync (0 s)" else (if (o > 0) "+" else "−") + (if (min > 0) "$min min $secTxt" else secTxt)
             hint.text = when { o > 0 -> "Subtitles appear later"; o < 0 -> "Subtitles appear earlier"; else -> "Subtitles too early? press +.  Too late? press −." }
         }
         val row = android.widget.LinearLayout(this).apply { orientation = android.widget.LinearLayout.HORIZONTAL; gravity = android.view.Gravity.CENTER }
-        val steps = listOf("−1 min" to -60_000L, "−10 s" to -10_000L, "−1 s" to -1_000L, "+1 s" to 1_000L, "+10 s" to 10_000L, "+1 min" to 60_000L)
+        val steps = listOf("−1 min" to -60_000L, "−10 s" to -10_000L, "−1 s" to -1_000L, "−0.1 s" to -100L,
+            "+0.1 s" to 100L, "+1 s" to 1_000L, "+10 s" to 10_000L, "+1 min" to 60_000L)
         for ((label, d) in steps) row.addView(TextView(this).apply {
             text = label; textSize = 15f; setTextColor(0xFFFFFFFF.toInt()); gravity = android.view.Gravity.CENTER
             setBackgroundResource(R.drawable.chip_bg); isFocusable = true; isClickable = true
-            setPadding(dp(14), dp(9), dp(14), dp(9))
+            setPadding(dp(11), dp(9), dp(11), dp(9))
             setOnClickListener { PlayerHub.subOffsetMs += d; show() }
         }, android.widget.LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(4); marginEnd = dp(4) })
         box.addView(value); box.addView(hint); box.addView(row)
@@ -433,7 +436,7 @@ class PlayerActivity : BaseActivity() {
         androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Subtitle timing").setView(box)
             .setNegativeButton("Reset") { _, _ -> PlayerHub.subOffsetMs = 0 }
             .setPositiveButton("Done", null).show()
-        row.post { row.getChildAt(3)?.requestFocus() }
+        row.post { row.getChildAt(4)?.requestFocus() }
     }
 
     private fun menu() {
