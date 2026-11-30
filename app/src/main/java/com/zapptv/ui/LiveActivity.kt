@@ -464,11 +464,12 @@ class LiveActivity : BaseActivity() {
         }
     }
 
-    private fun focusChannelAt(pos: Int) {
+    /** keepStill: only for RIGHT from a folder – the list stays where it is if the row is on screen; otherwise the row is centred. */
+    private fun focusChannelAt(pos: Int, keepStill: Boolean = false) {
         (chView.layoutManager as CenterLayoutManager).snapUntil = System.currentTimeMillis() + 400
         // already on screen: move the highlight in one step (no scroll-then-focus twitch)
         chView.findViewHolderForAdapterPosition(pos)?.itemView?.let { v ->
-            if (v.top >= 0 && v.bottom <= chView.height) { (chView.layoutManager as CenterLayoutManager).holdUntil = System.currentTimeMillis() + 300; v.requestFocus(); chView.postDelayed({ revealPanels() }, 40); return }
+            if (keepStill && v.top >= 0 && v.bottom <= chView.height) { (chView.layoutManager as CenterLayoutManager).holdUntil = System.currentTimeMillis() + 300; v.requestFocus(); chView.postDelayed({ revealPanels() }, 40); return }
         }
         chView.post {
             // keep the channel in the middle of the list, not stuck at the bottom edge
@@ -1348,7 +1349,7 @@ class LiveActivity : BaseActivity() {
                 } else if (e.action == KeyEvent.ACTION_DOWN && k == KeyEvent.KEYCODE_DPAD_RIGHT) {
                     catSelectJob?.cancel()
                     if (c.catId != browseCat) selectCategory(c.catId, focusList = true)
-                    else lifecycleScope.launch { val p = positionOf(playing, browseCat); focusChannelAt(if (p >= 0) p else firstVisible()) }
+                    else lifecycleScope.launch { val p = positionOf(playing, browseCat); focusChannelAt(if (p >= 0) p else firstVisible(), keepStill = true) }
                     true
                 } else false
             }
