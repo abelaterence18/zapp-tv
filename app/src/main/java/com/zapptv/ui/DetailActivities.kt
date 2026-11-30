@@ -92,7 +92,7 @@ class MovieDetailActivity : DetailBase() {
             movie = m
             titleV.text = m.name
             meta.text = metaLine(m.year, if (m.rating.isNotEmpty()) "★ ${m.rating}" else "")
-            poster.load(m.cover.ifEmpty { null }) { size(300, 450); error(R.drawable.ic_movie) }
+            poster.load(m.cover.ifEmpty { null }) { size(450, 675); allowRgb565(false); error(R.drawable.ic_movie) }
             var isFav = Repo.db.user().isFav(pl.id, Kind.MOVIE, m.streamId) > 0
             setFavLabel(isFav)
             favBtn.setOnClickListener {
@@ -117,7 +117,7 @@ class MovieDetailActivity : DetailBase() {
                     val bd = info.firstBackdrop()
                     if (bd.isNotEmpty()) backdrop.load(bd) { size(1280, 720) }
                     val big = info.str("movie_image", "cover_big")
-                    if (big.isNotEmpty()) poster.load(big) { size(300, 450) }
+                    if (big.isNotEmpty()) poster.load(big) { size(450, 675); allowRgb565(false) }
                 } catch (_: Exception) {}
             }
             val finalTmdb = tmdb
@@ -164,7 +164,8 @@ class SeriesDetailActivity : DetailBase() {
         seasonView = findViewById(R.id.seasons); epView = findViewById(R.id.episodes)
         seasonView.layoutManager = LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false)
         seasonView.adapter = seasonAdapter
-        epView.layoutManager = LinearLayoutManager(this)
+        epView.layoutManager = LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false)
+        epView.itemAnimator = null
         epView.adapter = epAdapter
         seasonView.show(true); epView.show(true)
         val id = intent.getStringExtra("id") ?: return finish()
@@ -175,7 +176,7 @@ class SeriesDetailActivity : DetailBase() {
             titleV.text = s.name
             plot.text = s.plot
             meta.text = metaLine(s.year, if (s.rating.isNotEmpty()) "★ ${s.rating}" else "")
-            poster.load(s.cover.ifEmpty { null }) { size(300, 450); error(R.drawable.ic_series) }
+            poster.load(s.cover.ifEmpty { null }) { size(450, 675); allowRgb565(false); error(R.drawable.ic_series) }
             var isFav = Repo.db.user().isFav(pl.id, Kind.SERIES, s.seriesId) > 0
             setFavLabel(isFav)
             favBtn.setOnClickListener {
@@ -302,14 +303,24 @@ class SeriesDetailActivity : DetailBase() {
             val sub: TextView = v.findViewById(R.id.sub)
             val prog: ProgressBar = v.findViewById(R.id.prog)
             val done: View = v.findViewById(R.id.done)
+            val num: TextView = v.findViewById(R.id.num)
+            val len: TextView = v.findViewById(R.id.len)
+            init { v.findViewById<View>(R.id.thumb).clipToOutline = true }
         }
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) = VH(LayoutInflater.from(parent.context).inflate(R.layout.item_episode, parent, false))
         override fun getItemCount() = items.size
         override fun onBindViewHolder(h: VH, pos: Int) {
             val e = items[pos]
-            h.title.text = "E${e.num}  ${e.title}"
-            h.sub.text = listOf(e.duration, e.plot).filter { it.isNotEmpty() }.joinToString("  •  ")
-            h.img.load(e.image.ifEmpty { series?.cover?.ifEmpty { null } }) { size(220, 124); error(R.drawable.ic_series) }
+            h.num.text = "E${e.num}"
+            h.title.text = e.title.ifEmpty { "Episode ${e.num}" }
+            h.len.text = e.duration
+            h.sub.text = e.plot
+            h.sub.show(e.plot.isNotEmpty())
+            // sharp stills: full colour and a size that suits the card on a 4K / 1080p screen
+            h.img.load(e.image.ifEmpty { series?.cover?.ifEmpty { null } }) {
+                size(640, 360); allowRgb565(false); bitmapConfig(android.graphics.Bitmap.Config.ARGB_8888)
+                crossfade(true); error(R.drawable.ic_series)
+            }
             val w = watched[e.id]
             h.done.show(w != null && w.positionMs < 0)
             h.prog.show(w != null && w.positionMs > 0 && w.durationMs > 0)

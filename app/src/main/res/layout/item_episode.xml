@@ -1,18 +1,27 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- episode card: 16:9 still with episode number, progress and watched mark; title and length underneath -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:layout_width="match_parent" android:layout_height="74dp" android:layout_marginBottom="6dp"
-    android:background="@drawable/focus_card" android:focusable="true" android:stateListAnimator="@animator/focus_lift_small" android:clickable="true"
-    android:gravity="center_vertical" android:orientation="horizontal" android:padding="6dp">
-    <ImageView android:id="@+id/img" android:layout_width="110dp" android:layout_height="62dp" android:scaleType="centerCrop" />
-    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginStart="12dp"
-        android:layout_weight="1" android:orientation="vertical">
-        <TextView android:id="@+id/title" android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:singleLine="true" android:ellipsize="end" android:textColor="?attr/zText" android:textSize="15sp" />
-        <TextView android:id="@+id/sub" android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:singleLine="true" android:ellipsize="end" android:textColor="?attr/zTextDim" android:textSize="12sp" />
-        <ProgressBar android:id="@+id/prog" style="?android:attr/progressBarStyleHorizontal" android:layout_width="match_parent"
-            android:layout_height="3dp" android:layout_marginTop="4dp" android:max="100" android:progressDrawable="@drawable/progress_epg" />
-    </LinearLayout>
-    <TextView android:id="@+id/done" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="8dp"
-        android:text="✓" android:textColor="?attr/zAccent" android:textSize="20sp" android:visibility="gone" />
+    android:layout_width="252dp" android:layout_height="wrap_content" android:layout_marginEnd="14dp"
+    android:focusable="true" android:clickable="true" android:orientation="vertical">
+    <FrameLayout android:id="@+id/thumb" android:layout_width="match_parent" android:layout_height="142dp"
+        android:background="@drawable/ep_thumb_bg" android:foreground="@drawable/ep_frame" android:duplicateParentState="true">
+        <ImageView android:id="@+id/img" android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="centerCrop" />
+        <View android:layout_width="match_parent" android:layout_height="56dp" android:layout_gravity="bottom" android:background="@drawable/ep_scrim" />
+        <TextView android:id="@+id/num" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_gravity="top|start"
+            android:layout_margin="8dp" android:background="@drawable/quality_chip" android:paddingStart="7dp" android:paddingTop="2dp"
+            android:paddingEnd="7dp" android:paddingBottom="2dp" android:textColor="#FFFFFFFF" android:textSize="12sp" android:textStyle="bold" />
+        <TextView android:id="@+id/done" android:layout_width="24dp" android:layout_height="24dp" android:layout_gravity="top|end" android:layout_margin="8dp"
+            android:background="@drawable/green_dot" android:gravity="center" android:text="✓" android:textColor="#FFFFFFFF" android:textSize="13sp"
+            android:textStyle="bold" android:visibility="gone" />
+        <TextView android:id="@+id/len" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_gravity="bottom|end"
+            android:layout_marginEnd="10dp" android:layout_marginBottom="10dp" android:textColor="#E6FFFFFF" android:textSize="12sp" />
+        <ProgressBar android:id="@+id/prog" style="?android:attr/progressBarStyleHorizontal" android:layout_width="match_parent" android:layout_height="4dp"
+            android:layout_gravity="bottom" android:max="100" android:progressDrawable="@drawable/progress_vod" />
+    </FrameLayout>
+    <TextView android:id="@+id/title" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp"
+        android:paddingStart="2dp" android:paddingEnd="2dp" android:singleLine="true" android:ellipsize="end"
+        android:textColor="?attr/zText" android:textSize="15sp" android:textStyle="bold" />
+    <TextView android:id="@+id/sub" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="2dp"
+        android:paddingStart="2dp" android:paddingEnd="2dp" android:maxLines="2" android:ellipsize="end"
+        android:textColor="?attr/zTextDim" android:textSize="12sp" />
 </LinearLayout>

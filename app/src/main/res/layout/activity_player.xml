@@ -26,9 +26,10 @@
         <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="16dp" android:gravity="center_vertical">
             <TextView android:id="@+id/vodPos" android:layout_width="wrap_content" android:layout_height="wrap_content" android:minWidth="64dp"
                 android:textColor="#FFFFFFFF" android:textSize="15sp" android:textStyle="bold" />
-            <ProgressBar android:id="@+id/vodProg" style="?android:attr/progressBarStyleHorizontal" android:layout_width="0dp" android:layout_height="6dp"
-                android:layout_marginStart="14dp" android:layout_marginEnd="14dp" android:layout_weight="1" android:max="1000"
-                android:progressDrawable="@drawable/progress_vod" />
+            <SeekBar android:id="@+id/vodProg" android:layout_width="0dp" android:layout_height="28dp"
+                android:layout_marginStart="6dp" android:layout_marginEnd="6dp" android:layout_weight="1" android:max="1000"
+                android:focusable="false" android:clickable="false" android:splitTrack="false" android:maxHeight="6dp" android:minHeight="6dp"
+                android:progressDrawable="@drawable/progress_vod" android:thumb="@drawable/seek_thumb" />
             <TextView android:id="@+id/vodDur" android:layout_width="wrap_content" android:layout_height="wrap_content" android:minWidth="64dp"
                 android:gravity="end" android:textColor="#B3FFFFFF" android:textSize="15sp" />
         </LinearLayout>
@@ -36,7 +37,7 @@
             <TextView android:id="@+id/vodEnds" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
                 android:textColor="#B3FFFFFF" android:textSize="14sp" />
             <TextView android:id="@+id/vodHint" android:layout_width="wrap_content" android:layout_height="wrap_content"
-                android:textColor="#80FFFFFF" android:textSize="13sp" android:text="OK  pause   •   ◀ ▶  seek   •   ▼  more" />
+                android:textColor="#80FFFFFF" android:textSize="13sp" android:text="◀ ▶  move on the timeline   •   OK  pause   •   ▼  buttons" />
         </LinearLayout>
         <LinearLayout android:id="@+id/vodBtns" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="16dp"
             android:orientation="horizontal">

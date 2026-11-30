@@ -28,6 +28,7 @@
         <androidx.recyclerview.widget.RecyclerView android:id="@+id/seasons" style="@style/ZList" android:layout_width="match_parent"
             android:layout_height="46dp" android:layout_marginTop="18dp" android:visibility="gone" />
         <androidx.recyclerview.widget.RecyclerView android:id="@+id/episodes" style="@style/ZList" android:layout_width="match_parent"
-            android:layout_height="0dp" android:layout_marginTop="8dp" android:layout_weight="1" android:visibility="gone" />
+            android:layout_height="wrap_content" android:layout_marginTop="6dp" android:clipToPadding="false" android:clipChildren="false"
+            android:paddingStart="4dp" android:paddingTop="6dp" android:paddingEnd="40dp" android:paddingBottom="6dp" android:visibility="gone" />
     </LinearLayout>
 </FrameLayout>

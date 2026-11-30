@@ -225,14 +225,14 @@ class PlayerActivity : BaseActivity() {
                 // the icon row: LEFT / RIGHT / OK work on the buttons, UP or BACK return to the timeline
                 showInfo()
                 when (k) {
-                    KeyEvent.KEYCODE_DPAD_UP -> { currentFocus?.clearFocus(); return true }
+                    KeyEvent.KEYCODE_DPAD_UP -> { buttonsFocusable(false); return true }
                     KeyEvent.KEYCODE_BACK -> { hideInfo(); return true }
                     KeyEvent.KEYCODE_DPAD_DOWN -> return true
                 }
                 if (k != KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) return super.dispatchKeyEvent(event)
             }
             when {
-                Keys.isDown(k) && infoVisible() -> { findViewById<android.view.View>(R.id.bPlay).requestFocus(); return true }
+                Keys.isDown(k) && infoVisible() -> { buttonsFocusable(true); findViewById<android.view.View>(R.id.bPlay).requestFocus(); return true }
                 k == KeyEvent.KEYCODE_DPAD_LEFT || k == KeyEvent.KEYCODE_MEDIA_REWIND -> { showSeek(-10_000); showInfo(); return true }
                 k == KeyEvent.KEYCODE_DPAD_RIGHT || k == KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> { showSeek(30_000); showInfo(); return true }
                 // first OK shows what you are watching and where you are, the second OK pauses / plays
@@ -274,7 +274,7 @@ class PlayerActivity : BaseActivity() {
 
     private fun hideInfo() {
         infoJob?.cancel()
-        currentFocus?.clearFocus()
+        buttonsFocusable(false)
         findViewById<android.view.View>(R.id.vodInfo).show(false)
     }
 
@@ -303,7 +303,16 @@ class PlayerActivity : BaseActivity() {
         showInfo()
     }
 
+    private fun buttonsFocusable(on: Boolean) {
+        val row = findViewById<android.view.ViewGroup>(R.id.vodBtns)
+        for (i in 0 until row.childCount) row.getChildAt(i).isFocusable = on
+        // the timeline is "active" (bright) when the buttons are not in use
+        findViewById<android.view.View>(R.id.vodProg).alpha = if (on) 0.5f else 1f
+        if (!on) currentFocus?.let { if (it.parent === row) it.clearFocus() }
+    }
+
     private fun setupButtons() {
+        buttonsFocusable(false)
         findViewById<android.view.View>(R.id.bPlay).setOnClickListener { togglePause() }
         findViewById<android.view.View>(R.id.bRestart).setOnClickListener { PlayerHub.player().seekTo(0); PlayerHub.player().playWhenReady = true; showInfo() }
         findViewById<android.view.View>(R.id.bAudio).setOnClickListener { TrackUi.audio(this) }
