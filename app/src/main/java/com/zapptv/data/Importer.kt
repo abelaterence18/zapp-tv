@@ -55,7 +55,7 @@ object Importer {
 
     /** App: runs in the background updater process. Updater: does the work. */
     suspend fun refresh(ctx: Context, playlistId: Long): Result<Unit> =
-        if (com.zapptv.sync.SyncProc.isUpdater) refreshLocal(ctx, playlistId)
+        if (com.zapptv.sync.SyncProc.isUpdater || !com.zapptv.sync.SyncClient.available(ctx)) refreshLocal(ctx, playlistId)
         else com.zapptv.sync.SyncClient.call(ctx, "playlist", playlistId).let { if (it.isEmpty()) Result.success(Unit) else Result.failure(IOException(it)) }
 
     /** progress reported by the updater process, shown by the app's screens */
@@ -64,7 +64,11 @@ object Importer {
     suspend fun refreshLocal(ctx: Context, playlistId: Long): Result<Unit> = withContext(com.zapptv.core.Bg.io) {
         Prefs.resumePlaylist = true
         if (runningSince == 0L) runningSince = System.currentTimeMillis()
-        try { refreshInner(ctx, playlistId) } finally { Prefs.resumePlaylist = false; runningSince = 0L }
+        try {
+            val r = refreshInner(ctx, playlistId)
+            Prefs.resumePlaylist = false   // not reached when the updater is stopped mid-way: the next start continues
+            r
+        } finally { runningSince = 0L }
     }
 
     private suspend fun refreshInner(ctx: Context, playlistId: Long): Result<Unit> = withContext(com.zapptv.core.Bg.io) {
@@ -94,7 +98,7 @@ object Importer {
     }
 
     suspend fun refreshAll(ctx: Context) {
-        if (com.zapptv.sync.SyncProc.isUpdater) for (p in Repo.db.playlists().all()) refreshLocal(ctx, p.id)
+        if (com.zapptv.sync.SyncProc.isUpdater || !com.zapptv.sync.SyncClient.available(ctx)) for (p in Repo.db.playlists().all()) refreshLocal(ctx, p.id)
         else com.zapptv.sync.SyncClient.call(ctx, "playlists")
     }
 

@@ -50,8 +50,11 @@ object SyncClient {
 
     private fun bind(ctx: Context) {
         if (bound) return
-        bound = ctx.applicationContext.bindService(Intent(ctx.applicationContext, SyncService::class.java), conn, Context.BIND_AUTO_CREATE)
+        bound = try { ctx.applicationContext.bindService(Intent(ctx.applicationContext, SyncService::class.java), conn, Context.BIND_AUTO_CREATE) } catch (_: Throwable) { false }
     }
+
+    /** false if this box refuses the updater process: the work then simply runs inside the app as before */
+    fun available(ctx: Context): Boolean { bind(ctx); return bound }
 
     /** Keeps the screens' progress in step with the updater (only reads a tiny file, and only while work runs). */
     fun startMirror(ctx: Context) {
@@ -70,7 +73,7 @@ object SyncClient {
     /** Runs a job in the updater and waits for it. Returns "" on success or the error text. */
     suspend fun call(ctx: Context, job: String, arg: Long = 0, force: Boolean = false): String {
         bind(ctx)
-        val ms = service ?: connected.await()
+        val ms = service ?: (kotlinx.coroutines.withTimeoutOrNull(15_000) { connected.await() } ?: return "Updater did not start")
         val token = tokens.getAndIncrement()
         val done = CompletableDeferred<String>()
         pending[token] = done

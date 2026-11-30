@@ -72,7 +72,7 @@ object EpgImporter {
      */
     /** App: runs in the background updater process. Updater: does the work. force = full reload instead of the quick refresh. */
     suspend fun importAll(ctx: Context, force: Boolean = false): Result<Int> =
-        if (com.zapptv.sync.SyncProc.isUpdater) importAllLocal(ctx, force)
+        if (com.zapptv.sync.SyncProc.isUpdater || !com.zapptv.sync.SyncClient.available(ctx)) importAllLocal(ctx, force)
         else com.zapptv.sync.SyncClient.call(ctx, "epg", 0, force).let { if (it.isEmpty()) Result.success(0) else Result.failure(java.io.IOException(it)) }
 
     fun mirror(s: EpgState, since: Long, prog: Float) { if (_state.value != s) _state.value = s; runningSince = since; progress = prog }
@@ -80,7 +80,11 @@ object EpgImporter {
     suspend fun importAllLocal(ctx: Context, force: Boolean = false): Result<Int> = withContext(com.zapptv.core.Bg.io) {
         Prefs.resumeEpg = true
         runningSince = System.currentTimeMillis()
-        try { importAllInner(ctx, force) } finally { Prefs.resumeEpg = false; runningSince = 0L }
+        try {
+            val r = importAllInner(ctx, force)
+            Prefs.resumeEpg = false   // not reached when the updater is stopped mid-way: the next start continues
+            r
+        } finally { runningSince = 0L }
     }
 
     private suspend fun importAllInner(ctx: Context, force: Boolean): Result<Int> = withContext(com.zapptv.core.Bg.io) {
@@ -228,7 +232,7 @@ object EpgImporter {
 
     /** Downloads the guide files in the background (e.g. while the playlist is loading) so the import is quicker. */
     suspend fun prefetch(ctx: Context) {
-        if (com.zapptv.sync.SyncProc.isUpdater) prefetchLocal(ctx) else com.zapptv.sync.SyncClient.call(ctx, "prefetch")
+        if (com.zapptv.sync.SyncProc.isUpdater || !com.zapptv.sync.SyncClient.available(ctx)) prefetchLocal(ctx) else com.zapptv.sync.SyncClient.call(ctx, "prefetch")
     }
 
     suspend fun prefetchLocal(ctx: Context) = withContext(com.zapptv.core.Bg.io) {
@@ -243,7 +247,7 @@ object EpgImporter {
 
     /** Re-run only the matching step (after editing sources/overrides). */
     suspend fun rematch() {
-        if (com.zapptv.sync.SyncProc.isUpdater) rematchLocal()
+        if (com.zapptv.sync.SyncProc.isUpdater || !com.zapptv.sync.SyncClient.available(Repo.appCtx)) rematchLocal()
         else { com.zapptv.sync.SyncClient.call(Repo.appCtx, "rematch"); EpgRepo.clearCache() }
     }
     suspend fun rematchLocal() = withContext(com.zapptv.core.Bg.io) { EpgMatcher.rematchAll(); EpgRepo.clearCache() }
