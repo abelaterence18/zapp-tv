@@ -228,6 +228,9 @@ class SettingsActivity : BaseActivity() {
         )
 
         3 -> listOf(
+            SItem("Safe Video Switching", { (if (Prefs.safeVideoSwitch) "On" else "Off") + " – prevents freezes and stuck pictures on some boxes (e.g. Tanix)" + (if (Prefs.riskyVideoBox && !Prefs.safeVideoSwitch) " · recommended ON" else "") }) {
+                Prefs.safeVideoSwitch = !Prefs.safeVideoSwitch; refresh(); toast("Applied after restarting Zapp")
+            },
             SItem("Buffer", { listOf("Fast zapping (small buffer)", "Balanced (recommended)", "Stable (slow / unstable internet)")[Prefs.bufferProfile] }) {
                 Dialogs.choose(this, "Buffer", listOf("Fast zapping (small buffer)", "Balanced (recommended)", "Stable (slow / unstable internet)"), Prefs.bufferProfile) { Prefs.bufferProfile = it; PlayerHub.rebuild(); refresh() }
             },

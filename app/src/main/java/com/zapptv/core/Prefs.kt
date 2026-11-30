@@ -85,6 +85,14 @@ object Prefs {
         get() = if (sp.contains("lite")) b("lite", false) else lowRamBox
         set(v) = sp.edit().putBoolean("lite", v).apply()
     @Volatile var lowRamBox = false
+    /** close / reopen the decoder when the picture changes screen (fixes freezes on some boxes, e.g. Tanix) */
+    var safeVideoSwitch: Boolean
+        get() = if (sp.contains("safeVideo")) b("safeVideo", false) else riskyVideoBox
+        set(v) = sp.edit().putBoolean("safeVideo", v).apply()
+    val riskyVideoBox: Boolean get() {
+        val id = (android.os.Build.MANUFACTURER + " " + android.os.Build.BRAND + " " + android.os.Build.MODEL + " " + android.os.Build.HARDWARE + " " + android.os.Build.BOARD).lowercase()
+        return lowRamBox || listOf("tanix", "tx3", "tx6", "tx9", "sun50i", "allwinner", "h616", "h313", "h6").any { id.contains(it) }
+    }
     var clock24: Boolean get() = b("clock24", true); set(v) = sp.edit().putBoolean("clock24", v).apply()
     var lastVersion: Int get() = i("lastVersion", 0); set(v) = sp.edit().putInt("lastVersion", v).apply()
     var lastUpdateCheck: Long get() = l("lastUpdCheck", 0); set(v) = sp.edit().putLong("lastUpdCheck", v).apply()

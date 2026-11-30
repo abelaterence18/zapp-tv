@@ -84,7 +84,7 @@ object PlayerHub {
             val list = MediaCodecSelector.DEFAULT.getDecoderInfos(mime, secure, tunneling)
             if (sw) list.sortedBy { if (it.hardwareAccelerated) 1 else 0 } else list
         }
-        val renderers = DefaultRenderersFactory(app)
+        val renderers = (if (Prefs.safeVideoSwitch) SafeRenderersFactory(app) else DefaultRenderersFactory(app))
             .setEnableDecoderFallback(true)
             .setMediaCodecSelector(selector)
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
