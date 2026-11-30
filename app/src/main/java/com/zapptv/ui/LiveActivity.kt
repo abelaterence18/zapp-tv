@@ -133,7 +133,7 @@ class LiveActivity : BaseActivity() {
                 override fun onRenderedFirstFrame() { PlayerHub.player().removeListener(this); iv.postDelayed(hide, 50) }
             }
             PlayerHub.player().addListener(l)
-            iv.postDelayed({ PlayerHub.player().removeListener(l); hide.run() }, 2000)
+            iv.postDelayed({ PlayerHub.player().removeListener(l); hide.run() }, 4000)
         }
         // AI-SR sign (bottom right) while the box upscales a smaller picture
         lifecycleScope.launch {
