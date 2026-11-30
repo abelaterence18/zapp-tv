@@ -228,7 +228,7 @@ class SettingsActivity : BaseActivity() {
         )
 
         3 -> listOf(
-            SItem("Match Frame Rate", { if (Prefs.matchFrameRate) "On – the TV switches to the channel's frame rate (25/50 fps) for smooth motion" else "Off" }) {
+            SItem("Match Frame Rate", { if (Prefs.matchFrameRate) "On – the TV switches to the channel's frame rate (screen blanks a moment on a switch)" else "Off – turn on if 50 fps channels look jerky on this box" }) {
                 Prefs.matchFrameRate = !Prefs.matchFrameRate; refresh()
             },
             SItem("Safe Video Switching", { (if (Prefs.safeVideoSwitch) "On" else "Off") + " – prevents freezes and stuck pictures on some boxes (e.g. Tanix)" + (if (Prefs.riskyVideoBox && !Prefs.safeVideoSwitch) " · recommended ON" else "") }) {

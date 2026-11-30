@@ -226,7 +226,7 @@ class LiveActivity : BaseActivity() {
         PlayerHub.claim(this)
         PlayerHub.player().volume = 1f
         // first start from Home: fresh start on this screen (some boxes freeze the picture when it is handed over)
-        if (!startedOnce && intent.getStringExtra("streamId") != null && PlayerHub.current != null) PlayerHub.attachFresh(playerView)
+        if (!startedOnce && Prefs.safeVideoSwitch && intent.getStringExtra("streamId") != null && PlayerHub.current != null) PlayerHub.attachFresh(playerView)
         else PlayerHub.attach(playerView)
         startedOnce = true
         if (PlayerHub.current == null) playing?.let { stopTimeshiftUi(); PlayerHub.playLive(Repo.liveUrl(pl, it), it.name) }

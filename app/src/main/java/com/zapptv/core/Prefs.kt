@@ -38,7 +38,7 @@ object Prefs {
     var softwareDecoder: Boolean get() = b("swDecoder", false); set(v) = sp.edit().putBoolean("swDecoder", v).apply()
     var tunneling: Boolean get() = b("tunneling", false); set(v) = sp.edit().putBoolean("tunneling", v).apply()
     /** switch the TV output to the stream's frame rate (25/50 fps channels without judder) */
-    var matchFrameRate: Boolean get() = b("matchFps", true); set(v) = sp.edit().putBoolean("matchFps", v).apply()
+    var matchFrameRate: Boolean get() = b("matchFps", false); set(v) = sp.edit().putBoolean("matchFps", v).apply()
     var limit1080: Boolean get() = b("limit1080", true); set(v) = sp.edit().putBoolean("limit1080", v).apply()
     var aspectMode: Int get() = i("aspect", 0); set(v) = sp.edit().putInt("aspect", v).apply()
     var userAgent: String get() = s("ua", "ZappTV/1.0 (Linux; Android) ExoPlayer"); set(v) = sp.edit().putString("ua", v).apply()
