@@ -120,9 +120,11 @@ object UpdateUi {
         a.lifecycleScope.launch {
             try {
                 AppUpdater.downloadAndInstall(a, r) { pct -> a.runOnUiThread { bar.progress = pct; label.text = "Downloading ${r.name}…  $pct%" } }
-                label.text = "Download complete.\nPress UPDATE on the next screen – Zapp closes for a moment and opens again with the new version."
+                label.text = "Re-open Zapp after the update"
                 bar.progress = 100
-                kotlinx.coroutines.delay(2500)
+                // stays readable on top of the installer screen
+                android.widget.Toast.makeText(a.applicationContext, "Re-open Zapp after the update", android.widget.Toast.LENGTH_LONG).show()
+                kotlinx.coroutines.delay(800)
             } catch (e: Exception) { a.toast("Update failed: ${e.message}") }
             d.dismiss()
         }

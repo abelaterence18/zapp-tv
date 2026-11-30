@@ -346,7 +346,7 @@ class HomeActivity : BaseActivity() {
         lifecycleScope.launch {
             val r = AppUpdater.newer() ?: return@launch
             pendingRelease = r
-            findViewById<TextView>(R.id.updateBtn).apply { text = "⬆  Update to ${r.name.substringAfterLast(' ')}"; show(true) }
+            findViewById<TextView>(R.id.updateBtn).apply { text = "Update to ${r.name.substringAfterLast(' ')}"; show(true) }
             val showPopup = System.currentTimeMillis() - Prefs.lastUpdateCheck > 6 * 3600_000L
             Prefs.lastUpdateCheck = System.currentTimeMillis()
             if (showPopup) {
