@@ -61,6 +61,10 @@
                 <ImageView android:id="@+id/bFindImg" style="@style/ZVodBtnIcon" android:src="@drawable/ic_find_subs" />
                 <TextView android:id="@+id/bFindTxt" style="@style/ZVodBtnText" android:text="Find subtitles" />
             </LinearLayout>
+            <LinearLayout android:id="@+id/bTiming" style="@style/ZVodBtn">
+                <ImageView android:id="@+id/bTimingImg" style="@style/ZVodBtnIcon" android:src="@drawable/ic_sub_timing" />
+                <TextView android:id="@+id/bTimingTxt" style="@style/ZVodBtnText" android:text="Sub timing" />
+            </LinearLayout>
             <LinearLayout android:id="@+id/bSpeed" style="@style/ZVodBtn">
                 <ImageView android:id="@+id/bSpeedImg" style="@style/ZVodBtnIcon" android:src="@drawable/ic_speed" />
                 <TextView android:id="@+id/bSpeedTxt" style="@style/ZVodBtnText" android:text="Speed" />

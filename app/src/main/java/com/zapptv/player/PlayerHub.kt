@@ -365,9 +365,11 @@ object PlayerHub {
     /** Downloaded subtitles, drawn by the player screen in step with the video – the stream is never re-opened for them. */
     data class ExtSubs(val cues: List<com.zapptv.player.Srt.Cue>, val label: String)
     @Volatile var external: ExtSubs? = null
+    /** subtitle timing correction: + shows subtitles later, − earlier */
+    @Volatile var subOffsetMs = 0L
 
     fun addSubtitle(cues: List<com.zapptv.player.Srt.Cue>, label: String) {
-        external = ExtSubs(cues, label)
+        external = ExtSubs(cues, label); subOffsetMs = 0
         // the stream's own subtitle track (if any) is switched off while these are shown
         trackSelector?.let { ts -> ts.setParameters(ts.buildUponParameters().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)) }
     }

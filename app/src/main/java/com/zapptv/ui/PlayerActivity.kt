@@ -80,7 +80,7 @@ class PlayerActivity : BaseActivity() {
                 while (true) {
                     val ext = PlayerHub.external
                     if (ext != null) {
-                        val c = com.zapptv.player.Srt.at(ext.cues, PlayerHub.player().currentPosition)
+                        val c = com.zapptv.player.Srt.at(ext.cues, PlayerHub.player().currentPosition - PlayerHub.subOffsetMs)
                         if (c !== shown) {
                             shown = c
                             pv.subtitleView?.setCues(if (c == null) emptyList() else listOf(androidx.media3.common.text.Cue.Builder().setText(c.text).build()))
@@ -339,6 +339,7 @@ class PlayerActivity : BaseActivity() {
         findViewById<android.view.View>(R.id.bAudio).setOnClickListener { TrackUi.audio(this) }
         findViewById<android.view.View>(R.id.bSubs).setOnClickListener { TrackUi.subtitles(this) { onlineSubs() } }
         findViewById<android.view.View>(R.id.bFind).setOnClickListener { onlineSubs() }
+        findViewById<android.view.View>(R.id.bTiming).setOnClickListener { subtitleTiming() }
         findViewById<android.view.View>(R.id.bSpeed).setOnClickListener {
             val speeds = listOf(0.75f, 1f, 1.25f, 1.5f, 2f)
             val cur = speeds.indexOfFirst { it == PlayerHub.player().playbackParameters.speed }
@@ -405,8 +406,38 @@ class PlayerActivity : BaseActivity() {
         }
     }
 
+    /** Move downloaded subtitles earlier / later when they do not match the speech: minutes and seconds. */
+    private fun subtitleTiming() {
+        if (PlayerHub.external == null) {
+            Dialogs.info(this, "Subtitle timing", "Timing can be changed for subtitles loaded from \"Find subtitles\". Subtitles built into the video are already in time with it."); return
+        }
+        val pad = dp(18)
+        val box = android.widget.LinearLayout(this).apply { orientation = android.widget.LinearLayout.VERTICAL; setPadding(pad, pad, pad, dp(6)); gravity = android.view.Gravity.CENTER_HORIZONTAL }
+        val value = TextView(this).apply { textSize = 26f; setTypeface(null, android.graphics.Typeface.BOLD); setTextColor(0xFFFFFFFF.toInt()); gravity = android.view.Gravity.CENTER }
+        val hint = TextView(this).apply { textSize = 13f; setTextColor(0xB3FFFFFF.toInt()); gravity = android.view.Gravity.CENTER; setPadding(0, dp(4), 0, dp(14)) }
+        fun show() {
+            val o = PlayerHub.subOffsetMs; val a = kotlin.math.abs(o) / 1000
+            value.text = if (o == 0L) "In sync (0 s)" else (if (o > 0) "+" else "−") + (if (a >= 60) "${a / 60} min ${a % 60} s" else "$a s")
+            hint.text = when { o > 0 -> "Subtitles appear later"; o < 0 -> "Subtitles appear earlier"; else -> "Subtitles too early? press +.  Too late? press −." }
+        }
+        val row = android.widget.LinearLayout(this).apply { orientation = android.widget.LinearLayout.HORIZONTAL; gravity = android.view.Gravity.CENTER }
+        val steps = listOf("−1 min" to -60_000L, "−10 s" to -10_000L, "−1 s" to -1_000L, "+1 s" to 1_000L, "+10 s" to 10_000L, "+1 min" to 60_000L)
+        for ((label, d) in steps) row.addView(TextView(this).apply {
+            text = label; textSize = 15f; setTextColor(0xFFFFFFFF.toInt()); gravity = android.view.Gravity.CENTER
+            setBackgroundResource(R.drawable.chip_bg); isFocusable = true; isClickable = true
+            setPadding(dp(14), dp(9), dp(14), dp(9))
+            setOnClickListener { PlayerHub.subOffsetMs += d; show() }
+        }, android.widget.LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(4); marginEnd = dp(4) })
+        box.addView(value); box.addView(hint); box.addView(row)
+        show()
+        androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Subtitle timing").setView(box)
+            .setNegativeButton("Reset") { _, _ -> PlayerHub.subOffsetMs = 0 }
+            .setPositiveButton("Done", null).show()
+        row.post { row.getChildAt(3)?.requestFocus() }
+    }
+
     private fun menu() {
-        val opts = mutableListOf("Audio track", "Subtitles", "Search subtitles online", "Playback speed", "Aspect ratio")
+        val opts = mutableListOf("Audio track", "Subtitles", "Search subtitles online", "Playback speed", "Aspect ratio", "Subtitle timing")
         if (index + 1 < queue.size) opts.add("Next episode")
         Dialogs.choose(this, item?.title ?: "Options", opts) { w ->
             when (w) {
@@ -421,7 +452,8 @@ class PlayerActivity : BaseActivity() {
                     Prefs.aspectMode = a
                     pv.resizeMode = when (a) { 1 -> AspectRatioFrameLayout.RESIZE_MODE_FILL; 2 -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM; else -> AspectRatioFrameLayout.RESIZE_MODE_FIT }
                 }
-                5 -> { lifecycleScope.launch { saveProgress(); index++; playCurrent(false) } }
+                5 -> subtitleTiming()
+                6 -> { lifecycleScope.launch { saveProgress(); index++; playCurrent(false) } }
             }
         }
     }
