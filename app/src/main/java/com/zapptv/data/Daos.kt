@@ -117,6 +117,9 @@ interface UserDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertFavs(l: List<Favorite>)
 
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putHistory(h: History)
+    /** channel history keeps only the last 6 channels */
+    @Query("DELETE FROM history WHERE playlistId = :p AND kind = 0 AND itemId NOT IN (SELECT itemId FROM history WHERE playlistId = :p AND kind = 0 ORDER BY updatedAt DESC LIMIT 6)")
+    suspend fun trimLiveHistory(p: Long)
     @Query("SELECT * FROM history WHERE playlistId = :p AND kind = :k AND itemId = :id") suspend fun history(p: Long, k: Int, id: String): History?
     @Query("SELECT * FROM history WHERE playlistId = :p AND kind IN (1, 3) AND positionMs > 0 ORDER BY updatedAt DESC LIMIT :limit") suspend fun continueWatching(p: Long, limit: Int): List<History>
     @Query("SELECT * FROM history WHERE playlistId = :p AND kind = 3 AND extra LIKE :seriesPrefix") suspend fun episodeHistory(p: Long, seriesPrefix: String): List<History>

@@ -75,8 +75,8 @@ class HomeActivity : BaseActivity() {
                         setImageResource(if (vpn) R.drawable.ic_shield else R.drawable.ic_speed)
                         setColorFilter(if (vpn) 0xFF4CD964.toInt() else 0xFFFFFFFF.toInt())
                     }
-                    findViewById<TextView>(R.id.netTitle).text = if (vpn) "VPN on" else "Network"
-                    findViewById<TextView>(R.id.netSub).text = if (vpn) "Protected • test speed" else "Test speed"
+                    findViewById<TextView>(R.id.netTitle).text = if (vpn) "VPN On" else "VPN Off"
+                    findViewById<TextView>(R.id.netSub).text = "Test Speed"
                     kotlinx.coroutines.delay(4000)
                 }
             }

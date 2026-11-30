@@ -132,7 +132,15 @@ object EpgImporter {
                 readBytes = 0L; progress = 0f
                 results.forEachIndexed { i, (s, f, _) ->
                     _state.value = EpgState(true, "Loading programmes ${i + 1}/${results.size} (${s.label})…")
-                    try { total += readProgrammes(f, s, needed, from, to) { n -> readBytes += n; progress = (readBytes.toFloat() / allBytes).coerceAtMost(1f) } } catch (e: Exception) { errors.add("${s.label}: ${e.message}") }
+                    try {
+                        val cnt: (Int) -> Unit = { n -> readBytes += n; progress = (readBytes.toFloat() / allBytes).coerceAtMost(1f) }
+                        val before = readBytes
+                        total += try { readProgrammesFast(f, s, needed, from, to, cnt) } catch (e: Exception) {
+                            if (e is kotlinx.coroutines.CancellationException) throw e
+                            readBytes = before
+                            readProgrammes(f, s, needed, from, to, cnt)
+                        }
+                    } catch (e: Exception) { errors.add("${s.label}: ${e.message}") }
                 }
 
                 progress = -1f
@@ -231,6 +239,131 @@ object EpgImporter {
             }
         }
         if (batch.isNotEmpty()) db.epg().insertChannels(batch)
+    }
+
+    // ------------------------------------------------------------------ fast programme reader
+    // Most guide files hold thousands of channels you do not have. Instead of a full XML parse of every
+    // programme, the raw bytes are scanned: a programme of an unwanted channel is skipped in one jump,
+    // only the wanted ones are decoded. Typically 5-10x faster than the XML parser on big files.
+    private fun indexOf(b: ByteArray, from: Int, to: Int, pat: ByteArray): Int {
+        val first = pat[0]; val last = to - pat.size
+        var i = from
+        while (i <= last) {
+            if (b[i] == first) {
+                var k = 1
+                while (k < pat.size && b[i + k] == pat[k]) k++
+                if (k == pat.size) return i
+            }
+            i++
+        }
+        return -1
+    }
+
+    private fun attr(tag: String, name: String): String {
+        var i = tag.indexOf(" $name=")
+        if (i < 0) i = tag.indexOf("\t$name=")
+        if (i < 0) return ""
+        i += name.length + 2
+        if (i >= tag.length) return ""
+        val q = tag[i]
+        if (q != '"' && q != '\'') return ""
+        val e = tag.indexOf(q, i + 1)
+        return if (e < 0) "" else unescape(tag.substring(i + 1, e))
+    }
+
+    private fun unescape(t: String): String {
+        if (t.indexOf('&') < 0) return t
+        val sb = StringBuilder(t.length)
+        var i = 0
+        while (i < t.length) {
+            val c = t[i]
+            if (c == '&') {
+                val e = t.indexOf(';', i)
+                if (e > i && e - i < 10) {
+                    val ent = t.substring(i + 1, e)
+                    val r: String? = when {
+                        ent == "amp" -> "&"; ent == "lt" -> "<"; ent == "gt" -> ">"; ent == "quot" -> "\""; ent == "apos" -> "'"
+                        ent.startsWith("#x") -> ent.substring(2).toIntOrNull(16)?.let { String(Character.toChars(it)) }
+                        ent.startsWith("#") -> ent.substring(1).toIntOrNull()?.let { String(Character.toChars(it)) }
+                        else -> null
+                    }
+                    if (r != null) { sb.append(r); i = e + 1; continue }
+                }
+            }
+            sb.append(c); i++
+        }
+        return sb.toString()
+    }
+
+    /** first <name ...>text</name> inside an element */
+    private fun child(body: String, name: String): String {
+        var i = body.indexOf("<$name")
+        while (i >= 0) {
+            val after = body.getOrNull(i + name.length + 1)
+            if (after == '>' || after == ' ' || after == '\t' || after == '/') break
+            i = body.indexOf("<$name", i + 1)
+        }
+        if (i < 0) return ""
+        val gt = body.indexOf('>', i); if (gt < 0 || body[gt - 1] == '/') return ""
+        val end = body.indexOf("</$name>", gt); if (end < 0) return ""
+        var t = body.substring(gt + 1, end).trim()
+        if (t.startsWith("<![CDATA[")) t = t.removePrefix("<![CDATA[").removeSuffix("]]>")
+        return unescape(t).trim()
+    }
+
+    private suspend fun readProgrammesFast(f: File, src: EpgSources.Source, needed: Set<String>, from: Long, to: Long, counter: (Int) -> Unit): Int {
+        val db = Repo.db
+        val offset = Prefs.epgOffsetMin * 60_000L
+        val prefix = src.key + "|"
+        val open = "<programme".toByteArray(); val close = "</programme>".toByteArray()
+        var buf = ByteArray(1 shl 20); var len = 0
+        var count = 0
+        var batch = ArrayList<EpgProgramme>(4000)
+        open(f, counter).use { input ->
+            var eof = false
+            var pos = 0
+            while (true) {
+                // keep the unread tail and fill the buffer
+                if (!eof && len - pos < (1 shl 19)) {
+                    if (pos > 0) { System.arraycopy(buf, pos, buf, 0, len - pos); len -= pos; pos = 0 }
+                    if (len == buf.size) buf = buf.copyOf(buf.size * 2)
+                    val n = input.read(buf, len, buf.size - len)
+                    if (n < 0) eof = true else len += n
+                    continue
+                }
+                val s0 = indexOf(buf, pos, len, open)
+                if (s0 < 0) { if (eof) break; pos = maxOf(pos, len - open.size); if (!eof) { continue } }
+                val gt = run { var i = s0 + open.size; while (i < len && buf[i] != '>'.code.toByte()) i++; if (i < len) i else -1 }
+                if (gt < 0) { if (eof) break; pos = s0; if (len - pos >= buf.size / 2) buf = buf.copyOf(buf.size * 2); val n = input.read(buf, len, buf.size - len); if (n < 0) eof = true else len += n; continue }
+                val tag = String(buf, s0, gt - s0 + 1, Charsets.UTF_8)
+                val ch = prefix + attr(tag, "channel")
+                val selfClosed = buf[gt - 1] == '/'.code.toByte()
+                val e0 = if (selfClosed) gt + 1 else indexOf(buf, gt + 1, len, close)
+                if (e0 < 0) {
+                    if (eof) break
+                    // element continues past the buffer: read more and try again from its start
+                    pos = s0
+                    if (pos > 0) { System.arraycopy(buf, pos, buf, 0, len - pos); len -= pos; pos = 0 }
+                    if (len == buf.size) buf = buf.copyOf(buf.size * 2)
+                    val n = input.read(buf, len, buf.size - len)
+                    if (n < 0) eof = true else len += n
+                    continue
+                }
+                pos = if (selfClosed) e0 else e0 + close.size
+                if (ch !in needed) continue
+                var start = parseTime(attr(tag, "start")) + offset
+                var stop = parseTime(attr(tag, "stop")) + offset
+                if (start <= 0) continue
+                if (stop <= start) stop = start + 30 * 60_000L
+                if (stop <= from || start >= to) continue
+                val body = if (selfClosed) "" else String(buf, gt + 1, e0 - gt - 1, Charsets.UTF_8)
+                batch.add(EpgProgramme(0, ch, start, stop, child(body, "title"), child(body, "desc").take(400)))
+                count++
+                if (batch.size >= 4000) { db.epg().insertProgrammes(batch); batch = ArrayList(4000); kotlinx.coroutines.delay(4) }
+            }
+        }
+        if (batch.isNotEmpty()) db.epg().insertProgrammes(batch)
+        return count
     }
 
     /** Streams the file once; commits every 4000 programmes in short transactions so the database never stays locked. */

@@ -509,6 +509,7 @@ class LiveActivity : BaseActivity() {
         updateEpgPanel(ch)
         lifecycleScope.launch {
             Repo.db.user().putHistory(History(pl.id, Kind.LIVE, ch.streamId, ch.name, ch.logo, 0, 0, System.currentTimeMillis(), ""))
+            Repo.db.user().trimLiveHistory(pl.id)
         }
     }
 
@@ -850,7 +851,7 @@ class LiveActivity : BaseActivity() {
     private fun fillRecent(cur: LiveChannel) {
         val row = findViewById<LinearLayout>(R.id.recentRow)
         lifecycleScope.launch {
-            val list = Repo.db.live().recentList(pl.id, 13).filter { it.streamId != cur.streamId }.take(12)
+            val list = Repo.db.live().recentList(pl.id, 7).filter { it.streamId != cur.streamId }.take(6)
             row.removeAllViews()
             for (c in list) {
                 val v = layoutInflater.inflate(R.layout.item_recent_card, row, false)
@@ -1048,7 +1049,7 @@ class LiveActivity : BaseActivity() {
     /** Channels you watched recently – pick one to switch straight to it. */
     private fun historyList() {
         lifecycleScope.launch {
-            val list = Repo.db.live().recentList(pl.id, 30)
+            val list = Repo.db.live().recentList(pl.id, 6)
             if (list.isEmpty()) { toast("No channels watched yet"); return@launch }
             val rows = list.map { c ->
                 val now = EpgRepo.cachedNow(c.epgId)
@@ -1293,7 +1294,7 @@ class LiveActivity : BaseActivity() {
         override fun getItemCount() = items.size
         override fun onBindViewHolder(h: VH, pos: Int) {
             val ch = items[pos]
-            h.num.text = ch.num.toString(); h.name.text = ch.name
+            h.num.text = ch.num.toString(); h.num.show(false); h.name.text = ch.name
             h.now.text = catName(ch.categoryId); h.prog.show(false)
             h.logo.load(ch.logo.ifEmpty { null }) { crossfade(false); size(116 * 2, 76 * 2); scale(coil.size.Scale.FIT); precision(coil.size.Precision.INEXACT); error(R.drawable.ic_tv) }
             h.itemView.setOnClickListener {
@@ -1433,7 +1434,7 @@ class LiveActivity : BaseActivity() {
         override fun onBindViewHolder(h: VH, pos: Int, payloads: MutableList<Any>) {
             val ch = getItem(pos)
             if (payloads.isNotEmpty() && ch != null) {
-                h.num.show(mode != BROWSE)
+                h.num.show(false)
                 h.on.show(ch.streamId == playing?.streamId)
                 h.fav.show(ch.streamId in favIds)
                 return
@@ -1451,7 +1452,7 @@ class LiveActivity : BaseActivity() {
                 return
             }
             h.num.text = ch.num.toString()
-            h.num.show(mode != BROWSE)
+            h.num.show(false)
             h.name.text = ch.name
             h.archive.show(CatchUp.available(ch))
             h.fav.show(ch.streamId in favIds)
