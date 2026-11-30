@@ -71,6 +71,11 @@ object EpgImporter {
      * When nothing changed and the guide is recent, only the fast matching step runs.
      */
     suspend fun importAll(ctx: Context, force: Boolean = false): Result<Int> = withContext(com.zapptv.core.Bg.io) {
+        Prefs.resumeEpg = true
+        try { importAllInner(ctx, force) } finally { Prefs.resumeEpg = false }
+    }
+
+    private suspend fun importAllInner(ctx: Context, force: Boolean): Result<Int> = withContext(com.zapptv.core.Bg.io) {
         lock.withLock {
             val db = Repo.db
             val dir = File(ctx.filesDir, "epgcache").apply { mkdirs() }

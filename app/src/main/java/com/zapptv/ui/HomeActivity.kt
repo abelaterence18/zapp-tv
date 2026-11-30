@@ -108,7 +108,13 @@ class HomeActivity : BaseActivity() {
 
         // catch up on missed automatic updates, check app updates & rights table
         ProcessLifecycleOwner.get().lifecycleScope.launch {
-            if (Scheduler.isDue() && !Importer.state.value.running) {
+            val resumeP = Prefs.resumePlaylist; val resumeG = Prefs.resumeEpg
+            if ((resumeP || resumeG) && !Importer.state.value.running && !EpgImporter.state.value.running) {
+                // the app was closed in the middle of an update: carry on where it stopped
+                android.widget.Toast.makeText(applicationContext, "Continuing the update that was interrupted…", android.widget.Toast.LENGTH_SHORT).show()
+                if (resumeP) Importer.refreshAll(applicationContext)
+                if (resumeG || (resumeP && Prefs.updateEpgToo)) EpgImporter.importAll(applicationContext, force = true)
+            } else if (Scheduler.isDue() && !Importer.state.value.running) {
                 kotlinx.coroutines.coroutineScope {
                     if (Prefs.updateEpgToo) launch { EpgImporter.prefetch(applicationContext) }
                     Importer.refreshAll(applicationContext)

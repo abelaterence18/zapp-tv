@@ -268,7 +268,7 @@ class LiveActivity : BaseActivity() {
                 hidePanelsUntilFocused()
                 root.setBackgroundResource(R.drawable.bg_screen)
                 panels.show(true); panels.background = null; rightCol.visibility = View.VISIBLE
-                catsView.visibility = View.VISIBLE
+                catsView.visibility = View.VISIBLE; catsView.alpha = 1f
                 catsView.setBackgroundResource(R.drawable.panel_bg)
                 findViewById<View>(R.id.chCol).setBackgroundResource(R.drawable.panel_bg)
                 findViewById<View>(R.id.header).visibility = View.VISIBLE
@@ -1215,17 +1215,28 @@ class LiveActivity : BaseActivity() {
         catsView.postOnAnimation { catsView.post(center) }
     }
 
+    /** Moves to the folder you are in – always shown in the middle of the folder list, without a visible jump. */
     private fun focusCurrentFolder() {
-        if (catsView.visibility != View.VISIBLE) catsView.visibility = View.VISIBLE
+        val wasHidden = catsView.visibility != View.VISIBLE
+        if (wasHidden) { catsView.alpha = 0f; catsView.visibility = View.VISIBLE }
         suppressCatFocusUntil = System.currentTimeMillis() + 500
         val i = cats.indexOfFirst { it.catId == browseCat }.coerceAtLeast(0)
-        (catsView.layoutManager as CenterLayoutManager).snapUntil = System.currentTimeMillis() + 400
-        val vh = catsView.findViewHolderForAdapterPosition(i)
-        if (vh != null) { (catsView.layoutManager as CenterLayoutManager).holdUntil = System.currentTimeMillis() + 300; vh.itemView.requestFocus() }
-        else {
-            (catsView.layoutManager as LinearLayoutManager).scrollToPositionWithOffset(i, maxOf(0, catsView.height / 2 - dp(26)))
-            catsView.post { catsView.findViewHolderForAdapterPosition(i)?.itemView?.requestFocus() }
+        val lm = catsView.layoutManager as CenterLayoutManager
+        val place = Runnable {
+            lm.snapUntil = System.currentTimeMillis() + 400
+            val rowH = catsView.getChildAt(0)?.height?.takeIf { it > 0 } ?: dp(52)
+            val v = lm.findViewByPosition(i)
+            val mid = catsView.height / 2
+            if (v != null && kotlin.math.abs((v.top + v.bottom) / 2 - mid) <= rowH / 2) {
+                lm.holdUntil = System.currentTimeMillis() + 300; v.requestFocus()
+            } else {
+                lm.scrollToPositionWithOffset(i, maxOf(0, mid - rowH / 2))
+                catsView.post { lm.holdUntil = System.currentTimeMillis() + 300; catsView.findViewHolderForAdapterPosition(i)?.itemView?.requestFocus() }
+            }
+            if (wasHidden) catsView.post { catsView.animate().alpha(1f).setDuration(110).withLayer().start() }
         }
+        // a list that was hidden has no size yet: place the folder after it is laid out
+        if (wasHidden || catsView.height == 0) catsView.post { catsView.post(place) } else place.run()
     }
 
     // ------------------------------------------------------------------ channel search
