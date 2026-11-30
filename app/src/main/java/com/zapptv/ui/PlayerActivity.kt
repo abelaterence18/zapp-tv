@@ -305,7 +305,8 @@ class PlayerActivity : BaseActivity() {
 
     private fun buttonsFocusable(on: Boolean) {
         val row = findViewById<android.view.ViewGroup>(R.id.vodBtns)
-        for (i in 0 until row.childCount) row.getChildAt(i).isFocusable = on
+        // the whole row is blocked at once: focus can't hop from button to button (that made them all flash)
+        row.descendantFocusability = if (on) android.view.ViewGroup.FOCUS_AFTER_DESCENDANTS else android.view.ViewGroup.FOCUS_BLOCK_DESCENDANTS
         // the timeline is "active" (bright) when the buttons are not in use
         findViewById<android.view.View>(R.id.vodProg).alpha = if (on) 0.5f else 1f
         if (!on) currentFocus?.let { if (it.parent === row) it.clearFocus() }
