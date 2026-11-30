@@ -71,7 +71,7 @@ class VodActivity : BaseActivity() {
 
     /** Long press in Continue watching: remove the title and forget where you stopped. */
     private fun askRemove(name: String, remove: suspend () -> Unit) {
-        Dialogs.choose(this, name, listOf("Remove from Continue watching", "Cancel")) { w ->
+        Dialogs.choose(this, name, listOf("Remove from Continue Watching", "Cancel")) { w ->
             if (w != 0) return@choose
             val pos = grid.focusedChild?.let { grid.getChildAdapterPosition(it) }?.takeIf { it >= 0 } ?: 0
             lifecycleScope.launch {
@@ -149,8 +149,8 @@ class VodActivity : BaseActivity() {
         val hidden = Prefs.hiddenCats.split('\n').toSet()
         val real = Repo.db.categories().list(pl.id, kind).filter { "${pl.id}:${it.catId}" !in hidden }
         return listOf(
-            Category(pl.id, kind, CONT, "Continue watching", -4, 0),
-            Category(pl.id, kind, RECENT, "Recently added", -3, 0),
+            Category(pl.id, kind, CONT, "Continue Watching", -4, 0),
+            Category(pl.id, kind, RECENT, "Recently Added", -3, 0),
             Category(pl.id, kind, FAV, "★ Favourites", -2, 0),
             Category(pl.id, kind, ALL, "All", -1, count)
         ) + real

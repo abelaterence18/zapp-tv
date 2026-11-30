@@ -10,7 +10,7 @@
     <TextView android:id="@+id/hint" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="8dp"
         android:text="Type at least 2 letters" android:textColor="?attr/zTextDim" android:textSize="13sp" />
     <!-- suggestions while typing (your words are never changed), recent searches when the box is empty -->
-    <TextView android:id="@+id/sugLabel" style="@style/ZLabel" android:text="Recent searches" android:visibility="gone" />
+    <TextView android:id="@+id/sugLabel" style="@style/ZLabel" android:text="Recent Searches" android:visibility="gone" />
     <HorizontalScrollView android:id="@+id/sugScroll" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="6dp"
         android:clipToPadding="false" android:paddingStart="4dp" android:paddingTop="4dp" android:paddingEnd="4dp" android:paddingBottom="4dp"
         android:scrollbars="none" android:visibility="gone">
@@ -18,7 +18,7 @@
     </HorizontalScrollView>
     <ScrollView android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:layout_marginTop="6dp">
         <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical">
-            <TextView android:id="@+id/labelLive" style="@style/ZLabel" android:text="Live channels" android:visibility="gone" />
+            <TextView android:id="@+id/labelLive" style="@style/ZLabel" android:text="Live Channels" android:visibility="gone" />
             <androidx.recyclerview.widget.RecyclerView android:id="@+id/live" style="@style/ZList" android:layout_width="match_parent"
                 android:layout_height="80dp" android:layout_marginTop="4dp" android:clipToPadding="false"
                 android:paddingStart="10dp" android:paddingTop="8dp" android:paddingEnd="10dp" android:paddingBottom="8dp" android:visibility="gone" />

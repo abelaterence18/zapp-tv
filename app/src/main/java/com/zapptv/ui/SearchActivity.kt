@@ -83,12 +83,12 @@ class SearchActivity : BaseActivity() {
         val row = findViewById<android.widget.LinearLayout>(R.id.sugRow)
         row.removeAllViews()
         val h = history()
-        findViewById<TextView>(R.id.sugLabel).apply { text = "Recent searches"; show(h.isNotEmpty()) }
+        findViewById<TextView>(R.id.sugLabel).apply { text = "Recent Searches"; show(h.isNotEmpty()) }
         findViewById<View>(R.id.sugScroll).show(h.isNotEmpty())
         for (t in h) row.addView(chip(t, { setQuery(t) }) {
             Prefs.searchHistory = history().filter { it != t }.joinToString("\n"); showHistory(); toast("Removed \"$t\"")
         })
-        if (h.isNotEmpty()) row.addView(chip("✕  Clear history", {
+        if (h.isNotEmpty()) row.addView(chip("✕  Clear History", {
             Prefs.searchHistory = ""; showHistory(); toast("Search history cleared")
             findViewById<EditText>(R.id.query).requestFocus()
         }))

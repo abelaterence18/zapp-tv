@@ -344,10 +344,10 @@ class PlayerActivity : BaseActivity() {
         findViewById<android.view.View>(R.id.bSpeed).setOnClickListener {
             val speeds = listOf(0.75f, 1f, 1.25f, 1.5f, 2f)
             val cur = speeds.indexOfFirst { it == PlayerHub.player().playbackParameters.speed }
-            Dialogs.choose(this, "Playback speed", speeds.map { if (it == 1f) "Normal" else "${it}x" }, cur) { i -> PlayerHub.player().playbackParameters = PlaybackParameters(speeds[i]) }
+            Dialogs.choose(this, "Playback Speed", speeds.map { if (it == 1f) "Normal" else "${it}x" }, cur) { i -> PlayerHub.player().playbackParameters = PlaybackParameters(speeds[i]) }
         }
         findViewById<android.view.View>(R.id.bAspect).setOnClickListener {
-            Dialogs.choose(this, "Picture", listOf("Fit (original)", "Stretch to screen", "Zoom / crop"), Prefs.aspectMode) { a ->
+            Dialogs.choose(this, "Picture", listOf("Fit (Original)", "Stretch to Screen", "Zoom / Crop"), Prefs.aspectMode) { a ->
                 Prefs.aspectMode = a
                 pv.resizeMode = when (a) { 1 -> AspectRatioFrameLayout.RESIZE_MODE_FILL; 2 -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM; else -> AspectRatioFrameLayout.RESIZE_MODE_FIT }
             }
@@ -420,7 +420,7 @@ class PlayerActivity : BaseActivity() {
     /** ◀ / ▶ move downloaded subtitles by 0.1 s (faster while held), OK or BACK closes. */
     private fun subtitleTiming() {
         if (PlayerHub.external == null) {
-            Dialogs.info(this, "Subtitle timing", "Timing can be changed for subtitles loaded from \"Find subtitles\". Subtitles built into the video are already in time with it."); return
+            Dialogs.info(this, "Subtitle Timing", "Timing can be changed for subtitles loaded from \"Find subtitles\". Subtitles built into the video are already in time with it."); return
         }
         hideInfo()
         findViewById<android.view.View>(R.id.timingBox).show(true)
@@ -447,8 +447,8 @@ class PlayerActivity : BaseActivity() {
     }
 
     private fun menu() {
-        val opts = mutableListOf("Audio track", "Subtitles", "Search subtitles online", "Playback speed", "Aspect ratio", "Subtitle timing")
-        if (index + 1 < queue.size) opts.add("Next episode")
+        val opts = mutableListOf("Audio Track", "Subtitles", "Search Subtitles Online", "Playback Speed", "Aspect Ratio", "Subtitle Timing")
+        if (index + 1 < queue.size) opts.add("Next Episode")
         Dialogs.choose(this, item?.title ?: "Options", opts) { w ->
             when (w) {
                 0 -> TrackUi.audio(this)
@@ -458,7 +458,7 @@ class PlayerActivity : BaseActivity() {
                     val speeds = listOf(0.75f, 1f, 1.25f, 1.5f, 2f)
                     Dialogs.choose(this, "Speed", speeds.map { "${it}x" }) { s -> PlayerHub.player().playbackParameters = PlaybackParameters(speeds[s]) }
                 }
-                4 -> Dialogs.choose(this, "Aspect ratio", listOf("Fit", "Stretch", "Zoom"), Prefs.aspectMode) { a ->
+                4 -> Dialogs.choose(this, "Aspect Ratio", listOf("Fit", "Stretch", "Zoom"), Prefs.aspectMode) { a ->
                     Prefs.aspectMode = a
                     pv.resizeMode = when (a) { 1 -> AspectRatioFrameLayout.RESIZE_MODE_FILL; 2 -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM; else -> AspectRatioFrameLayout.RESIZE_MODE_FIT }
                 }

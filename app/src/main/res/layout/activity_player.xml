@@ -64,7 +64,7 @@
             </LinearLayout>
             <LinearLayout android:id="@+id/bRestart" style="@style/ZVodBtn">
                 <ImageView android:id="@+id/bRestartImg" style="@style/ZVodBtnIcon" android:src="@drawable/ic_replay" />
-                <TextView android:id="@+id/bRestartTxt" style="@style/ZVodBtnText" android:text="From start" />
+                <TextView android:id="@+id/bRestartTxt" style="@style/ZVodBtnText" android:text="From Start" />
             </LinearLayout>
             <LinearLayout android:id="@+id/bAudio" style="@style/ZVodBtn">
                 <ImageView android:id="@+id/bAudioImg" style="@style/ZVodBtnIcon" android:src="@drawable/ic_audio" />
@@ -76,11 +76,11 @@
             </LinearLayout>
             <LinearLayout android:id="@+id/bFind" style="@style/ZVodBtn">
                 <ImageView android:id="@+id/bFindImg" style="@style/ZVodBtnIcon" android:src="@drawable/ic_find_subs" />
-                <TextView android:id="@+id/bFindTxt" style="@style/ZVodBtnText" android:text="Find subtitles" />
+                <TextView android:id="@+id/bFindTxt" style="@style/ZVodBtnText" android:text="Find Subtitles" />
             </LinearLayout>
             <LinearLayout android:id="@+id/bTiming" style="@style/ZVodBtn">
                 <ImageView android:id="@+id/bTimingImg" style="@style/ZVodBtnIcon" android:src="@drawable/ic_sub_timing" />
-                <TextView android:id="@+id/bTimingTxt" style="@style/ZVodBtnText" android:text="Sub timing" />
+                <TextView android:id="@+id/bTimingTxt" style="@style/ZVodBtnText" android:text="Sub Timing" />
             </LinearLayout>
             <LinearLayout android:id="@+id/bSpeed" style="@style/ZVodBtn">
                 <ImageView android:id="@+id/bSpeedImg" style="@style/ZVodBtnIcon" android:src="@drawable/ic_speed" />
@@ -92,7 +92,7 @@
             </LinearLayout>
             <LinearLayout android:id="@+id/bNext" style="@style/ZVodBtn">
                 <ImageView android:id="@+id/bNextImg" style="@style/ZVodBtnIcon" android:src="@drawable/ic_next" />
-                <TextView android:id="@+id/bNextTxt" style="@style/ZVodBtnText" android:text="Next episode" />
+                <TextView android:id="@+id/bNextTxt" style="@style/ZVodBtnText" android:text="Next Episode" />
             </LinearLayout>
         </LinearLayout>
     </LinearLayout>

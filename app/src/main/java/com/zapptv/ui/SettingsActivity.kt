@@ -155,7 +155,7 @@ class SettingsActivity : BaseActivity() {
                     refresh()
                 }
             }
-            else -> Dialogs.choose(this, "AI-SR upscaling", listOf("Open the box's AI-SR settings", "I have turned AI-SR ON", "I have turned AI-SR OFF")) { w ->
+            else -> Dialogs.choose(this, "AI-SR upscaling", listOf("Open the Box's AI-SR Settings", "I Have Turned AI-SR ON", "I Have Turned AI-SR OFF")) { w ->
                 when (w) {
                     0 -> if (!ai.openScreen(this)) toast("Could not open the box's settings")
                     1 -> { Prefs.aiSrOn = true; refresh() }
@@ -367,25 +367,25 @@ class SettingsActivity : BaseActivity() {
                 Dialogs.Row(title, sub, badge, if (r == 0) Dialogs.BADGE_PRIMARY else Dialogs.BADGE_OUTLINE, rank = "${r + 1}")
             }
         }
-        Dialogs.rich(this, "Guide sources", rows, focus, "+ Add guide link", { addGuideLink() }) { w ->
+        Dialogs.rich(this, "Guide sources", rows, focus, "+ Add Guide Link", { addGuideLink() }) { w ->
             val e = l[w]
             val acts = buildList {
-                if (w > 0) add("Make primary")
-                if (w > 0) add("Move up")
-                if (w < l.size - 1) add("Move down")
+                if (w > 0) add("Make Primary")
+                if (w > 0) add("Move Up")
+                if (w < l.size - 1) add("Move Down")
                 add("Rename")
-                add(if (e.enabled) "Turn off" else "Turn on")
-                add(if (e.type == EpgSources.PROVIDER) "Remove (turns it off)" else "Remove")
+                add(if (e.enabled) "Turn Off" else "Turn on")
+                add(if (e.type == EpgSources.PROVIDER) "Remove (Turns It Off)" else "Remove")
             }
             Dialogs.choose(this, EpgSources.nice(e, l).first, acts) { a ->
                 var at = w
                 when (acts[a]) {
-                    "Make primary" -> { l.removeAt(w); l.add(0, e); at = 0 }
-                    "Move up" -> { l.removeAt(w); l.add(w - 1, e); at = w - 1 }
-                    "Move down" -> { l.removeAt(w); l.add(w + 1, e); at = w + 1 }
-                    "Turn off", "Turn on" -> l[w] = e.copy(enabled = !e.enabled)
+                    "Make Primary" -> { l.removeAt(w); l.add(0, e); at = 0 }
+                    "Move Up" -> { l.removeAt(w); l.add(w - 1, e); at = w - 1 }
+                    "Move Down" -> { l.removeAt(w); l.add(w + 1, e); at = w + 1 }
+                    "Turn Off", "Turn on" -> l[w] = e.copy(enabled = !e.enabled)
                     "Rename" -> {
-                        Dialogs.input(this, "Name for this guide", EpgSources.nice(e, l).first) { n ->
+                        Dialogs.input(this, "Name for This Guide", EpgSources.nice(e, l).first) { n ->
                             l[w] = e.copy(name = n.trim()); EpgSources.save(l); refresh(); manageSources(w)
                         }
                         return@choose

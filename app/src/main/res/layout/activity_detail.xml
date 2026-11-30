@@ -19,7 +19,7 @@
                     android:ellipsize="end" android:maxLines="2" android:textColor="?attr/zTextDim" android:textSize="13sp" />
                 <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="16dp" android:orientation="horizontal">
                     <Button android:id="@+id/play" style="@style/ZButton" android:text="▶  Play" />
-                    <Button android:id="@+id/restart" style="@style/ZButton" android:layout_marginStart="10dp" android:text="Start over" android:visibility="gone" />
+                    <Button android:id="@+id/restart" style="@style/ZButton" android:layout_marginStart="10dp" android:text="Start Over" android:visibility="gone" />
                     <Button android:id="@+id/fav" style="@style/ZButton" android:layout_marginStart="10dp" android:text="☆  Favourite" />
                     <Button android:id="@+id/trailer" style="@style/ZButton" android:layout_marginStart="10dp" android:text="Subtitles" />
                 </LinearLayout>

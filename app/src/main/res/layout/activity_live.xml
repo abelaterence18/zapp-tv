@@ -159,7 +159,7 @@
                     android:clipChildren="false" android:paddingTop="6dp" android:paddingBottom="6dp">
                     <LinearLayout android:id="@+id/btnLive" style="@style/ZInfoCard" android:visibility="gone">
                         <View android:layout_width="12dp" android:layout_height="12dp" android:layout_marginTop="4dp" android:background="@drawable/red_dot" />
-                        <TextView style="@style/ZInfoCardText" android:text="Back to live" />
+                        <TextView style="@style/ZInfoCardText" android:text="Back to Live" />
                     </LinearLayout>
                     <LinearLayout android:id="@+id/btnGuide" style="@style/ZInfoCard">
                         <ImageView style="@style/ZInfoCardIcon" android:src="@drawable/ic_list" />

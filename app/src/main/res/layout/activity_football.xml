@@ -7,7 +7,7 @@
         <TextView style="@style/ZTitle" android:layout_marginStart="10dp" android:text="Football" />
         <Button android:id="@+id/btnWeekend" style="@style/ZButton" android:layout_height="38dp" android:layout_marginStart="18dp" android:text="Weekend" />
         <Button android:id="@+id/btnToday" style="@style/ZButton" android:layout_height="38dp" android:layout_marginStart="8dp" android:text="Today" />
-        <Button android:id="@+id/btnWeek" style="@style/ZButton" android:layout_height="38dp" android:layout_marginStart="8dp" android:text="Next 7 days" />
+        <Button android:id="@+id/btnWeek" style="@style/ZButton" android:layout_height="38dp" android:layout_marginStart="8dp" android:text="Next 7 Days" />
         <Button android:id="@+id/btnLeagues" style="@style/ZButton" android:layout_height="38dp" android:layout_marginStart="8dp" android:text="Competitions" />
         <View android:layout_width="0dp" android:layout_height="1dp" android:layout_weight="1" />
         <TextClock style="@style/ZHeaderClock" />

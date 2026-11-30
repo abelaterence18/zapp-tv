@@ -53,7 +53,7 @@ object TrackUi {
                 refs.add(g to i)
             }
         }
-        if (extra != null) labels.add("Search subtitles online…")
+        if (extra != null) labels.add("Search Subtitles Online…")
         if (refs.isEmpty() && extra == null) { Toast.makeText(a, "No ${title.lowercase()} options in this stream", Toast.LENGTH_SHORT).show(); return }
         Dialogs.choose(a, title, labels) { w ->
             if (extra != null && w == labels.size - 1) { extra(); return@choose }
@@ -322,7 +322,7 @@ object RefreshUi {
         box.addView(bar, android.widget.LinearLayout.LayoutParams(a.dp(320), a.dp(8)).apply { topMargin = a.dp(10) })
         bar.max = 1000
         val d = AlertDialog.Builder(a).setView(box).setCancelable(false)
-            .setNegativeButton("Hide (keeps updating)", null)
+            .setNegativeButton("Hide (Keeps Updating)", null)
             .setPositiveButton("Close", null).show()
         d.getButton(android.content.DialogInterface.BUTTON_POSITIVE).visibility = android.view.View.GONE
         val t0 = System.currentTimeMillis()
