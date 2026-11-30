@@ -39,6 +39,8 @@ interface LiveDao {
     fun pageRecent(p: Long): PagingSource<Int, LiveChannel>
     @Query("SELECT l.* FROM live l INNER JOIN history h ON h.playlistId = l.playlistId AND h.itemId = l.streamId AND h.kind = 0 WHERE l.playlistId = :p ORDER BY h.updatedAt DESC LIMIT :limit")
     suspend fun recentList(p: Long, limit: Int): List<LiveChannel>
+    @Query("SELECT streamId, epgId FROM live WHERE playlistId = :p AND epgId != ''")
+    suspend fun epgLinks(p: Long): List<EpgLink>
 
     @Query("SELECT * FROM live WHERE playlistId = :p AND streamId = :id") suspend fun get(p: Long, id: String): LiveChannel?
     @Query("SELECT * FROM live WHERE playlistId = :p AND num = :num LIMIT 1") suspend fun byNum(p: Long, num: Int): LiveChannel?

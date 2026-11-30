@@ -192,3 +192,5 @@ data class LiveLite(val streamId: String, val name: String, val categoryId: Stri
 
 /** last programme start per guide channel (quick TV Guide refresh) */
 data class ChannelLast(val channelId: String, val last: Long)
+
+data class EpgLink(val streamId: String, val epgId: String)

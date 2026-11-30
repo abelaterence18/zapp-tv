@@ -31,6 +31,11 @@ abstract class AppDb : RoomDatabase() {
                 .enableMultiInstanceInvalidation()
                 .setTransactionExecutor(com.zapptv.core.Bg.dbWrites)
                 .fallbackToDestructiveMigration()
+                .addCallback(object : RoomDatabase.Callback() {
+                    override fun onOpen(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                        try { db.query("PRAGMA busy_timeout = 30000").use { it.moveToFirst() } } catch (_: Throwable) {}
+                    }
+                })
                 .build().also { inst = it }
         }
     }

@@ -151,6 +151,7 @@ object Importer {
         liveChanged = liveSig != Prefs.sig(p.id, "live") || p.liveCount == 0
         if (liveChanged) {
         stage(p.id, "Indexing live channels…")
+        val oldLinks: Map<String, String> = try { db.live().epgLinks(p.id).associate { it.streamId to it.epgId } } catch (_: Exception) { emptyMap() }
         db.withTransaction {
             db.live().clear(p.id)
             val counts = HashMap<String, Int>()
@@ -165,12 +166,12 @@ object Importer {
                 batch.add(
                     LiveChannel(
                         p.id, id, o["num"]?.toIntOrNull() ?: (idx + 1), name, Norm.searchKey(name),
-                        o["stream_icon"].orEmpty(), cat, o["epg_channel_id"].orEmpty().trim(), "",
+                        o["stream_icon"].orEmpty(), cat, o["epg_channel_id"].orEmpty().trim(), oldLinks[id] ?: "",
                         o["tv_archive"]?.toIntOrNull() ?: 0, "", idx
                     )
                 )
                 idx++
-                if (batch.size >= BATCH) { db.live().insertAll(batch); batch.clear(); kotlinx.coroutines.delay(com.zapptv.core.Bg.breather) }
+                if (batch.size >= BATCH) { db.live().insertAll(batch); batch.clear() }
             }
             if (batch.isNotEmpty()) db.live().insertAll(batch)
             liveCount = idx
@@ -203,7 +204,7 @@ object Importer {
                     )
                 )
                 idx++
-                if (batch.size >= BATCH) { db.movies().insertAll(batch); batch.clear(); kotlinx.coroutines.delay(com.zapptv.core.Bg.breather) }
+                if (batch.size >= BATCH) { db.movies().insertAll(batch); batch.clear() }
             }
             if (batch.isNotEmpty()) db.movies().insertAll(batch)
             movieCount = idx
@@ -236,7 +237,7 @@ object Importer {
                     )
                 )
                 idx++
-                if (batch.size >= BATCH) { db.series().insertAll(batch); batch.clear(); kotlinx.coroutines.delay(com.zapptv.core.Bg.breather) }
+                if (batch.size >= BATCH) { db.series().insertAll(batch); batch.clear() }
             }
             if (batch.isNotEmpty()) db.series().insertAll(batch)
             seriesCount = idx
@@ -389,6 +390,7 @@ object Importer {
             return id
         }
 
+        val m3uLinks: Map<String, String> = try { db.live().epgLinks(p.id).associate { it.streamId to it.epgId } } catch (_: Exception) { emptyMap() }
         db.withTransaction {
             db.live().clear(p.id); db.movies().clear(p.id); db.series().clear(p.id); db.series().clearEpisodes(p.id)
             val lb = ArrayList<LiveChannel>(BATCH); val mb = ArrayList<Movie>(BATCH)
@@ -455,17 +457,18 @@ object Importer {
                         else -> {
                             val cat = catFor(Kind.LIVE, grp)
                             val num = attrs["tvg-chno"]?.toIntOrNull() ?: (liveIdx + 1)
+                            val lid = if (idMatch != null) sid else md5(url)
                             lb.add(
                                 LiveChannel(
-                                    p.id, if (idMatch != null) sid else md5(url), num, title, Norm.searchKey(title), logo, cat,
-                                    attrs["tvg-id"].orEmpty().trim(), "", if (attrs.containsKey("catchup")) 1 else 0, tUrl, liveIdx++
+                                    p.id, lid, num, title, Norm.searchKey(title), logo, cat,
+                                    attrs["tvg-id"].orEmpty().trim(), m3uLinks[lid] ?: "", if (attrs.containsKey("catchup")) 1 else 0, tUrl, liveIdx++
                                 )
                             )
                         }
                     }
-                    if (lb.size >= BATCH) { db.live().insertAll(lb); lb.clear(); kotlinx.coroutines.delay(com.zapptv.core.Bg.breather) }
-                    if (mb.size >= BATCH) { db.movies().insertAll(mb); mb.clear(); kotlinx.coroutines.delay(com.zapptv.core.Bg.breather) }
-                    if (sb.size >= BATCH) { db.series().insertAll(sb); sb.clear(); kotlinx.coroutines.delay(com.zapptv.core.Bg.breather) }
+                    if (lb.size >= BATCH) { db.live().insertAll(lb); lb.clear() }
+                    if (mb.size >= BATCH) { db.movies().insertAll(mb); mb.clear() }
+                    if (sb.size >= BATCH) { db.series().insertAll(sb); sb.clear() }
                     if (eb.size >= BATCH) { db.series().insertEpisodes(eb); eb.clear() }
                 }
             }
