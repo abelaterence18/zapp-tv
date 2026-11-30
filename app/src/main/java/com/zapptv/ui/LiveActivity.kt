@@ -512,7 +512,7 @@ class LiveActivity : BaseActivity() {
         chView.post {
             // keep the channel in the middle of the list, not stuck at the bottom edge
             val itemH = dp(56)
-            (chView.layoutManager as LinearLayoutManager).scrollToPositionWithOffset(pos, maxOf(0, chView.height / 2 - itemH / 2))
+            (chView.layoutManager as LinearLayoutManager).scrollToPositionWithOffset(pos, alignedTop(chView.height - chView.paddingTop - chView.paddingBottom, itemH))
         }
         chView.postDelayed({
             val vh = chView.findViewHolderForAdapterPosition(pos)
@@ -659,7 +659,7 @@ class LiveActivity : BaseActivity() {
 
     private fun updateEpgPanel(ch: LiveChannel) {
         epgJob?.cancel()
-        findViewById<TextView>(R.id.epgChannel).text = "${ch.num}   ${ch.name}"
+        findViewById<TextView>(R.id.epgChannel).text = ch.name
         findViewById<View>(R.id.epgArchive).show(CatchUp.available(ch))
         findViewById<ImageView>(R.id.epgLogo).load(ch.logo.ifEmpty { null }) { size(216, 144); scale(coil.size.Scale.FIT); precision(coil.size.Precision.INEXACT); error(R.drawable.ic_tv) }
         epgJob = lifecycleScope.launch {
@@ -1250,7 +1250,7 @@ class LiveActivity : BaseActivity() {
         val center = Runnable {
             val lm = catsView.layoutManager as LinearLayoutManager
             val rowH = catsView.getChildAt(0)?.height?.takeIf { it > 0 } ?: dp(52)
-            lm.scrollToPositionWithOffset(i, maxOf(0, catsView.height / 2 - rowH / 2))
+            lm.scrollToPositionWithOffset(i, alignedTop(catsView.height - catsView.paddingTop - catsView.paddingBottom, rowH))
         }
         // once now and once after the menu has finished its layout (the list changes height when the header appears)
         catsView.post(center)
@@ -1269,10 +1269,10 @@ class LiveActivity : BaseActivity() {
             val rowH = catsView.getChildAt(0)?.height?.takeIf { it > 0 } ?: dp(52)
             val v = lm.findViewByPosition(i)
             val mid = catsView.height / 2
-            if (v != null && kotlin.math.abs((v.top + v.bottom) / 2 - mid) <= rowH / 2) {
+            if (v != null && v.top - catsView.paddingTop == alignedTop(catsView.height - catsView.paddingTop - catsView.paddingBottom, rowH)) {
                 lm.holdUntil = System.currentTimeMillis() + 300; v.requestFocus()
             } else {
-                lm.scrollToPositionWithOffset(i, maxOf(0, mid - rowH / 2))
+                lm.scrollToPositionWithOffset(i, alignedTop(catsView.height - catsView.paddingTop - catsView.paddingBottom, rowH))
                 catsView.post { lm.holdUntil = System.currentTimeMillis() + 300; catsView.findViewHolderForAdapterPosition(i)?.itemView?.requestFocus() }
             }
             if (wasHidden) catsView.post { catsView.animate().alpha(1f).setDuration(110).withLayer().start() }
