@@ -154,9 +154,16 @@ object PlayerHub {
 
     fun attach(view: androidx.media3.ui.PlayerView) {
         val p = player()
-        if (view.player !== p) view.player = p
+        val moved = view.player !== p
+        if (moved) view.player = p
+        val prev = attached?.get()
         attached = java.lang.ref.WeakReference(view)
-        expectFrame()
+        expectFrame(newStream = false)   // same stream: keep its known frame rate for the frozen-picture check
+        // boxes with fragile video drivers (Safe Video Switching): a live stream that moves to another screen
+        // is opened again on that screen – otherwise the first picture can stay frozen while the sound plays
+        if (Prefs.safeVideoSwitch && isLive && current != null && (moved || prev !== view)) {
+            handler.postDelayed({ if (attached?.get() === view) { blackFixes = 0; reopen() } }, 150)
+        }
     }
 
     /** Gives the video view a fresh connection to the decoder: some boxes keep the sound but show black after a reconnect. */
@@ -190,10 +197,11 @@ object PlayerHub {
 
     private var renderedAtExpect = -1L
 
-    private fun expectFrame() {
+    private fun expectFrame(newStream: Boolean = true) {
         renderedAtExpect = try { exo?.videoDecoderCounters?.let { it.ensureUpdated(); it.renderedOutputBufferCount.toLong() } ?: -1L } catch (_: Throwable) { -1L }
         lastRendered = -1L; renderedAt = System.currentTimeMillis()
-        measuredFps = 0; fpsFrames = -1; frameSeen = false; frameWaitSince = System.currentTimeMillis(); blackFixes = 0; ensureWatchdog() }
+        if (newStream) measuredFps = 0
+        fpsFrames = -1; frameSeen = false; frameWaitSince = System.currentTimeMillis(); blackFixes = 0; ensureWatchdog() }
 
     private fun hasVideo(p: ExoPlayer) = try { p.currentTracks.isTypeSelected(C.TRACK_TYPE_VIDEO) } catch (_: Exception) { false }
 
