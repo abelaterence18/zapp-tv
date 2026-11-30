@@ -299,33 +299,16 @@ class HomeActivity : BaseActivity() {
         }
     }
 
-    // spinner + progress bar run on the render thread: smooth even while an update keeps the box busy
+    // spinner runs on the render thread: smooth even while an update keeps the box busy
     private var spinning = false
-    private var barJob: kotlinx.coroutines.Job? = null
     private fun spinOnce(v: View) {
         if (!spinning) { v.animate().cancel(); v.rotation = 0f; return }
         v.animate().rotationBy(360f).setDuration(1000).setInterpolator(android.view.animation.LinearInterpolator()).withEndAction { spinOnce(v) }.start()
     }
     private fun setSpinning(on: Boolean) {
-        val v = findViewById<View>(R.id.refreshBtn)
-        val bar = findViewById<android.widget.ProgressBar>(R.id.updateBar)
         if (on == spinning) return
         spinning = on
-        if (on) {
-            spinOnce(v)
-            bar.isIndeterminate = true; bar.show(true)
-            barJob?.cancel()
-            barJob = lifecycleScope.launch {
-                while (true) {
-                    val f = if (!Importer.state.value.running && EpgImporter.state.value.running) EpgImporter.progress else -1f
-                    if (f >= 0f) { if (bar.isIndeterminate) bar.isIndeterminate = false; bar.progress = (f * 1000).toInt() }
-                    else if (!bar.isIndeterminate) bar.isIndeterminate = true
-                    kotlinx.coroutines.delay(400)
-                }
-            }
-        } else {
-            barJob?.cancel(); bar.show(false)
-        }
+        if (on) spinOnce(findViewById(R.id.refreshBtn))
     }
 
     private fun switchPlaylist() {

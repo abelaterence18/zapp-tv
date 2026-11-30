@@ -3,7 +3,8 @@
     android:layout_width="match_parent" android:layout_height="222dp" android:layout_margin="5dp"
     android:background="@drawable/focus_card" android:focusable="true" android:stateListAnimator="@animator/focus_lift" android:clickable="true"
     android:orientation="vertical" android:padding="4dp">
-    <FrameLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1">
+    <FrameLayout android:id="@+id/posterFrame" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"
+        android:background="@drawable/poster_clip">
         <ImageView android:id="@+id/img" android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="centerCrop" />
         <TextView android:id="@+id/rating" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_gravity="top|end"
             android:layout_margin="4dp" android:background="@drawable/badge_bg" android:paddingStart="5dp" android:paddingEnd="5dp"

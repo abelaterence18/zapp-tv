@@ -48,11 +48,15 @@ object Importer {
     /** false when the channel list was identical to last time (TV Guide links are still valid) */
     @Volatile private var liveChanged = true
 
+    /** when the running update started (0 = idle) – the refresh window counts from here */
+    @Volatile var runningSince = 0L
+
     private fun stage(pid: Long, s: String) { _state.value = ImportState(true, pid, s) }
 
     suspend fun refresh(ctx: Context, playlistId: Long): Result<Unit> = withContext(com.zapptv.core.Bg.io) {
         Prefs.resumePlaylist = true
-        try { refreshInner(ctx, playlistId) } finally { Prefs.resumePlaylist = false }
+        if (runningSince == 0L) runningSince = System.currentTimeMillis()
+        try { refreshInner(ctx, playlistId) } finally { Prefs.resumePlaylist = false; runningSince = 0L }
     }
 
     private suspend fun refreshInner(ctx: Context, playlistId: Long): Result<Unit> = withContext(com.zapptv.core.Bg.io) {

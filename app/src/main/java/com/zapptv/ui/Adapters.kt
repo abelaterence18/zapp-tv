@@ -19,6 +19,8 @@ class PosterVH(v: View) : RecyclerView.ViewHolder(v) {
     val img: ImageView = v.findViewById(R.id.img)
     val name: TextView = v.findViewById(R.id.name)
     val rating: TextView = v.findViewById(R.id.rating)
+    // rounded picture corners: nothing pokes out of the highlight frame
+    init { v.findViewById<View>(R.id.posterFrame)?.clipToOutline = true }
 }
 
 /** Paged poster grid that only ever holds the visible page in memory. */

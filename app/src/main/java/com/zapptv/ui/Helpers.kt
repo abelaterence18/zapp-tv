@@ -15,6 +15,7 @@ import com.zapptv.backup.Backup
 import com.zapptv.core.Norm
 import com.zapptv.data.EpgOverride
 import com.zapptv.data.Importer
+import com.zapptv.data.Scheduler
 import com.zapptv.data.LiveChannel
 import com.zapptv.data.Playlist
 import com.zapptv.data.Repo
@@ -309,7 +310,8 @@ object RefreshUi {
     fun run(a: BaseActivity, playlist: Boolean = true, guide: Boolean = true) {
         val pad = a.dp(22)
         val box = android.widget.LinearLayout(a).apply { orientation = android.widget.LinearLayout.VERTICAL; setPadding(pad, pad, pad, a.dp(8)); gravity = android.view.Gravity.CENTER_HORIZONTAL }
-        val spinner = android.widget.ProgressBar(a).apply { isIndeterminate = true }
+        // one static icon instead of a second spinner: less to draw while the box is busy updating
+        val spinner = android.widget.ImageView(a).apply { setImageResource(R.drawable.ic_refresh); alpha = 0.9f }
         val done = android.widget.TextView(a).apply { text = "✓"; textSize = 46f; setTextColor(0xFF4CAF50.toInt()); visibility = android.view.View.GONE; gravity = android.view.Gravity.CENTER }
         val title = android.widget.TextView(a).apply { text = "Updating…"; textSize = 20f; setTextColor(0xFFFFFFFF.toInt()); setPadding(0, a.dp(12), 0, a.dp(4)); gravity = android.view.Gravity.CENTER }
         val stage = android.widget.TextView(a).apply { text = "Starting"; textSize = 14f; setTextColor(0xFFB0BEC5.toInt()); gravity = android.view.Gravity.CENTER; minLines = 3 }
@@ -326,14 +328,19 @@ object RefreshUi {
         val watch = a.lifecycleScope.launch {
             while (true) {
                 val p = Importer.state.value; val g = EpgImporter.state.value
-                val secs = (System.currentTimeMillis() - t0) / 1000
-                val txt = (if (p.running) p.stage else if (g.running) g.stage else "Working…") + "\n${secs}s"
+                // time since the update itself started (not since this window was opened)
+                val since = listOf(Importer.runningSince, EpgImporter.runningSince).filter { it > 0 }.minOrNull() ?: t0
+                val secs = (System.currentTimeMillis() - since) / 1000
+                val time = if (secs >= 60) "${secs / 60} min ${secs % 60} s" else "$secs s"
+                val f0 = if (!p.running && g.running) EpgImporter.progress else -1f
+                val pct = if (f0 >= 0f) "  •  ${(f0 * 100).toInt()}%" else ""
+                val txt = (if (p.running) "Playlist: ${p.stage}" else if (g.running) "TV Guide: ${g.stage}" else "Working…") + "\n$time$pct"
                 if (stage.text.toString() != txt) stage.text = txt
                 // real percentage while the guide is read; the animated bar otherwise
                 val f = if (!p.running && g.running) EpgImporter.progress else -1f
                 if (f >= 0f) { if (bar.isIndeterminate) bar.isIndeterminate = false; bar.progress = (f * 1000).toInt() }
                 else if (!bar.isIndeterminate) bar.isIndeterminate = true
-                kotlinx.coroutines.delay(500)
+                kotlinx.coroutines.delay(1000)
             }
         }
         val ctx = a.applicationContext
@@ -352,6 +359,8 @@ object RefreshUi {
                 }
             }
             if (guide) { val r = EpgImporter.importAll(ctx); if (r.isFailure) err += "TV Guide: ${r.exceptionOrNull()?.message}\n" }
+            // a manual update counts as the latest one: the automatic schedule starts again from now
+            if (playlist) try { Scheduler.restartFromNow(ctx) } catch (_: Exception) {}
             val pl = Repo.active()
             val summary = buildString {
                 if (pl != null) append("${"%,d".format(pl.liveCount)} channels • ${"%,d".format(pl.movieCount)} movies • ${"%,d".format(pl.seriesCount)} series\n")

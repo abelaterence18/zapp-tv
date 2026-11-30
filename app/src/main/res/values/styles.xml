@@ -10,7 +10,7 @@
         <item name="android:paddingStart">22dp</item>
         <item name="android:paddingEnd">22dp</item>
         <item name="android:focusable">true</item>
-        <item name="android:stateListAnimator">@animator/focus_lift_small</item>
+        <item name="android:stateListAnimator">@null</item>
     </style>
     <style name="ZLabel">
         <item name="android:layout_width">wrap_content</item>

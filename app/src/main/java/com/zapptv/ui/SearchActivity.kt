@@ -36,7 +36,7 @@ class SearchActivity : BaseActivity() {
         var items: List<Item> = emptyList()
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
             val v = LayoutInflater.from(parent.context).inflate(layout, parent, false)
-            if (layout == R.layout.item_poster) v.layoutParams = v.layoutParams.apply { width = dp(132) }
+            if (layout == R.layout.item_poster) { v.layoutParams = v.layoutParams.apply { width = dp(132) }; v.findViewById<View>(R.id.posterFrame)?.clipToOutline = true }
             return object : RecyclerView.ViewHolder(v) {}
         }
         override fun getItemCount() = items.size

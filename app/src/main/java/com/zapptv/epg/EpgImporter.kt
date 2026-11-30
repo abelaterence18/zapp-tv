@@ -45,6 +45,7 @@ object EpgImporter {
         EpgSources.list().filter { it.type == EpgSources.URL }.map { it.value }.toMutableList()
 
     /** 0..1 while programmes are read (for a real progress bar), -1 when unknown. Polled by the UI, never pushed. */
+    @Volatile var runningSince = 0L
     @Volatile var progress = -1f
         private set
     @Volatile private var readBytes = 0L
@@ -72,7 +73,8 @@ object EpgImporter {
      */
     suspend fun importAll(ctx: Context, force: Boolean = false): Result<Int> = withContext(com.zapptv.core.Bg.io) {
         Prefs.resumeEpg = true
-        try { importAllInner(ctx, force) } finally { Prefs.resumeEpg = false }
+        runningSince = System.currentTimeMillis()
+        try { importAllInner(ctx, force) } finally { Prefs.resumeEpg = false; runningSince = 0L }
     }
 
     private suspend fun importAllInner(ctx: Context, force: Boolean): Result<Int> = withContext(com.zapptv.core.Bg.io) {

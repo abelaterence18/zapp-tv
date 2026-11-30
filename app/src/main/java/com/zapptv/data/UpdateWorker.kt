@@ -18,6 +18,11 @@ import java.util.concurrent.TimeUnit
 
 class UpdateWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
     override suspend fun doWork(): Result {
+        // already updated recently (by hand or at start-up): skip this round
+        if (Prefs.updateMode != 1) {
+            val list = Repo.db.playlists().all()
+            if (list.isNotEmpty() && list.all { System.currentTimeMillis() - it.lastUpdated < Scheduler.intervalMs() - java.util.concurrent.TimeUnit.HOURS.toMillis(1) }) return Result.success()
+        }
         return try {
             kotlinx.coroutines.coroutineScope {
                 if (Prefs.updateEpgToo) launch { EpgImporter.prefetch(applicationContext) }
@@ -59,6 +64,15 @@ object Scheduler {
                 .setConstraints(constraints).build()
         }
         wm.enqueueUniquePeriodicWork(PERIODIC, ExistingPeriodicWorkPolicy.UPDATE, req)
+    }
+
+    /** After a manual update the next automatic one is a full interval later (fixed-time schedules keep their time). */
+    fun restartFromNow(ctx: Context) {
+        if (Prefs.updateMode == 1) return
+        val h = Prefs.updateHours.toLong().coerceAtLeast(1)
+        val constraints = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
+        val req = PeriodicWorkRequestBuilder<UpdateWorker>(h, TimeUnit.HOURS).setInitialDelay(h, TimeUnit.HOURS).setConstraints(constraints).build()
+        WorkManager.getInstance(ctx).enqueueUniquePeriodicWork(PERIODIC, ExistingPeriodicWorkPolicy.CANCEL_AND_REENQUEUE, req)
     }
 
     fun runNow(ctx: Context) {
