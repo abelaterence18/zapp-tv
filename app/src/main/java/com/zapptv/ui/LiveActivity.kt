@@ -591,7 +591,7 @@ class LiveActivity : BaseActivity() {
         ch ?: return
         if (mode == BROWSE || mode == GUIDE) return
         infoBar.show(true)
-        findViewById<TextView>(R.id.infoName).text = "${ch.num}   ${ch.name}"
+        findViewById<TextView>(R.id.infoName).text = ch.name
         findViewById<View>(R.id.infoArchive).show(CatchUp.available(ch))
         if (!panelOpen) findViewById<View>(R.id.infoMore).show(false)
         findViewById<ImageView>(R.id.infoLogo).load(ch.logo.ifEmpty { null }) { size(300, 184); scale(coil.size.Scale.FIT); precision(coil.size.Precision.INEXACT); error(R.drawable.ic_tv) }
@@ -780,7 +780,7 @@ class LiveActivity : BaseActivity() {
 
     private fun scheduleHide() {
         infoHide?.cancel()
-        infoHide = lifecycleScope.launch { delay(if (panelOpen) 12_000 else 4500); closePanel(); infoBar.show(false) }
+        infoHide = lifecycleScope.launch { delay(if (panelOpen) 10_000 else 4500); closePanel(); infoBar.show(false) }
     }
 
     private var backLongDone = false
@@ -895,7 +895,7 @@ class LiveActivity : BaseActivity() {
                 val v = layoutInflater.inflate(R.layout.item_recent_card, row, false)
                 v.findViewById<ImageView>(R.id.logo).load(c.logo.ifEmpty { null }) { crossfade(false); size(300, 160); scale(coil.size.Scale.FIT); error(R.drawable.ic_tv) }
                 val n = EpgRepo.cachedNow(c.epgId)
-                v.findViewById<TextView>(R.id.name).text = n?.title ?: c.name
+                v.findViewById<TextView>(R.id.name).text = c.name
                 v.findViewById<TextView>(R.id.quality).apply { text = Prefs.quality(c.streamId); show(text.isNotEmpty()) }
                 v.findViewById<ProgressBar>(R.id.prog).apply { show(n != null); progress = n?.let { EpgRepo.progress(it) } ?: 0 }
                 v.setOnClickListener {

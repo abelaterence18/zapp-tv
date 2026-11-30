@@ -144,7 +144,7 @@
         <item name="android:textStyle">bold</item>
     </style>
     <style name="ZInfoCard">
-        <item name="android:layout_width">104dp</item>
+        <item name="android:layout_width">136dp</item>
         <item name="android:layout_height">78dp</item>
         <item name="android:layout_marginEnd">10dp</item>
         <item name="android:background">@drawable/info_card_bg</item>
