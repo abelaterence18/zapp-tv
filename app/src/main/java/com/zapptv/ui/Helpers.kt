@@ -316,11 +316,10 @@ object RefreshUi {
         val done = android.widget.TextView(a).apply { text = "✓"; textSize = 46f; setTextColor(0xFF4CAF50.toInt()); visibility = android.view.View.GONE; gravity = android.view.Gravity.CENTER }
         val title = android.widget.TextView(a).apply { text = "Updating…"; textSize = 20f; setTextColor(0xFFFFFFFF.toInt()); setPadding(0, a.dp(12), 0, a.dp(4)); gravity = android.view.Gravity.CENTER }
         val stage = android.widget.TextView(a).apply { text = "Starting"; textSize = 14f; setTextColor(0xFFB0BEC5.toInt()); gravity = android.view.Gravity.CENTER; minLines = 3 }
-        val bar = android.widget.ProgressBar(a, null, android.R.attr.progressBarStyleHorizontal).apply { isIndeterminate = true }
+        val bar = SmoothBar(a, a.attrColor(com.zapptv.R.attr.zAccent))
         box.addView(spinner, a.dp(64), a.dp(64)); box.addView(done)
         box.addView(title); box.addView(stage)
-        box.addView(bar, android.widget.LinearLayout.LayoutParams(a.dp(320), a.dp(8)).apply { topMargin = a.dp(10) })
-        bar.max = 1000
+        box.addView(bar, android.widget.LinearLayout.LayoutParams(a.dp(320), a.dp(6)).apply { topMargin = a.dp(12) })
         val d = AlertDialog.Builder(a).setView(box).setCancelable(false)
             .setNegativeButton("Hide (Keeps Updating)", null)
             .setPositiveButton("Close", null).show()
@@ -339,8 +338,7 @@ object RefreshUi {
                 if (stage.text.toString() != txt) stage.text = txt
                 // real percentage while the guide is read; the animated bar otherwise
                 val f = if (!p.running && g.running) EpgImporter.progress else -1f
-                if (f >= 0f) { if (bar.isIndeterminate) bar.isIndeterminate = false; bar.progress = (f * 1000).toInt() }
-                else if (!bar.isIndeterminate) bar.isIndeterminate = true
+                bar.set(f)
                 kotlinx.coroutines.delay(1000)
             }
         }
