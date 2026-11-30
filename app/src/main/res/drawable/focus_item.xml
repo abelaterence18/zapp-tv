@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<selector xmlns:android="http://schemas.android.com/apk/res/android">
+<selector xmlns:android="http://schemas.android.com/apk/res/android" android:enterFadeDuration="70" android:exitFadeDuration="110">
     <item android:state_focused="true">
         <layer-list>
             <item><shape><solid android:color="?attr/zAccent" /><corners android:radius="10dp" /></shape></item>

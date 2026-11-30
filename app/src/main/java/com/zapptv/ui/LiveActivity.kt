@@ -162,7 +162,7 @@ class LiveActivity : BaseActivity() {
             q.clearFocus()
             chView.post { chView.getChildAt(0)?.requestFocus() }; true
         }
-        catsView.setItemViewCacheSize(20)
+        catsView.setItemViewCacheSize(20); catsView.setHasFixedSize(true)
         chView.layoutManager = CenterLayoutManager(this)
         chView.adapter = chAdapter
         chView.setHasFixedSize(true)
@@ -1495,6 +1495,7 @@ class LiveActivity : BaseActivity() {
             else {
                 h.now.text = ""; h.prog.show(false)
                 if (ch.epgId.isNotEmpty()) h.job = lifecycleScope.launch {
+                    delay(90)   // rows that fly past while scrolling fast are not looked up: every frame stays light
                     val n = EpgRepo.upcoming(ch.epgId).firstOrNull { it.start <= System.currentTimeMillis() }
                     if (h.itemView.getTag(R.id.name) === ch && n != null) { h.now.text = n.title; h.prog.progress = EpgRepo.progress(n); h.prog.show(true) }
                 }

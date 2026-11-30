@@ -21,6 +21,7 @@ class CenterLayoutManager(ctx: Context) : LinearLayoutManager(ctx) {
     var holdUntil = 0L
     private var lastMove = 0L
     private val decel = android.view.animation.DecelerateInterpolator(1.6f)
+    private val linear = android.view.animation.LinearInterpolator()
     override fun requestChildRectangleOnScreen(parent: RecyclerView, child: View, rect: Rect, immediate: Boolean, focusedChildVisible: Boolean): Boolean {
         val dy = (child.top + child.height / 2) - parent.height / 2
         if (dy == 0) return false
@@ -31,9 +32,13 @@ class CenterLayoutManager(ctx: Context) : LinearLayoutManager(ctx) {
             // never scroll in the middle of a layout pass (RecyclerView restoring focus): do it right after
             parent.isComputingLayout -> parent.post { parent.scrollBy(0, (child.top + child.height / 2) - parent.height / 2) }
             immediate || now < snapUntil -> parent.scrollBy(0, dy)
-            // remote key held down / pressed quickly: jump row by row, a glide would fall behind and stutter
-            now - lastMove < 140 || parent.scrollState != RecyclerView.SCROLL_STATE_IDLE -> { parent.stopScroll(); parent.scrollBy(0, dy) }
-            else -> parent.smoothScrollBy(0, dy, decel, 130)
+            // key held down / pressed quickly: one continuous glide at even speed, each step blending into the next
+            // (a new smooth scroll starts from where the running one is, so the motion never stops or jumps)
+            now - lastMove < 220 -> {
+                val gap = (now - lastMove).coerceIn(50, 160).toInt()
+                parent.smoothScrollBy(0, dy, linear, (gap * 1.15f).toInt())
+            }
+            else -> parent.smoothScrollBy(0, dy, decel, 170)
         }
         lastMove = now
         return true
