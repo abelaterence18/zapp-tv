@@ -150,10 +150,20 @@ object PlayerHub {
     private var blackFixes = 0
 
     /** Connects a screen's video view to the shared player and starts watching for a first frame. */
+    private var attached: java.lang.ref.WeakReference<androidx.media3.ui.PlayerView>? = null
+
     fun attach(view: androidx.media3.ui.PlayerView) {
         val p = player()
         if (view.player !== p) view.player = p
+        attached = java.lang.ref.WeakReference(view)
         expectFrame()
+    }
+
+    /** Gives the video view a fresh connection to the decoder: some boxes keep the sound but show black after a reconnect. */
+    private fun reconnectView() {
+        val v = attached?.get() ?: return
+        val p = exo ?: return
+        if (v.player === p && v.isAttachedToWindow) { v.player = null; v.player = p }
     }
 
     // measured frame rate (most live streams do not announce it): decoded frames per second over a few seconds
@@ -231,11 +241,13 @@ object PlayerHub {
         retryPending = false
         val p = exo ?: return@Runnable
         val item = current ?: return@Runnable
+        reconnectView()
         if (isLive) p.setMediaItem(item) else p.setMediaItem(item, lastPos)
         p.prepare()
         p.playWhenReady = true
         bufferingSince = System.currentTimeMillis()
-        frameSeen = false; frameWaitSince = bufferingSince
+        frameSeen = false; frameWaitSince = bufferingSince; blackFixes = 0
+        renderedAtExpect = 0   // a new decoder counts its frames from zero
     }
 
     /** Re-opens the same stream without the "reconnecting" message (used by the black-picture guard). */
@@ -243,6 +255,8 @@ object PlayerHub {
         val p = exo ?: return
         val item = current ?: return
         val keep = blackFixes
+        reconnectView()
+        renderedAtExpect = 0
         if (isLive) p.setMediaItem(item) else p.setMediaItem(item, p.currentPosition)
         p.prepare(); p.playWhenReady = true
         frameSeen = false; blackFixes = keep

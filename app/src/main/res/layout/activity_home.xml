@@ -108,4 +108,8 @@
         <TextView android:id="@+id/statusLine" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginStart="10dp"
             android:layout_weight="1" android:singleLine="true" android:ellipsize="end" android:textColor="?attr/zTextDim" android:textSize="12sp" />
     </LinearLayout>
+    <!-- update progress (real percentage while the guide loads) -->
+    <ProgressBar android:id="@+id/updateBar" style="?android:attr/progressBarStyleHorizontal" android:layout_width="match_parent"
+        android:layout_height="4dp" android:layout_marginTop="8dp" android:indeterminate="true" android:max="1000"
+        android:indeterminateTint="#FF22C55E" android:progressDrawable="@drawable/progress_update" android:visibility="gone" />
 </LinearLayout>

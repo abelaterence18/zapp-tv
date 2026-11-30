@@ -21,8 +21,8 @@ object Bg {
     }
     private val cores = Runtime.getRuntime().availableProcessors()
     /** parsing / downloads: leave at least one core free for the UI and decoder */
-    val executor = Executors.newFixedThreadPool(maxOf(2, minOf(4, cores - 1)), factory("zapp-bg"))
+    val executor = Executors.newFixedThreadPool(if (cores <= 4) 2 else 3, factory("zapp-bg"))
     val io = executor.asCoroutineDispatcher()
     /** Room writes (single serial lane is enough) */
-    val dbWrites = Executors.newFixedThreadPool(2, factory("zapp-db"))
+    val dbWrites = Executors.newFixedThreadPool(1, factory("zapp-db"))
 }

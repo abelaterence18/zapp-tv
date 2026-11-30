@@ -264,7 +264,10 @@ object EpgImporter {
                 } else if (ev == XmlPullParser.END_TAG && keep && p.name == "programme") {
                     batch.add(EpgProgramme(0, ch, start, stop, title, desc))
                     count++
-                    if (batch.size >= 4000) { db.epg().insertProgrammes(batch); batch = ArrayList(4000) }
+                    if (batch.size >= 4000) {
+                        db.epg().insertProgrammes(batch); batch = ArrayList(4000)
+                        kotlinx.coroutines.delay(12)   // breather: the screen and the video get the CPU first
+                    }
                     keep = false
                 }
                 ev = p.next()

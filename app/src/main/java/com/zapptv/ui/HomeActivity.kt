@@ -94,12 +94,13 @@ class HomeActivity : BaseActivity() {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 Importer.state.combine(EpgImporter.state) { a, b -> a to b }.collect { (a, b) ->
-                    status.text = when {
+                    val txt = when {
                         a.running -> "⟳ ${a.stage}"
                         b.running -> "⟳ ${b.stage}"
                         a.error.isNotEmpty() && a.finishedAt > 0 -> "Playlist update failed: ${a.error}"
                         else -> statusIdle()
                     }
+                    if (status.text.toString() != txt) status.text = txt
                     setSpinning(a.running || b.running)
                     if (!a.running && a.finishedAt > lastFinish) { lastFinish = a.finishedAt; loadInfo() }
                 }
@@ -298,13 +299,33 @@ class HomeActivity : BaseActivity() {
         }
     }
 
-    private var spin: android.animation.ObjectAnimator? = null
+    // spinner + progress bar run on the render thread: smooth even while an update keeps the box busy
+    private var spinning = false
+    private var barJob: kotlinx.coroutines.Job? = null
+    private fun spinOnce(v: View) {
+        if (!spinning) { v.animate().cancel(); v.rotation = 0f; return }
+        v.animate().rotationBy(360f).setDuration(1000).setInterpolator(android.view.animation.LinearInterpolator()).withEndAction { spinOnce(v) }.start()
+    }
     private fun setSpinning(on: Boolean) {
         val v = findViewById<View>(R.id.refreshBtn)
-        if (on && spin == null) spin = android.animation.ObjectAnimator.ofFloat(v, "rotation", 0f, 360f).apply {
-            duration = 1100; repeatCount = android.animation.ValueAnimator.INFINITE; interpolator = android.view.animation.LinearInterpolator(); start()
+        val bar = findViewById<android.widget.ProgressBar>(R.id.updateBar)
+        if (on == spinning) return
+        spinning = on
+        if (on) {
+            spinOnce(v)
+            bar.isIndeterminate = true; bar.show(true)
+            barJob?.cancel()
+            barJob = lifecycleScope.launch {
+                while (true) {
+                    val f = if (!Importer.state.value.running && EpgImporter.state.value.running) EpgImporter.progress else -1f
+                    if (f >= 0f) { if (bar.isIndeterminate) bar.isIndeterminate = false; bar.progress = (f * 1000).toInt() }
+                    else if (!bar.isIndeterminate) bar.isIndeterminate = true
+                    kotlinx.coroutines.delay(400)
+                }
+            }
+        } else {
+            barJob?.cancel(); bar.show(false)
         }
-        if (!on) { spin?.cancel(); spin = null; v.rotation = 0f }
     }
 
     private fun switchPlaylist() {
