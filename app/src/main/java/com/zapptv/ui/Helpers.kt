@@ -311,7 +311,7 @@ object RefreshUi {
         val pad = a.dp(22)
         val box = android.widget.LinearLayout(a).apply { orientation = android.widget.LinearLayout.VERTICAL; setPadding(pad, pad, pad, a.dp(8)); gravity = android.view.Gravity.CENTER_HORIZONTAL }
         // one static icon instead of a second spinner: less to draw while the box is busy updating
-        val spinner = android.widget.ImageView(a).apply { setImageResource(R.drawable.ic_refresh); alpha = 0.9f }
+        val spinner = android.widget.ImageView(a).apply { setImageResource(com.zapptv.R.drawable.ic_refresh); alpha = 0.9f }
         val done = android.widget.TextView(a).apply { text = "✓"; textSize = 46f; setTextColor(0xFF4CAF50.toInt()); visibility = android.view.View.GONE; gravity = android.view.Gravity.CENTER }
         val title = android.widget.TextView(a).apply { text = "Updating…"; textSize = 20f; setTextColor(0xFFFFFFFF.toInt()); setPadding(0, a.dp(12), 0, a.dp(4)); gravity = android.view.Gravity.CENTER }
         val stage = android.widget.TextView(a).apply { text = "Starting"; textSize = 14f; setTextColor(0xFFB0BEC5.toInt()); gravity = android.view.Gravity.CENTER; minLines = 3 }
