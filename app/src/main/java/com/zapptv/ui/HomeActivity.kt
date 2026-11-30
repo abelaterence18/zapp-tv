@@ -53,6 +53,18 @@ class HomeActivity : BaseActivity() {
             }
             clipToOutline = true
         }
+        // Movies / Series cards: a soft lift drawn by the render thread from a cached image of the card
+        // (no shadow recalculation, no redraw of the posters per frame) – fluid even on slow boxes
+        for (id in intArrayOf(R.id.tileMovies, R.id.tileSeries)) {
+            val card = findViewById<View>(id)
+            card.stateListAnimator = null
+            card.setOnFocusChangeListener { v, has ->
+                v.animate().cancel()
+                v.animate().scaleX(if (has) 1.035f else 1f).scaleY(if (has) 1.035f else 1f)
+                    .setDuration(if (has) 180L else 150L).setInterpolator(android.view.animation.DecelerateInterpolator(1.5f))
+                    .withLayer().start()
+            }
+        }
         findViewById<View>(R.id.tileMovies).setOnClickListener { startActivity(Intent(this, VodActivity::class.java).putExtra("kind", Kind.MOVIE)) }
         findViewById<View>(R.id.tileSeries).setOnClickListener { startActivity(Intent(this, VodActivity::class.java).putExtra("kind", Kind.SERIES)) }
         findViewById<View>(R.id.footballBtn).setOnClickListener { startActivity(Intent(this, FootballActivity::class.java)) }
