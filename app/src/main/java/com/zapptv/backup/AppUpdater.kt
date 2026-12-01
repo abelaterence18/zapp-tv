@@ -17,12 +17,31 @@ import java.io.File
 object AppUpdater {
     data class Release(val versionCode: Int, val name: String, val apkUrl: String, val notes: String)
 
-    suspend fun latest(): Release? = withContext(Dispatchers.IO) {
-        try {
+    /**
+     * Newest release. GitHub's API answers only 60 questions an hour per home connection (boxes restarted often,
+     * or several boxes at home, run out), so when it refuses, the public release page is asked instead – it has no limit.
+     */
+    suspend fun latest(): Release? = withContext(Dispatchers.IO) { fromApi() ?: fromPage() }
+
+    private fun fromPage(): Release? = try {
+        val noRedirect = Net.client.newBuilder().followRedirects(false).followSslRedirects(false).build()
+        val req = okhttp3.Request.Builder().url("https://github.com/${BuildConfig.REPO_SLUG}/releases/latest").header("User-Agent", "ZappTV").head().build()
+        noRedirect.newCall(req).execute().use { r ->
+            // ".../releases/tag/v1.0.89"
+            val loc = r.header("Location").orEmpty()
+            val tag = loc.substringAfter("/releases/tag/", "").substringBefore('?')
+            val code = Regex("""(\d+)$""").find(tag)?.groupValues?.get(1)?.toIntOrNull()
+            if (tag.isEmpty() || code == null) null
+            else Release(code, "Zapp ${tag.removePrefix("v")}", "https://github.com/${BuildConfig.REPO_SLUG}/releases/download/$tag/ZappTV.apk", "")
+        }
+    } catch (_: Exception) { null }
+
+    private fun fromApi(): Release? {
+        return try {
             val o = JSONObject(Net.getString("https://api.github.com/repos/${BuildConfig.REPO_SLUG}/releases/latest?nocache=${System.currentTimeMillis()}"))
             val tag = o.optString("tag_name")
-            val code = Regex("""(\d+)$""").find(tag)?.groupValues?.get(1)?.toIntOrNull() ?: return@withContext null
-            val assets = o.optJSONArray("assets") ?: return@withContext null
+            val code = Regex("""(\d+)$""").find(tag)?.groupValues?.get(1)?.toIntOrNull() ?: return null
+            val assets = o.optJSONArray("assets") ?: return null
             var url = ""
             for (i in 0 until assets.length()) {
                 val a = assets.getJSONObject(i)
