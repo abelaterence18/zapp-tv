@@ -32,7 +32,7 @@ object AppUpdater {
             val tag = loc.substringAfter("/releases/tag/", "").substringBefore('?')
             val code = Regex("""(\d+)$""").find(tag)?.groupValues?.get(1)?.toIntOrNull()
             if (tag.isEmpty() || code == null) null
-            else Release(code, "Zapp ${tag.removePrefix("v")}", "https://github.com/${BuildConfig.REPO_SLUG}/releases/download/$tag/ZappTV.apk", "")
+            else Release(code, "Zapp ${tag.removePrefix("v").substringBefore("-b")}", "https://github.com/${BuildConfig.REPO_SLUG}/releases/download/$tag/ZappTV.apk", "")
         }
     } catch (_: Exception) { null }
 

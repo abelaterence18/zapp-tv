@@ -311,6 +311,8 @@ class HomeActivity : BaseActivity() {
             }
             val conn = if (p.maxConn > 0) "  •  ${p.maxConn} connection${if (p.maxConn == 1) "" else "s"}" else ""
             plInfo.text = exp + conn
+            // the playlist box only ever grows while this screen is open, so the buttons beside it never jump
+            findViewById<View>(R.id.accountBtn).let { b -> b.post { b.minimumWidth = maxOf(b.minimumWidth, b.width) } }
             plInfo.setTextColor(if (days in 0..7) 0xFFFFB74D.toInt() else attrColor(R.attr.zTextDim))
             lastUpdatedText = Fmt.whenAt(Repo.db.playlists().all().filter { it.lastUpdated > 0 }.minOfOrNull { it.lastUpdated } ?: p.lastUpdated)
             nextUpdateAt = try { Scheduler.nextUpdate() } catch (_: Exception) { 0L }

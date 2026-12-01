@@ -125,7 +125,8 @@ class SettingsActivity : BaseActivity() {
         section = i
         // the "selected" mark moves at once (no half-highlighted section left behind)
         if (oldSection != i) { secView.adapter?.notifyItemChanged(posOf(oldSection), "act"); secView.adapter?.notifyItemChanged(posOf(i), "act") }
-        findViewById<TextView>(R.id.secTitle).text = sections[i]
+        // About shows the installed version in its title, always visible
+        findViewById<TextView>(R.id.secTitle).text = if (i == 10) "About & Updates  •  Version ${BuildConfig.VERSION_NAME}" else sections[i]
         findViewById<TextView>(R.id.secDesc).text = sectionInfo(i)
         sectionJob?.cancel()
         sectionJob = lifecycleScope.launch {

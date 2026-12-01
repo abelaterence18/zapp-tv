@@ -45,6 +45,15 @@ jobs:
           openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in keystore/release.jks.enc -out "$RUNNER_TEMP/release.jks" -pass env:KS_PASS
           echo "KEYSTORE_FILE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
 
+      # Version shown to users: 1.0.1 … 1.0.99, then 1.1.0 … 1.1.99, 1.2.0 … (the last part never goes past 99).
+      # Build 102 is 1.1.3. The hidden build number keeps counting up, so every box is offered each new version.
+      - name: Version
+        id: ver
+        run: |
+          n=${{ github.run_number }}
+          if [ "$n" -le 99 ]; then v="1.0.$n"; else t=$((n - 99)); v="1.$((1 + t / 100)).$((t % 100))"; fi
+          echo "name=$v" >> "$GITHUB_OUTPUT"
+
       - name: Build release APK
         env:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
@@ -54,7 +63,7 @@ jobs:
           gradle assembleRelease --stacktrace
           -PrepoSlug=${{ github.repository }}
           -PversionCode=${{ github.run_number }}
-          -PversionName=1.0.${{ github.run_number }}
+          -PversionName=${{ steps.ver.outputs.name }}
 
       - name: Prepare APK
         if: env.KS_PASS != ''
@@ -64,8 +73,8 @@ jobs:
         if: env.KS_PASS != ''
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.${{ github.run_number }}
-          name: Zapp TV 1.0.${{ github.run_number }}
+          tag_name: v${{ steps.ver.outputs.name }}-b${{ github.run_number }}
+          name: Zapp TV ${{ steps.ver.outputs.name }}
           files: ZappTV.apk
           make_latest: true
           body: |

@@ -40,14 +40,14 @@
                 <TextView android:id="@+id/plName" android:layout_width="wrap_content" android:layout_height="wrap_content" android:maxWidth="220dp"
                     android:singleLine="true" android:ellipsize="end" android:textColor="?attr/zText" android:textSize="13sp" android:textStyle="bold" />
                 <TextView android:id="@+id/plInfo" android:layout_width="wrap_content" android:layout_height="wrap_content"
-                    android:singleLine="true" android:textColor="?attr/zTextDim" android:textSize="10sp" />
+                    android:singleLine="true" android:textColor="?attr/zTextDim" android:textSize="10sp" android:fontFeatureSettings="tnum" />
             </LinearLayout>
         </LinearLayout>
         <ImageButton android:id="@+id/searchBtn" style="@style/ZRoundBtn" android:contentDescription="Search" android:src="@drawable/ic_search" />
         <ImageButton android:id="@+id/refreshBtn" style="@style/ZRoundBtn" android:contentDescription="Update now" android:src="@drawable/ic_refresh" />
         <ImageButton android:id="@+id/settingsBtn" style="@style/ZRoundBtn" android:contentDescription="Settings" android:src="@drawable/ic_settings" />
         <ImageButton android:id="@+id/exitBtn" style="@style/ZRoundBtn" android:background="@drawable/round_btn_exit" android:contentDescription="Exit" android:src="@drawable/ic_power" />
-        <TextClock android:id="@+id/clock" style="@style/ZHeaderClock" android:layout_marginStart="16dp" android:textSize="26sp" android:textStyle="bold" />
+        <TextClock android:id="@+id/clock" style="@style/ZHeaderClock" android:minWidth="92dp" android:layout_marginStart="16dp" android:textSize="26sp" android:textStyle="bold" />
     </LinearLayout>
 
     <!-- hero row -->
