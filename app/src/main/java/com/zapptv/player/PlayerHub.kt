@@ -174,6 +174,26 @@ object PlayerHub {
         }
     }
 
+    /**
+     * A live channel coming back after an outage gets a brand-new player: new decoder and a fresh link to the
+     * screen. Re-using the old one is what leaves some boxes with sound but a black picture once the channel returns.
+     * (Live only – the movie player screen keeps its own listeners on the player.)
+     */
+    private fun freshLive() {
+        val old = exo ?: return
+        val vol = old.volume
+        val v = attached?.get()
+        if (v != null && v.player === old) v.player = null
+        old.removeListener(listener); old.release()
+        exo = null; trackSelector = null
+        val p = player(); p.volume = vol
+        if (v != null) v.player = p
+    }
+
+    /** the stream showed a picture before: a return with sound only is not accepted */
+    private var hadVideo = false
+    private var noVideoSince = 0L
+
     /** Gives the video view a fresh connection to the decoder: some boxes keep the sound but show black after a reconnect. */
     private fun reconnectView() {
         val v = attached?.get() ?: return
@@ -255,24 +275,29 @@ object PlayerHub {
     private var retryPending = false
     private val retryRunnable = Runnable {
         retryPending = false
-        val p = exo ?: return@Runnable
+        if (exo == null) return@Runnable
         val item = current ?: return@Runnable
-        reconnectView()
+        // a short hiccup re-uses the player; a real outage comes back on a new one (no black picture with sound)
+        if (isLive && attempts >= 2) freshLive() else reconnectView()
+        val p = exo ?: return@Runnable
         if (isLive) p.setMediaItem(item) else p.setMediaItem(item, lastPos)
         p.prepare()
         p.playWhenReady = true
         bufferingSince = System.currentTimeMillis()
-        frameSeen = false; frameWaitSince = bufferingSince; blackFixes = 0
-        renderedAtExpect = 0   // a new decoder counts its frames from zero
+        frameSeen = false; frameWaitSince = bufferingSince; blackFixes = 0; noVideoSince = 0
+        // after a reconnect only a real first picture counts: frames sent to a dead screen must not fool the guard
+        renderedAtExpect = -1
     }
 
     /** Re-opens the same stream without the "reconnecting" message (used by the black-picture guard). */
-    private fun reopen() {
-        val p = exo ?: return
+    private fun reopen(fresh: Boolean = false) {
+        if (exo == null) return
         val item = current ?: return
         val keep = blackFixes
-        reconnectView()
-        renderedAtExpect = 0
+        if (fresh && isLive) freshLive() else reconnectView()
+        val p = exo ?: return
+        renderedAtExpect = -1
+        noVideoSince = 0
         if (isLive) p.setMediaItem(item) else p.setMediaItem(item, p.currentPosition)
         p.prepare(); p.playWhenReady = true
         frameSeen = false; blackFixes = keep
@@ -328,9 +353,17 @@ object PlayerHub {
                             c.ensureUpdated()
                             if (renderedAtExpect >= 0 && c.renderedOutputBufferCount > renderedAtExpect + 5) frameSeen = true
                         }
-                        if (!frameSeen && frameWaitSince > 0 && now - frameWaitSince > 3500 && p.isPlaying && hasVideo(p) && blackFixes < 2) {
+                        val video = hasVideo(p)
+                        if (video) { hadVideo = true; noVideoSince = 0 }
+                        if (!frameSeen && frameWaitSince > 0 && now - frameWaitSince > 3500 && p.isPlaying && video && blackFixes < 3) {
+                            // no picture yet: first re-open the stream, then start over on a brand-new player
                             blackFixes++; frameWaitSince = now
-                            reopen()
+                            reopen(fresh = blackFixes >= 2)
+                        }
+                        // a live channel that had a picture came back with sound only: open it again until the picture is back
+                        if (isLive && hadVideo && !video && p.isPlaying && !retryPending) {
+                            if (noVideoSince == 0L) noVideoSince = now
+                            else if (now - noVideoSince > 4000 && blackFixes < 4) { blackFixes++; noVideoSince = 0; frameWaitSince = now; reopen(fresh = true) }
                         }
                         val pos = p.currentPosition
                         if (!isLive) lastPos = pos
@@ -398,7 +431,7 @@ object PlayerHub {
 
     private fun start(item: MediaItem, live: Boolean, title: String, startMs: Long) {
         handler.removeCallbacks(retryRunnable)
-        attempts = 0; frozenSince = 0; lastPosSample = -1; lastPos = startMs
+        attempts = 0; frozenSince = 0; lastPosSample = -1; lastPos = startMs; hadVideo = false; noVideoSince = 0
         bufferingSince = System.currentTimeMillis()
         current = item; isLive = live; currentTitle = title
         expectFrame()
