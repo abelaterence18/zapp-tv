@@ -51,56 +51,67 @@ object Importer {
     /** when the running update started (0 = idle) – the refresh window counts from here */
     @Volatile var runningSince = 0L
 
+    private val active = java.util.concurrent.atomic.AtomicInteger(0)
     private fun stage(pid: Long, s: String) { _state.value = ImportState(true, pid, s) }
+
+    // ---- progress per playlist (0..1), read by the update plan for the one overall percentage
+    private val prog = java.util.concurrent.ConcurrentHashMap<Long, Float>()
+    fun progressOf(pid: Long): Float = prog[pid] ?: 0f
+    fun resetProgress(pids: List<Long>) { prog.clear(); for (id in pids) prog[id] = 0f }
+    private fun setProg(pid: Long, f: Float) { val v = f.coerceIn(0f, 1f); if (v > (prog[pid] ?: 0f)) prog[pid] = v }
+
+    /** one playlist at a time per playlist; different playlists run together */
+    private val locks = java.util.concurrent.ConcurrentHashMap<Long, Mutex>()
+    /** the database is written by one list at a time (downloads still run side by side) */
+    private val writeLock = Mutex()
 
     /** App: runs in the background updater process. Updater: does the work. */
     suspend fun refresh(ctx: Context, playlistId: Long): Result<Unit> =
-        if (com.zapptv.sync.SyncProc.isUpdater || !com.zapptv.sync.SyncClient.available(ctx)) refreshLocal(ctx, playlistId)
-        else com.zapptv.sync.SyncClient.call(ctx, "playlist", playlistId).let { if (it.isEmpty()) Result.success(Unit) else Result.failure(IOException(it)) }
+        com.zapptv.sync.Updates.run(ctx, playlistId, guide = false).let { if (it.isEmpty()) Result.success(Unit) else Result.failure(IOException(it)) }
 
     /** progress reported by the updater process, shown by the app's screens */
     fun mirror(s: ImportState, since: Long) { if (_state.value != s) _state.value = s; runningSince = since }
 
     suspend fun refreshLocal(ctx: Context, playlistId: Long): Result<Unit> = withContext(com.zapptv.core.Bg.io) {
         Prefs.resumePlaylist = true
-        if (runningSince == 0L) runningSince = System.currentTimeMillis()
+        if (active.getAndIncrement() == 0) runningSince = System.currentTimeMillis()
         try {
             val r = refreshInner(ctx, playlistId)
-            Prefs.resumePlaylist = false   // not reached when the updater is stopped mid-way: the next start continues
+            if (active.get() == 1) Prefs.resumePlaylist = false   // not reached when the updater is stopped mid-way: the next start continues
             r
-        } finally { runningSince = 0L }
+        } finally {
+            setProg(playlistId, 1f)
+            if (active.decrementAndGet() == 0) runningSince = 0L
+        }
     }
 
     private suspend fun refreshInner(ctx: Context, playlistId: Long): Result<Unit> = withContext(com.zapptv.core.Bg.io) {
-        lock.withLock {
+        locks.getOrPut(playlistId) { Mutex() }.withLock {
             val db = Repo.db
             val p = db.playlists().get(playlistId) ?: return@withLock Result.failure(IOException("Playlist not found"))
+            val dir = File(ctx.cacheDir, "import/${p.id}")
             try {
                 stage(p.id, "Connecting…")
-                liveChanged = true
-                val updated = if (p.type == PType.XTREAM) importXtream(ctx, p) else importM3u(ctx, p)
+                val (updated, liveChanged) = if (p.type == PType.XTREAM) importXtream(ctx, p, dir) else importM3u(ctx, p, dir)
                 if (liveChanged) {
                     stage(p.id, "Matching TV Guide…")
-                    try { EpgMatcher.matchPlaylist(p.id) } catch (_: Exception) {}
+                    try { writeLock.withLock { EpgMatcher.matchPlaylist(p.id) } } catch (_: Exception) {}
                 }
                 db.playlists().upsert(updated.copy(lastUpdated = System.currentTimeMillis(), lastError = ""))
-                _state.value = ImportState(false, p.id, "Done", "", System.currentTimeMillis())
+                _state.value = ImportState(active.get() > 1, p.id, "Done", "", System.currentTimeMillis())
                 Result.success(Unit)
             } catch (e: Exception) {
                 val msg = e.message ?: e.javaClass.simpleName
                 db.playlists().upsert(p.copy(lastError = msg))
-                _state.value = ImportState(false, p.id, "Failed", msg, System.currentTimeMillis())
+                _state.value = ImportState(active.get() > 1, p.id, "Failed", msg, System.currentTimeMillis())
                 Result.failure(e)
             } finally {
-                File(ctx.cacheDir, "import").deleteRecursively()
+                dir.deleteRecursively()
             }
         }
     }
 
-    suspend fun refreshAll(ctx: Context) {
-        if (com.zapptv.sync.SyncProc.isUpdater || !com.zapptv.sync.SyncClient.available(ctx)) for (p in Repo.db.playlists().all()) refreshLocal(ctx, p.id)
-        else com.zapptv.sync.SyncClient.call(ctx, "playlists")
-    }
+    suspend fun refreshAll(ctx: Context) { com.zapptv.sync.Updates.run(ctx, com.zapptv.sync.UpdatePlan.ALL, guide = false) }
 
     // ------------------------------------------------------------------ account
     data class Account(val status: String, val expiry: Long, val maxConn: Int)
@@ -117,142 +128,181 @@ object Importer {
     }
 
     // ------------------------------------------------------------------ xtream
-    private suspend fun importXtream(ctx: Context, p: Playlist): Playlist {
-        val db = Repo.db
-        val acc = account(p) ?: throw IOException("Server did not respond like an Xtream Codes server")
-        val dir = File(ctx.cacheDir, "import").apply { mkdirs() }
-        val liveFile = File(dir, "live.json"); val vodFile = File(dir, "vod.json"); val serFile = File(dir, "series.json")
+    /** How one kind of list (live / movies / series) is stored. */
+    private class Store<T>(
+        val key: String,
+        val idOf: (T) -> String,
+        val catOf: (T) -> String,
+        /** fingerprint of a row, without the playlist id and without our own TV Guide link */
+        val hashOf: (T) -> Int,
+        val insert: suspend (List<T>) -> Unit,
+        val clear: suspend (Long) -> Unit,
+        val promote: suspend (Long, Long) -> Unit,
+        val count: suspend (Long) -> Int,
+        val delete: suspend (Long, List<String>) -> Unit,
+    )
 
-        // ---- download everything at the same time (much faster than one after another)
-        stage(p.id, "Downloading channels, movies and series…")
-        val mb = java.util.concurrent.atomic.AtomicLong(0)
-        val report: (Long, Long) -> Unit = { _, _ -> }
-        val (catsTriple, _) = kotlinx.coroutines.coroutineScope {
-            val lc = async { cats(Net.getString(Repo.api(p, "get_live_categories"))) }
-            val vc = async { cats(Net.getString(Repo.api(p, "get_vod_categories"))) }
-            val sc = async { cats(Net.getString(Repo.api(p, "get_series_categories"))) }
-            val sizes = LongArray(3)
-            val files = listOf(Triple("get_live_streams", liveFile, 0), Triple("get_vod_streams", vodFile, 1), Triple("get_series", serFile, 2)).map { (act, f, i) ->
-                async {
-                    Net.download(Repo.api(p, act), f) { d, _ ->
-                        sizes[i] = d
-                        stage(p.id, "Downloading channels, movies and series… ${(sizes.sum()) / 1048576} MB")
-                    }
+    private val liveStore get() = Store<LiveChannel>("live", { it.streamId }, { it.categoryId }, { it.copy(playlistId = 0, epgId = "").hashCode() },
+        { Repo.db.live().insertAll(it) }, { Repo.db.live().clear(it) }, { a, b -> Repo.db.live().promote(a, b) }, { Repo.db.live().count(it) }, { p, ids -> Repo.db.live().deleteIds(p, ids) })
+    private val movieStore get() = Store<Movie>("vod", { it.streamId }, { it.categoryId }, { it.copy(playlistId = 0).hashCode() },
+        { Repo.db.movies().insertAll(it) }, { Repo.db.movies().clear(it) }, { a, b -> Repo.db.movies().promote(a, b) }, { Repo.db.movies().count(it) }, { p, ids -> Repo.db.movies().deleteIds(p, ids) })
+    private val seriesStore get() = Store<Series>("series", { it.seriesId }, { it.categoryId }, { it.copy(playlistId = 0).hashCode() },
+        { Repo.db.series().insertAll(it) }, { Repo.db.series().clear(it) }, { a, b -> Repo.db.series().promote(a, b) }, { Repo.db.series().count(it) }, { p, ids -> Repo.db.series().deleteIds(p, ids) })
+
+    /** Row fingerprints of the last update, so the next one saves only what changed. */
+    private object RowHashes {
+        private fun file(ctx: Context, pid: Long, key: String) = File(File(ctx.filesDir, "rowhash").apply { mkdirs() }, "${pid}_$key.bin")
+        fun load(ctx: Context, pid: Long, key: String): HashMap<String, Int>? = try {
+            java.io.DataInputStream(java.io.BufferedInputStream(FileInputStream(file(ctx, pid, key)), 256 * 1024)).use { i ->
+                val n = i.readInt(); val m = HashMap<String, Int>(n * 2)
+                repeat(n) { m[i.readUTF()] = i.readInt() }
+                m
+            }
+        } catch (_: Exception) { null }
+        fun save(ctx: Context, pid: Long, key: String, m: Map<String, Int>) {
+            try {
+                val f = file(ctx, pid, key); val tmp = File(f.path + ".tmp")
+                java.io.DataOutputStream(java.io.BufferedOutputStream(tmp.outputStream(), 256 * 1024)).use { o ->
+                    o.writeInt(m.size); for ((k, v) in m) { o.writeUTF(k); o.writeInt(v) }
                 }
-            }
-            files.awaitAll()
-            Triple(lc.await(), vc.await(), sc.await()) to mb
+                tmp.renameTo(f)
+            } catch (_: Exception) {}
         }
-        val (liveCats, vodCats, serCats) = catsTriple
+        fun drop(ctx: Context, pid: Long) { File(ctx.filesDir, "rowhash").listFiles()?.forEach { if (it.name.startsWith("${pid}_")) it.delete() } }
+    }
 
-        // ---- LIVE (skipped when nothing changed since the last update)
-        var liveCount = p.liveCount
-        val liveSig = signature(liveFile, liveCats)
-        liveChanged = liveSig != Prefs.sig(p.id, "live") || p.liveCount == 0
-        if (liveChanged) {
-        stage(p.id, "Indexing live channels…")
-        val oldLinks: Map<String, String> = try { db.live().epgLinks(p.id).associate { it.streamId to it.epgId } } catch (_: Exception) { emptyMap() }
-        // new list saved beside the old one in short steps (the old list stays usable), then swapped in one go
-        run {
-            db.live().clear(-p.id)
-            val counts = HashMap<String, Int>()
-            val batch = ArrayList<LiveChannel>(BATCH)
-            var idx = 0
-            readArray(liveFile) { o ->
-                val name = o["name"].orEmpty().trim()
-                val id = o["stream_id"].orEmpty()
-                if (id.isEmpty()) return@readArray
-                val cat = o["category_id"].orEmpty()
-                counts[cat] = (counts[cat] ?: 0) + 1
-                batch.add(
-                    LiveChannel(
-                        -p.id, id, o["num"]?.toIntOrNull() ?: (idx + 1), name, Norm.searchKey(name),
-                        o["stream_icon"].orEmpty(), cat, o["epg_channel_id"].orEmpty().trim(), oldLinks[id] ?: "",
-                        o["tv_archive"]?.toIntOrNull() ?: 0, "", idx
-                    )
-                )
-                idx++
-                if (batch.size >= BATCH) { db.live().insertAll(batch); batch.clear(); kotlinx.coroutines.delay(com.zapptv.core.Bg.breather) }
-            }
-            if (batch.isNotEmpty()) db.live().insertAll(batch)
-            liveCount = idx
-            db.withTransaction { db.live().clear(p.id); db.live().promote(p.id, -p.id); writeCats(p.id, Kind.LIVE, liveCats, counts) }
-        }
-        Prefs.setSig(p.id, "live", liveSig)
-        }
+    fun forget(ctx: Context, pid: Long) = RowHashes.drop(ctx, pid)
 
-        // ---- MOVIES
-        var movieCount = p.movieCount
-        val vodSig = signature(vodFile, vodCats)
-        if (vodSig != Prefs.sig(p.id, "vod") || p.movieCount == 0) {
-        stage(p.id, "Indexing movies…")
-        // new list saved beside the old one in short steps (the old list stays usable), then swapped in one go
-        run {
-            db.movies().clear(-p.id)
-            val counts = HashMap<String, Int>()
-            val batch = ArrayList<Movie>(BATCH)
-            var idx = 0
-            readArray(vodFile) { o ->
-                val id = o["stream_id"].orEmpty()
-                if (id.isEmpty()) return@readArray
-                val name = (o["name"] ?: o["title"]).orEmpty().trim()
-                val cat = o["category_id"].orEmpty()
-                counts[cat] = (counts[cat] ?: 0) + 1
-                batch.add(
-                    Movie(
-                        -p.id, id, name, Norm.searchKey(name), o["stream_icon"].orEmpty(), cat,
-                        ratingOf(o), o["added"]?.toLongOrNull() ?: 0L, o["container_extension"].orEmpty(),
-                        o["tmdb"].orEmpty().ifEmpty { o["tmdb_id"].orEmpty() }, o["year"].orEmpty(), "", idx
-                    )
-                )
-                idx++
-                if (batch.size >= BATCH) { db.movies().insertAll(batch); batch.clear(); kotlinx.coroutines.delay(com.zapptv.core.Bg.breather) }
-            }
-            if (batch.isNotEmpty()) db.movies().insertAll(batch)
-            movieCount = idx
-            db.withTransaction { db.movies().clear(p.id); db.movies().promote(p.id, -p.id); writeCats(p.id, Kind.MOVIE, vodCats, counts) }
-        }
-        Prefs.setSig(p.id, "vod", vodSig)
-        }
+    private class Saved(val count: Int, val changed: Boolean)
 
-        // ---- SERIES
-        var seriesCount = p.seriesCount
-        val serSig = signature(serFile, serCats)
-        if (serSig != Prefs.sig(p.id, "series") || p.seriesCount == 0) {
-        stage(p.id, "Indexing series…")
-        // new list saved beside the old one in short steps (the old list stays usable), then swapped in one go
-        run {
-            db.series().clear(-p.id)
-            val counts = HashMap<String, Int>()
-            val batch = ArrayList<Series>(BATCH)
-            var idx = 0
-            readArray(serFile) { o ->
-                val id = o["series_id"].orEmpty()
-                if (id.isEmpty()) return@readArray
-                val name = o["name"].orEmpty().trim()
-                val cat = o["category_id"].orEmpty()
-                counts[cat] = (counts[cat] ?: 0) + 1
-                val year = o["year"].orEmpty().ifEmpty { o["releaseDate"].orEmpty().take(4) }
-                batch.add(
-                    Series(
-                        -p.id, id, name, Norm.searchKey(name), o["cover"].orEmpty(), cat, ratingOf(o),
-                        o["plot"].orEmpty().take(600), year, o["last_modified"]?.toLongOrNull() ?: 0L, idx
-                    )
-                )
-                idx++
-                if (batch.size >= BATCH) { db.series().insertAll(batch); batch.clear(); kotlinx.coroutines.delay(com.zapptv.core.Bg.breather) }
+    /**
+     * Saves one list. Three ways, fastest first:
+     *  - update: only new, changed and removed rows are written (a normal daily update touches a few hundred rows),
+     *  - first load: rows go straight in,
+     *  - rebuild: the new list is saved beside the old one (which stays on screen), then swapped in one go.
+     * Every step is short, so the app can always read its lists in between.
+     */
+    private suspend fun <T> save(
+        ctx: Context, p: Playlist, st: Store<T>, file: File, catKind: Int, cats: List<Pair<String, String>>,
+        onFrac: (Float) -> Unit, parse: (Map<String, String>, Int, Long) -> T?
+    ): Saved {
+        val db = Repo.db
+        val old = RowHashes.load(ctx, p.id, st.key)
+        val have = st.count(p.id)
+        val update = old != null && have > 0 && old.size == have
+        val direct = have == 0
+        val target = if (update || direct) p.id else -p.id
+        if (!update && !direct) st.clear(-p.id)
+        val counts = HashMap<String, Int>()
+        val fresh = HashMap<String, Int>(maxOf(1024, (old?.size ?: 0) * 2))
+        val batch = ArrayList<T>(BATCH)
+        var idx = 0; var written = 0
+        val total = file.length().coerceAtLeast(1L)
+        readArray(file, { read -> onFrac(read.toFloat() / total) }) { o ->
+            val row = parse(o, idx, target) ?: return@readArray
+            idx++
+            val id = st.idOf(row)
+            val c = st.catOf(row); counts[c] = (counts[c] ?: 0) + 1
+            val h = st.hashOf(row)
+            fresh[id] = h
+            if (update && old!![id] == h) return@readArray
+            batch.add(row); written++
+            if (batch.size >= BATCH) { st.insert(batch); batch.clear(); kotlinx.coroutines.delay(com.zapptv.core.Bg.breather) }
+        }
+        if (batch.isNotEmpty()) st.insert(batch)
+        var removed = 0
+        when {
+            update -> {
+                val gone = old!!.keys.filter { it !in fresh }
+                removed = gone.size
+                for (part in gone.chunked(500)) { st.delete(p.id, part); kotlinx.coroutines.delay(com.zapptv.core.Bg.breather) }
+                db.withTransaction { writeCats(p.id, catKind, cats, counts) }
             }
-            if (batch.isNotEmpty()) db.series().insertAll(batch)
-            seriesCount = idx
-            db.withTransaction { db.series().clear(p.id); db.series().promote(p.id, -p.id); writeCats(p.id, Kind.SERIES, serCats, counts) }
+            direct -> db.withTransaction { writeCats(p.id, catKind, cats, counts) }
+            else -> db.withTransaction { st.clear(p.id); st.promote(p.id, -p.id); writeCats(p.id, catKind, cats, counts) }
         }
-        Prefs.setSig(p.id, "series", serSig)
-        }
+        RowHashes.save(ctx, p.id, st.key, fresh)
+        return Saved(idx, !update || written > 0 || removed > 0)
+    }
 
+    /** returns the updated playlist and whether the channel list changed (TV Guide links then need checking) */
+    private suspend fun importXtream(ctx: Context, p: Playlist, dir: File): Pair<Playlist, Boolean> {
+        val acc = account(p) ?: throw IOException("Server did not respond like an Xtream Codes server")
+        dir.deleteRecursively(); dir.mkdirs()
+        val names = listOf("live", "vod", "series")
+        val files = names.map { File(dir, "$it.json") }
+        // expected sizes from the last update (most servers do not say how big the list is)
+        val expect = LongArray(3) { maxOf(256 * 1024L, Prefs.sig(p.id, "sz_" + names[it]).toLongOrNull() ?: 0L) }
+        val got = LongArray(3); val saved = FloatArray(3)
+        fun report() {
+            var d = 0f
+            for (i in 0..2) d += minOf(1f, got[i].toFloat() / expect[i])
+            // downloading ≈ 55 %, saving ≈ 45 % (most updates save only what changed)
+            setProg(p.id, 0.55f * d / 3f + 0.45f * saved.sum() / 3f)
+        }
+        var live = p.liveCount; var movies = p.movieCount; var series = p.seriesCount
+        var liveChanged = false
+        stage(p.id, "Downloading channels, movies and series…")
+        kotlinx.coroutines.coroutineScope {
+            val catsJobs = listOf("get_live_categories", "get_vod_categories", "get_series_categories").map { a -> async { cats(Net.getString(Repo.api(p, a))) } }
+            // each list is saved as soon as it has arrived, while the others are still downloading
+            listOf("get_live_streams", "get_vod_streams", "get_series").mapIndexed { i, act ->
+                async {
+                    Net.download(Repo.api(p, act), files[i]) { d, _ -> got[i] = d; report() }
+                    val f = files[i]
+                    got[i] = f.length(); expect[i] = maxOf(1L, f.length()); report()
+                    Prefs.setSig(p.id, "sz_" + names[i], f.length().toString())
+                    val cats = catsJobs[i].await()
+                    val sig = signature(f, cats)
+                    val count = when (i) { 0 -> p.liveCount; 1 -> p.movieCount; else -> p.seriesCount }
+                    if (sig == Prefs.sig(p.id, names[i]) && count > 0) { saved[i] = 1f; report(); return@async }
+                    writeLock.withLock {
+                        stage(p.id, when (i) { 0 -> "Saving live channels…"; 1 -> "Saving movies…"; else -> "Saving series…" })
+                        val onFrac: (Float) -> Unit = { fr -> saved[i] = fr; report() }
+                        when (i) {
+                            0 -> {
+                                val links: Map<String, String> = try { Repo.db.live().epgLinks(p.id).associate { it.streamId to it.epgId } } catch (_: Exception) { emptyMap() }
+                                val r = save(ctx, p, liveStore, f, Kind.LIVE, cats, onFrac) { o, idx, pid ->
+                                    val id = o["stream_id"].orEmpty()
+                                    if (id.isEmpty()) null else {
+                                        val name = o["name"].orEmpty().trim()
+                                        LiveChannel(pid, id, o["num"]?.toIntOrNull() ?: (idx + 1), name, Norm.searchKey(name),
+                                            o["stream_icon"].orEmpty(), o["category_id"].orEmpty(), o["epg_channel_id"].orEmpty().trim(), links[id] ?: "",
+                                            o["tv_archive"]?.toIntOrNull() ?: 0, "", idx)
+                                    }
+                                }
+                                live = r.count; liveChanged = r.changed
+                            }
+                            1 -> movies = save(ctx, p, movieStore, f, Kind.MOVIE, cats, onFrac) { o, idx, pid ->
+                                val id = o["stream_id"].orEmpty()
+                                if (id.isEmpty()) null else {
+                                    val name = (o["name"] ?: o["title"]).orEmpty().trim()
+                                    Movie(pid, id, name, Norm.searchKey(name), o["stream_icon"].orEmpty(), o["category_id"].orEmpty(),
+                                        ratingOf(o), o["added"]?.toLongOrNull() ?: 0L, o["container_extension"].orEmpty(),
+                                        o["tmdb"].orEmpty().ifEmpty { o["tmdb_id"].orEmpty() }, o["year"].orEmpty(), "", idx)
+                                }
+                            }.count
+                            else -> series = save(ctx, p, seriesStore, f, Kind.SERIES, cats, onFrac) { o, idx, pid ->
+                                val id = o["series_id"].orEmpty()
+                                if (id.isEmpty()) null else {
+                                    val name = o["name"].orEmpty().trim()
+                                    val year = o["year"].orEmpty().ifEmpty { o["releaseDate"].orEmpty().take(4) }
+                                    Series(pid, id, name, Norm.searchKey(name), o["cover"].orEmpty(), o["category_id"].orEmpty(), ratingOf(o),
+                                        o["plot"].orEmpty().take(600), year, o["last_modified"]?.toLongOrNull() ?: 0L, idx)
+                                }
+                            }.count
+                        }
+                        Prefs.setSig(p.id, names[i], sig)
+                    }
+                    saved[i] = 1f; report()
+                    f.delete()
+                }
+            }.awaitAll()
+        }
         return p.copy(
             expiry = acc.expiry, maxConn = acc.maxConn, status = acc.status,
-            liveCount = liveCount, movieCount = movieCount, seriesCount = seriesCount
-        )
+            liveCount = live, movieCount = movies, seriesCount = series
+        ) to liveChanged
     }
 
     /** Fingerprint of a downloaded list + its categories: identical lists are not re-indexed. */
@@ -300,8 +350,15 @@ object Importer {
     }
 
     /** Streams a JSON array of flat objects; nested values are skipped. */
-    private suspend fun readArray(f: File, each: suspend (Map<String, String>) -> Unit) {
-        JsonReader(InputStreamReader(BufferedInputStream(FileInputStream(f), 128 * 1024), Charsets.UTF_8)).use { r ->
+    private class CountingIn(i: java.io.InputStream, val onRead: (Long) -> Unit) : java.io.FilterInputStream(i) {
+        private var n = 0L; private var last = 0L
+        private fun add(k: Int) { if (k > 0) { n += k; if (n - last > 256 * 1024) { last = n; onRead(n) } } }
+        override fun read(): Int = super.read().also { if (it >= 0) add(1) }
+        override fun read(b: ByteArray, off: Int, len: Int): Int = super.read(b, off, len).also { add(it) }
+    }
+
+    private suspend fun readArray(f: File, onRead: (Long) -> Unit, each: suspend (Map<String, String>) -> Unit) {
+        JsonReader(InputStreamReader(BufferedInputStream(CountingIn(FileInputStream(f), onRead), 128 * 1024), Charsets.UTF_8)).use { r ->
             r.isLenient = true
             if (r.peek() != JsonToken.BEGIN_ARRAY) {
                 // some servers answer with an object (error / empty)
@@ -361,15 +418,21 @@ object Importer {
         return sb.toString()
     }
 
-    private suspend fun importM3u(ctx: Context, p: Playlist): Playlist {
+    private suspend fun importM3u(ctx: Context, p: Playlist, dir: File): Pair<Playlist, Boolean> {
         val db = Repo.db
         val c = Repo.creds(p)
         if (c.m3uUrl.isEmpty()) throw IOException("No playlist URL")
-        val dir = File(ctx.cacheDir, "import").apply { mkdirs() }
+        dir.deleteRecursively(); dir.mkdirs()
         val f = File(dir, "list.m3u")
         stage(p.id, "Downloading playlist…")
-        Net.download(c.m3uUrl, f) { d, _ -> stage(p.id, "Downloading playlist… ${d / 1048576} MB") }
-        stage(p.id, "Indexing playlist…")
+        val expect = maxOf(256 * 1024L, Prefs.sig(p.id, "sz_m3u").toLongOrNull() ?: 0L)
+        Net.download(c.m3uUrl, f) { d, _ -> setProg(p.id, 0.55f * minOf(1f, d.toFloat() / expect)) }
+        Prefs.setSig(p.id, "sz_m3u", f.length().toString())
+        setProg(p.id, 0.55f)
+        val fileLen = f.length().coerceAtLeast(1L)
+        // identical list to last time: nothing to save
+        val sig = signature(f, emptyList())
+        if (sig == Prefs.sig(p.id, "m3u") && p.liveCount + p.movieCount + p.seriesCount > 0) return p to false
 
         val acc = try { account(p) } catch (_: Exception) { null }
 
@@ -393,6 +456,9 @@ object Importer {
             return id
         }
 
+        writeLock.lock()
+        try {
+        stage(p.id, "Saving playlist…")
         val m3uLinks: Map<String, String> = try { db.live().epgLinks(p.id).associate { it.streamId to it.epgId } } catch (_: Exception) { emptyMap() }
         // the new lists are saved beside the old ones in short steps (the old lists stay usable), then swapped in one go
         val tmp = -p.id
@@ -405,7 +471,7 @@ object Importer {
             var grp = ""
             var pending = false
 
-            f.bufferedReader(Charsets.UTF_8).useLines { seq ->
+            CountingIn(FileInputStream(f)) { n -> setProg(p.id, 0.55f + 0.42f * n / fileLen) }.bufferedReader(Charsets.UTF_8).useLines { seq ->
                 for (raw in seq) {
                     val line = raw.trim()
                     if (line.isEmpty()) continue
@@ -492,6 +558,8 @@ object Importer {
                 writeCats(p.id, k, list, counts[k])
             }
         }
+        Prefs.setSig(p.id, "m3u", sig)
+        } finally { writeLock.unlock() }
 
         val epgEnc = if (c.epgUrl.isEmpty() && headerEpg.isNotEmpty()) CryptoBox.encrypt(headerEpg) else p.epgUrlEnc
         Repo.invalidate(p.id)
@@ -499,6 +567,6 @@ object Importer {
             epgUrlEnc = epgEnc,
             expiry = acc?.expiry ?: p.expiry, maxConn = acc?.maxConn ?: p.maxConn, status = acc?.status ?: p.status,
             liveCount = liveIdx, movieCount = movieIdx, seriesCount = seriesIdx
-        )
+        ) to true
     }
 }

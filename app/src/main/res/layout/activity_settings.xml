@@ -18,7 +18,8 @@
                 android:textColor="?attr/zText" android:textSize="22sp" android:textStyle="bold" />
             <TextView android:id="@+id/secDesc" android:layout_width="match_parent" android:layout_height="wrap_content"
                 android:paddingStart="22dp" android:paddingTop="2dp" android:paddingEnd="22dp" android:paddingBottom="10dp"
-                android:singleLine="true" android:ellipsize="end" android:textColor="?attr/zTextDim" android:textSize="13sp" />
+                android:maxLines="2" android:minLines="2" android:ellipsize="end" android:lineSpacingExtra="2dp"
+                android:textColor="?attr/zTextDim" android:textSize="14sp" />
             <View android:layout_width="match_parent" android:layout_height="1dp" android:layout_marginStart="16dp" android:layout_marginEnd="16dp"
                 android:background="#14FFFFFF" />
             <androidx.recyclerview.widget.RecyclerView android:id="@+id/items" style="@style/ZList" android:layout_width="match_parent"

@@ -31,6 +31,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 
 class HomeActivity : BaseActivity() {
+    companion object { @Volatile private var startupChecked = false }
     override val uiState: String get() = com.zapptv.sync.UiState.HOME
     private val lite = Prefs.liteMode   // fixed for this screen; a change applies after restarting Zapp
     private val homePv get() = if (lite) R.id.homePlayerLite else R.id.homePlayer
@@ -112,6 +113,14 @@ class HomeActivity : BaseActivity() {
         }
         if (Prefs.animations) introAnimation()
 
+        // the refresh button shows the update's percentage (playlists, TV Guide or both)
+        val ring = UpdateRing(findViewById(R.id.refreshBtn), attrColor(R.attr.zAccent), R.drawable.ic_refresh)
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                launch { while (true) { com.zapptv.sync.Updates.poll(this@HomeActivity); kotlinx.coroutines.delay(700) } }
+                com.zapptv.sync.UpdatePlan.state.collect { ring.update(it) }
+            }
+        }
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 Importer.state.combine(EpgImporter.state) { a, b -> a to b }.collect { (a, b) ->
@@ -122,31 +131,22 @@ class HomeActivity : BaseActivity() {
                         else -> statusIdle()
                     }
                     if (status.text.toString() != txt) status.text = txt
-                    setSpinning(a.running || b.running)
                     if (!a.running && a.finishedAt > lastFinish) { lastFinish = a.finishedAt; loadInfo() }
                 }
             }
         }
 
         // catch up on missed automatic updates, check app updates & rights table
-        ProcessLifecycleOwner.get().lifecycleScope.launch {
-            val resumeP = Prefs.resumePlaylist; val resumeG = Prefs.resumeEpg
-            if ((resumeP || resumeG) && !Importer.state.value.running && !EpgImporter.state.value.running) {
-                // the app was closed in the middle of an update: carry on where it stopped
-                android.widget.Toast.makeText(applicationContext, "Continuing the update that was interrupted…", android.widget.Toast.LENGTH_SHORT).show()
-                if (resumeP) Importer.refreshAll(applicationContext)
-                if (resumeG || (resumeP && Prefs.updateEpgToo)) EpgImporter.importAll(applicationContext, force = true)
-            } else if (Scheduler.isDue() && !Importer.state.value.running) {
-                kotlinx.coroutines.coroutineScope {
-                    if (Prefs.updateEpgToo) launch { EpgImporter.prefetch(applicationContext) }
-                    Importer.refreshAll(applicationContext)
-                }
-                if (Prefs.updateEpgToo) EpgImporter.importAll(applicationContext)
-            } else if (Prefs.epgLastUpdated == 0L || System.currentTimeMillis() - Prefs.epgLastUpdated > Scheduler.intervalMs()) {
-                if (Prefs.updateEpgToo && !EpgImporter.state.value.running) EpgImporter.importAll(applicationContext)
-            }
+        // once per app start (not every time Home comes back): continue a stopped update or catch up a missed one.
+        // The updater decides: if an update is still running there, these only follow it – never a second one.
+        if (!startupChecked) { startupChecked = true; ProcessLifecycleOwner.get().lifecycleScope.launch {
+            val ctx = applicationContext
+            if (Prefs.resumePlaylist || Prefs.resumeEpg) com.zapptv.sync.Updates.resume(ctx)
+            else if (Scheduler.isDue()) com.zapptv.sync.Updates.run(ctx, com.zapptv.sync.UpdatePlan.ALL, Prefs.updateEpgToo, follow = true)
+            else if (Prefs.updateEpgToo && (Prefs.epgLastUpdated == 0L || System.currentTimeMillis() - Prefs.epgLastUpdated > Scheduler.intervalMs()))
+                com.zapptv.sync.Updates.run(ctx, 0L, true, follow = true)
             Football.refreshRights()
-        }
+        } }
         checkAppUpdate()
         if (Prefs.lastVersion != 0 && Prefs.lastVersion < com.zapptv.BuildConfig.VERSION_CODE)
             android.widget.Toast.makeText(this, "Zapp updated to ${com.zapptv.BuildConfig.VERSION_NAME}  ✓", android.widget.Toast.LENGTH_LONG).show()
@@ -314,22 +314,11 @@ class HomeActivity : BaseActivity() {
     }
 
     private fun refreshMenu() {
-        if (Importer.state.value.running || EpgImporter.state.value.running) { RefreshUi.run(this, false, false); return }
+        com.zapptv.sync.Updates.poll(this)
+        if (com.zapptv.sync.Updates.running) { RefreshUi.run(this, false, false); return }
         Dialogs.choose(this, "Update now", listOf("Update playlist + TV Guide", "Update playlist only", "Update TV Guide only")) { w ->
             RefreshUi.run(this, playlist = w != 2, guide = w != 1)
         }
-    }
-
-    // spinner runs on the render thread: smooth even while an update keeps the box busy
-    private var spinning = false
-    private fun spinOnce(v: View) {
-        if (!spinning) { v.animate().cancel(); v.rotation = 0f; return }
-        v.animate().rotationBy(360f).setDuration(1000).setInterpolator(android.view.animation.LinearInterpolator()).withEndAction { spinOnce(v) }.start()
-    }
-    private fun setSpinning(on: Boolean) {
-        if (on == spinning) return
-        spinning = on
-        if (on) spinOnce(findViewById(R.id.refreshBtn))
     }
 
     private fun switchPlaylist() {

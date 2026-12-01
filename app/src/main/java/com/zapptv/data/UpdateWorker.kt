@@ -24,11 +24,7 @@ class UpdateWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx
             if (list.isNotEmpty() && list.all { System.currentTimeMillis() - it.lastUpdated < Scheduler.intervalMs() - java.util.concurrent.TimeUnit.HOURS.toMillis(1) }) return Result.success()
         }
         return try {
-            kotlinx.coroutines.coroutineScope {
-                if (Prefs.updateEpgToo) launch { EpgImporter.prefetch(applicationContext) }
-                Importer.refreshAll(applicationContext)
-            }
-            if (Prefs.updateEpgToo) EpgImporter.importAll(applicationContext)
+            com.zapptv.sync.Updates.run(applicationContext, com.zapptv.sync.UpdatePlan.ALL, Prefs.updateEpgToo, follow = true)
             Result.success()
         } catch (e: Exception) {
             Result.retry()

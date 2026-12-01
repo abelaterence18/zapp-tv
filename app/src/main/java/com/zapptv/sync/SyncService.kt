@@ -45,19 +45,18 @@ class SyncService : Service() {
         val data = Bundle(m.data)
         val reply = m.replyTo
         val job = data.getString("job").orEmpty()
-        val arg = data.getLong("arg"); val force = data.getBoolean("force"); val token = data.getLong("token")
+        val arg = data.getLong("arg"); val force = data.getBoolean("force"); val guide = data.getBoolean("guide"); val token = data.getLong("token")
         Prefs.reload()
         scope.launch {
             val ctx = applicationContext
             val err = try {
                 when (job) {
-                    "playlist" -> Importer.refreshLocal(ctx, arg).exceptionOrNull()?.message.orEmpty()
-                    "playlists" -> {
-                        val errs = StringBuilder()
-                        for (p in Repo.db.playlists().all()) Importer.refreshLocal(ctx, p.id).exceptionOrNull()?.let { errs.append(p.name).append(": ").append(it.message).append('\n') }
-                        errs.toString().trim()
-                    }
-                    "epg" -> EpgImporter.importAllLocal(ctx, force).exceptionOrNull()?.message.orEmpty()
+                    "update" -> UpdatePlan.run(ctx, arg, guide, force)
+                    "resume" -> UpdatePlan.resume(ctx)
+                    "auto" -> UpdatePlan.run(ctx, arg, guide, force, followIfBusy = true)
+                    "playlist" -> UpdatePlan.run(ctx, arg, false, force)
+                    "playlists" -> UpdatePlan.run(ctx, UpdatePlan.ALL, false, force)
+                    "epg" -> UpdatePlan.run(ctx, 0L, true, force)
                     "prefetch" -> { EpgImporter.prefetchLocal(ctx); "" }
                     "rematch" -> { EpgImporter.rematchLocal(); "" }
                     else -> "Unknown job"

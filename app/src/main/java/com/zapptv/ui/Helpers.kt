@@ -232,10 +232,7 @@ object BackupUi {
     private fun finish(a: BaseActivity, count: Int, onDone: () -> Unit) {
         a.toast("Restored $count playlist(s). Loading channels…")
         val ctx = a.applicationContext
-        ProcessLifecycleOwner.get().lifecycleScope.launch {
-            Importer.refreshAll(ctx)
-            EpgImporter.importAll(ctx)
-        }
+        ProcessLifecycleOwner.get().lifecycleScope.launch { com.zapptv.sync.Updates.run(ctx, com.zapptv.sync.UpdatePlan.ALL, true) }
         onDone()
     }
 }
@@ -306,81 +303,73 @@ object SubStyle {
     }
 }
 
-/** "Update now" window: animated while working, then shows a summary with a Close button. */
+/** "Update now" window: one real percentage while working, then a summary. BACK or Hide closes it – the update carries on. */
 object RefreshUi {
     fun run(a: BaseActivity, playlist: Boolean = true, guide: Boolean = true) {
         val pad = a.dp(22)
         val box = android.widget.LinearLayout(a).apply { orientation = android.widget.LinearLayout.VERTICAL; setPadding(pad, pad, pad, a.dp(8)); gravity = android.view.Gravity.CENTER_HORIZONTAL }
-        // one static icon instead of a second spinner: less to draw while the box is busy updating
-        val spinner = android.widget.ImageView(a).apply { setImageResource(com.zapptv.R.drawable.ic_refresh); alpha = 0.9f }
+        val ring = RingDrawable(a, a.attrColor(com.zapptv.R.attr.zAccent))
+        val ringView = android.widget.ImageView(a).apply { setImageDrawable(ring) }
         val done = android.widget.TextView(a).apply { text = "✓"; textSize = 46f; setTextColor(0xFF4CAF50.toInt()); visibility = android.view.View.GONE; gravity = android.view.Gravity.CENTER }
-        val title = android.widget.TextView(a).apply { text = "Updating…"; textSize = 20f; setTextColor(0xFFFFFFFF.toInt()); setPadding(0, a.dp(12), 0, a.dp(4)); gravity = android.view.Gravity.CENTER }
-        val stage = android.widget.TextView(a).apply { text = "Starting"; textSize = 14f; setTextColor(0xFFB0BEC5.toInt()); gravity = android.view.Gravity.CENTER; minLines = 3 }
+        val what = when { playlist && guide -> "Updating playlists + TV Guide"; playlist -> "Updating playlists"; guide -> "Updating TV Guide"; else -> "Updating" }
+        val title = android.widget.TextView(a).apply { text = what; textSize = 20f; setTextColor(0xFFFFFFFF.toInt()); setPadding(0, a.dp(12), 0, a.dp(4)); gravity = android.view.Gravity.CENTER }
+        val stage = android.widget.TextView(a).apply { text = "Starting…"; textSize = 14f; setTextColor(0xFFB0BEC5.toInt()); gravity = android.view.Gravity.CENTER; minLines = 2 }
         val bar = SmoothBar(a, a.attrColor(com.zapptv.R.attr.zAccent))
-        box.addView(spinner, a.dp(64), a.dp(64)); box.addView(done)
+        box.addView(ringView, a.dp(72), a.dp(72)); box.addView(done)
         box.addView(title); box.addView(stage)
         box.addView(bar, android.widget.LinearLayout.LayoutParams(a.dp(320), a.dp(6)).apply { topMargin = a.dp(12) })
-        val d = AlertDialog.Builder(a).setView(box).setCancelable(false)
+        bar.set(0f)
+        val d = AlertDialog.Builder(a).setView(box).setCancelable(true)
             .setNegativeButton("Hide (Keeps Updating)", null)
             .setPositiveButton("Close", null).show()
+        d.setCanceledOnTouchOutside(false)
         d.getButton(android.content.DialogInterface.BUTTON_POSITIVE).visibility = android.view.View.GONE
-        val t0 = System.currentTimeMillis()
+        val ctx = a.applicationContext
         val watch = a.lifecycleScope.launch {
             while (true) {
+                com.zapptv.sync.Updates.poll(ctx)
+                val u = com.zapptv.sync.UpdatePlan.state.value
                 val p = Importer.state.value; val g = EpgImporter.state.value
-                // time since the update itself started (not since this window was opened)
-                val since = listOf(Importer.runningSince, EpgImporter.runningSince).filter { it > 0 }.minOrNull() ?: t0
-                val secs = (System.currentTimeMillis() - since) / 1000
+                val since = if (u.running && u.startedAt > 0) u.startedAt else 0L
+                val secs = if (since > 0) (System.currentTimeMillis() - since) / 1000 else 0
                 val time = if (secs >= 60) "${secs / 60} min ${secs % 60} s" else "$secs s"
-                val f0 = if (!p.running && g.running) EpgImporter.progress else -1f
-                val pct = if (f0 >= 0f) "  •  ${(f0 * 100).toInt()}%" else ""
-                val txt = (if (p.running) "Playlist: ${p.stage}" else if (g.running) "TV Guide: ${g.stage}" else "Working…") + "\n$time$pct"
+                val f = if (u.running) maxOf(0f, u.progress) else 0f
+                val txt = (if (p.running) p.stage else if (g.running) g.stage else "Working…") + "\n$time"
                 if (stage.text.toString() != txt) stage.text = txt
-                // real percentage while the guide is read; the animated bar otherwise
-                val f = if (!p.running && g.running) EpgImporter.progress else -1f
-                bar.set(f)
-                kotlinx.coroutines.delay(1000)
+                ring.to(f); bar.set(f)
+                kotlinx.coroutines.delay(500)
             }
         }
-        val ctx = a.applicationContext
+        d.setOnDismissListener { watch.cancel() }
         ProcessLifecycleOwner.get().lifecycleScope.launch {
-            var err = ""
-            if (!playlist && !guide) {
+            val err = if (!playlist && !guide) {
                 // an update is already running: just follow it
-                while (Importer.state.value.running || EpgImporter.state.value.running) kotlinx.coroutines.delay(500)
-            }
-            if (playlist) {
-                kotlinx.coroutines.coroutineScope {
-                    // the TV Guide downloads at the same time as the playlist
-                    if (guide) launch { EpgImporter.prefetch(ctx) }
-                    val all = Repo.db.playlists().all()
-                    for (p in all) { val r = Importer.refresh(ctx, p.id); if (r.isFailure) err += "${p.name}: ${r.exceptionOrNull()?.message}\n" }
-                }
-            }
-            if (guide) { val r = EpgImporter.importAll(ctx); if (r.isFailure) err += "TV Guide: ${r.exceptionOrNull()?.message}\n" }
+                com.zapptv.sync.Updates.awaitIdle(ctx)
+                com.zapptv.sync.UpdatePlan.state.value.error
+            } else com.zapptv.sync.Updates.run(ctx, if (playlist) com.zapptv.sync.UpdatePlan.ALL else 0L, guide)
             // a manual update counts as the latest one: the automatic schedule starts again from now
             if (playlist) try { Scheduler.restartFromNow(ctx) } catch (_: Exception) {}
-            val pl = Repo.active()
+            val all = Repo.db.playlists().all()
             val summary = buildString {
-                if (pl != null) append("${"%,d".format(pl.liveCount)} channels • ${"%,d".format(pl.movieCount)} movies • ${"%,d".format(pl.seriesCount)} series\n")
+                for (pl in all) append("${pl.name}:  ${"%,d".format(pl.liveCount)} channels • ${"%,d".format(pl.movieCount)} movies • ${"%,d".format(pl.seriesCount)} series\n")
                 if (guide) append(EpgImporter.state.value.stage).append('\n')
-                if (pl != null) append(Fmt.expiry(pl.expiry))
             }
             a.runOnUiThread {
                 watch.cancel()
-                if (!d.isShowing) {
-                    android.widget.Toast.makeText(ctx, if (err.isEmpty()) "Update complete" else "Update finished with errors", android.widget.Toast.LENGTH_LONG).show()
-                    return@runOnUiThread
-                }
-                spinner.visibility = android.view.View.GONE; bar.visibility = android.view.View.GONE
-                done.visibility = android.view.View.VISIBLE
-                if (err.isNotEmpty()) { done.text = "!"; done.setTextColor(0xFFFFA726.toInt()) }
-                done.scaleX = 0.3f; done.scaleY = 0.3f
-                done.animate().scaleX(1f).scaleY(1f).setDuration(250).start()
-                title.text = if (err.isEmpty()) "Update complete" else "Update finished with problems"
-                stage.text = (err + summary).trim()
-                d.getButton(android.content.DialogInterface.BUTTON_NEGATIVE).visibility = android.view.View.GONE
-                d.getButton(android.content.DialogInterface.BUTTON_POSITIVE).apply { visibility = android.view.View.VISIBLE; requestFocus() }
+                if (!d.isShowing) return@runOnUiThread   // the top button shows 100 % instead
+                ring.to(1f); bar.set(1f)
+                ringView.postDelayed({
+                    if (!d.isShowing) return@postDelayed
+                    ringView.visibility = android.view.View.GONE; bar.visibility = android.view.View.GONE
+                    done.visibility = android.view.View.VISIBLE
+                    if (err.isNotEmpty()) { done.text = "!"; done.setTextColor(0xFFFFA726.toInt()) }
+                    done.scaleX = 0.3f; done.scaleY = 0.3f
+                    done.animate().scaleX(1f).scaleY(1f).setDuration(250).start()
+                    title.text = if (err.isEmpty()) "Update complete" else "Update finished with problems"
+                    stage.text = (err + "\n" + summary).trim()
+                    d.getButton(android.content.DialogInterface.BUTTON_NEGATIVE).visibility = android.view.View.GONE
+                    d.getButton(android.content.DialogInterface.BUTTON_POSITIVE).apply { visibility = android.view.View.VISIBLE; requestFocus() }
+                }, 600)
             }
         }
     }

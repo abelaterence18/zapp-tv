@@ -71,7 +71,7 @@ object SyncClient {
     }
 
     /** Runs a job in the updater and waits for it. Returns "" on success or the error text. */
-    suspend fun call(ctx: Context, job: String, arg: Long = 0, force: Boolean = false): String {
+    suspend fun call(ctx: Context, job: String, arg: Long = 0, force: Boolean = false, guide: Boolean = false): String {
         bind(ctx)
         val ms = service ?: (kotlinx.coroutines.withTimeoutOrNull(15_000) { connected.await() } ?: return "Updater did not start")
         val token = tokens.getAndIncrement()
@@ -80,7 +80,7 @@ object SyncClient {
         startMirror(ctx)
         try {
             ms.send(Message.obtain(null, SyncService.RUN).apply {
-                data = Bundle().apply { putString("job", job); putLong("arg", arg); putBoolean("force", force); putLong("token", token) }
+                data = Bundle().apply { putString("job", job); putLong("arg", arg); putBoolean("force", force); putBoolean("guide", guide); putLong("token", token) }
                 replyTo = replies
             })
         } catch (e: Exception) { pending.remove(token); return e.message ?: "Updater not reachable" }

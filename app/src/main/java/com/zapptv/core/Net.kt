@@ -34,7 +34,7 @@ object Net {
         }
     }
 
-    data class DlResult(val changed: Boolean, val etag: String, val lastModified: String)
+    data class DlResult(val changed: Boolean, val etag: String, val lastModified: String, val md5: String = "")
 
     /**
      * Conditional download: if the server says the file did not change since last time (HTTP 304)
@@ -48,6 +48,7 @@ object Net {
         }
         bulk.newCall(b.build()).execute().use { r ->
             if (r.code == 304) return DlResult(false, etag, lastModified)
+            val md = java.security.MessageDigest.getInstance("MD5")
             if (!r.isSuccessful) throw IOException("HTTP ${r.code}")
             val body = r.body ?: throw IOException("Empty response")
             val total = body.contentLength()
@@ -59,14 +60,15 @@ object Net {
                     while (true) {
                         val n = input.read(buf)
                         if (n < 0) break
-                        out.write(buf, 0, n); done += n
-                        if (onBytes != null && done - last > 512 * 1024) { last = done; onBytes(done, total) }
+                        out.write(buf, 0, n); md.update(buf, 0, n); done += n
+                        if (onBytes != null && done - last > 256 * 1024) { last = done; onBytes(done, total) }
                     }
                 }
             }
             if (dest.exists()) dest.delete()
             if (!tmp.renameTo(dest)) throw IOException("Could not save file")
-            return DlResult(true, r.header("ETag").orEmpty(), r.header("Last-Modified").orEmpty())
+            val sum = md.digest().joinToString("") { String.format("%02x", it) }
+            return DlResult(true, r.header("ETag").orEmpty(), r.header("Last-Modified").orEmpty(), sum)
         }
     }
 

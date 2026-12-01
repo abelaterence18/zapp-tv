@@ -72,6 +72,7 @@ interface LiveDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertAll(list: List<LiveChannel>)
     @Query("DELETE FROM live WHERE playlistId = :p") suspend fun clear(p: Long)
     @Query("UPDATE live SET playlistId = :p WHERE playlistId = :tmp") suspend fun promote(p: Long, tmp: Long)
+    @Query("DELETE FROM live WHERE playlistId = :p AND streamId IN (:ids)") suspend fun deleteIds(p: Long, ids: List<String>)
     @Query("SELECT COUNT(*) FROM live WHERE playlistId = :p") suspend fun count(p: Long): Int
 }
 
@@ -90,6 +91,8 @@ interface MovieDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertAll(list: List<Movie>)
     @Query("DELETE FROM movie WHERE playlistId = :p") suspend fun clear(p: Long)
     @Query("UPDATE movie SET playlistId = :p WHERE playlistId = :tmp") suspend fun promote(p: Long, tmp: Long)
+    @Query("DELETE FROM movie WHERE playlistId = :p AND streamId IN (:ids)") suspend fun deleteIds(p: Long, ids: List<String>)
+    @Query("SELECT COUNT(*) FROM movie WHERE playlistId = :p") suspend fun count(p: Long): Int
 }
 
 @Dao
@@ -107,6 +110,8 @@ interface SeriesDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertAll(list: List<Series>)
     @Query("DELETE FROM series WHERE playlistId = :p") suspend fun clear(p: Long)
     @Query("UPDATE series SET playlistId = :p WHERE playlistId = :tmp") suspend fun promote(p: Long, tmp: Long)
+    @Query("DELETE FROM series WHERE playlistId = :p AND seriesId IN (:ids)") suspend fun deleteIds(p: Long, ids: List<String>)
+    @Query("SELECT COUNT(*) FROM series WHERE playlistId = :p") suspend fun count(p: Long): Int
 
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertEpisodes(list: List<M3uEpisode>)
     @Query("DELETE FROM m3u_episode WHERE playlistId = :p") suspend fun clearEpisodes(p: Long)
@@ -163,6 +168,12 @@ interface EpgDao {
     @Query("DELETE FROM epg_programme WHERE pid <= :maxPid") suspend fun deleteProgrammesUpTo(maxPid: Long)
     @Query("DELETE FROM epg_programme WHERE pid <= :maxPid AND start >= :from AND start < :to") suspend fun deleteWindowUpTo(maxPid: Long, from: Long, to: Long)
     @Query("SELECT channelId, MAX(start) AS last FROM epg_programme GROUP BY channelId") suspend fun lastStarts(): List<ChannelLast>
+    // removals in small chunks: the app can read the guide and its lists between two of them
+    @Query("DELETE FROM epg_programme WHERE pid IN (SELECT pid FROM epg_programme WHERE pid <= :maxPid AND channelId >= :lo AND channelId < :hi LIMIT :n)")
+    suspend fun deleteOldChunk(maxPid: Long, lo: String, hi: String, n: Int): Int
+    @Query("DELETE FROM epg_programme WHERE pid IN (SELECT pid FROM epg_programme WHERE pid <= :maxPid AND channelId >= :lo AND channelId < :hi AND start >= :from AND start < :to LIMIT :n)")
+    suspend fun deleteOldWindowChunk(maxPid: Long, lo: String, hi: String, from: Long, to: Long, n: Int): Int
+    @Query("DELETE FROM epg_programme WHERE pid IN (SELECT pid FROM epg_programme WHERE stop < :t LIMIT :n)") suspend fun purgeChunk(t: Long, n: Int): Int
     @Query("SELECT * FROM epg_channel") suspend fun allChannels(): List<EpgChannel>
     @Query("SELECT COUNT(*) FROM epg_channel") suspend fun channelCount(): Int
     @Query("SELECT COUNT(*) FROM epg_programme") suspend fun programmeCount(): Int

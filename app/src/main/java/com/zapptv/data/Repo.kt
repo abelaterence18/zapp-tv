@@ -81,6 +81,7 @@ object Repo {
         db.categories().clearAll(id); db.user().clearFavs(id); db.user().clearHistory(id); db.user().clearOverrides(id)
         db.playlists().delete(id)
         invalidate(id)
+        try { Importer.forget(appCtx, id) } catch (_: Throwable) {}
         if (Prefs.activePlaylist == id) Prefs.activePlaylist = 0
     }
 

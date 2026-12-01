@@ -34,6 +34,9 @@ abstract class AppDb : RoomDatabase() {
                 .addCallback(object : RoomDatabase.Callback() {
                     override fun onOpen(db: androidx.sqlite.db.SupportSQLiteDatabase) {
                         try { db.query("PRAGMA busy_timeout = 30000").use { it.moveToFirst() } } catch (_: Throwable) {}
+                        // write-ahead log: a commit no longer waits for the slow flash memory of TV boxes to confirm twice
+                        try { db.query("PRAGMA synchronous = NORMAL").use { it.moveToFirst() } } catch (_: Throwable) {}
+                        try { db.query("PRAGMA temp_store = MEMORY").use { it.moveToFirst() } } catch (_: Throwable) {}
                     }
                 })
                 .build().also { inst = it }
