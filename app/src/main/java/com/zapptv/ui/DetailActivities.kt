@@ -154,20 +154,17 @@ class SeriesDetailActivity : DetailBase() {
     /** season of the episode you continue with (null = not started) */
     private var watchingSeason: Int? = null
     private var watched: Map<String, History> = emptyMap()
-    private lateinit var seasonView: RecyclerView
+    private lateinit var seasonView: android.widget.HorizontalScrollView
+    private lateinit var seasonRow: android.widget.LinearLayout
     private lateinit var epView: RecyclerView
     private val epAdapter = EpAdapter()
-    private val seasonAdapter = SeasonAdapter()
     private var tmdb = ""
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         bindViews()
         subtitleLangButton()
-        seasonView = findViewById(R.id.seasons); epView = findViewById(R.id.episodes)
-        seasonView.layoutManager = LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false)
-        seasonView.adapter = seasonAdapter
-        seasonView.itemAnimator = null   // tabs repaint in place: the tab you are on keeps the selection
+        seasonView = findViewById(R.id.seasons); seasonRow = findViewById(R.id.seasonRow); epView = findViewById(R.id.episodes)
         epView.layoutManager = LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false)
         epView.itemAnimator = null
         epView.adapter = epAdapter
@@ -179,7 +176,7 @@ class SeriesDetailActivity : DetailBase() {
         findViewById<TextView>(R.id.cast).maxLines = 1
         // DOWN from the buttons goes to the season you are watching
         for (b in listOf(playBtn, restartBtn, favBtn, findViewById<View>(R.id.trailer)))
-            b.setOnKeyListener { _, k, e -> e.action == KeyEvent.ACTION_DOWN && k == KeyEvent.KEYCODE_DPAD_DOWN && seasons.size > 1 && seasonView.visibility == View.VISIBLE && focusCurrentSeason() }
+            b.setOnKeyListener { _, k, e -> e.action == KeyEvent.ACTION_DOWN && k == KeyEvent.KEYCODE_DPAD_DOWN && seasons.size > 1 && focusCurrentSeason() }
         val id = intent.getStringExtra("id") ?: return finish()
         lifecycleScope.launch {
             pl = Repo.active() ?: return@launch finish()
@@ -205,8 +202,7 @@ class SeriesDetailActivity : DetailBase() {
             refreshWatched()
             // open on the season you are watching
             watchingSeason?.let { if (it in seasons) curSeason = it }
-            seasonView.post { seasons.indexOf(curSeason).takeIf { it > 0 }?.let { (seasonView.layoutManager as LinearLayoutManager).scrollToPositionWithOffset(it, dp(40)) } }
-            seasonAdapter.notifyDataSetChanged()
+            buildSeasonTabs()
             showSeason(curSeason)
             playBtn.setOnClickListener { playFromContinue() }
             restartBtn.text = "From episode 1"
@@ -256,52 +252,54 @@ class SeriesDetailActivity : DetailBase() {
         PlayerActivity.start(this, items, idx, mode)
     }
 
-    /**
-     * Shows a season's episodes. Only the two season tabs that change are repainted (repainting the whole row took the
-     * selection away from the tab you were on, so moving between seasons got stuck).
-     */
-    private fun showSeason(n: Int) {
-        val old = curSeason
-        curSeason = n
-        seasonView.post {
-            if (seasonView.isComputingLayout) return@post
-            seasons.indexOf(old).let { if (it >= 0) seasonAdapter.notifyItemChanged(it, "sel") }
-            seasons.indexOf(n).let { if (it >= 0) seasonAdapter.notifyItemChanged(it, "sel") }
+    /** One tab per season, all created at once (a series has few seasons). Standard focus moves between them. */
+    private fun buildSeasonTabs() {
+        seasonRow.removeAllViews()
+        seasonView.show(seasons.size > 1)
+        for ((i, n) in seasons.withIndex()) {
+            val tv = layoutInflater.inflate(R.layout.item_chip, seasonRow, false) as TextView
+            tv.text = "Season $n"
+            tv.isSelected = n == curSeason
+            tv.setOnClickListener { showSeason(n) }
+            tv.setOnFocusChangeListener { _, has -> if (has && n != curSeason) showSeason(n) }
+            tv.setOnKeyListener { _, k, e ->
+                if (e.action != KeyEvent.ACTION_DOWN) return@setOnKeyListener false
+                when (k) {
+                    KeyEvent.KEYCODE_DPAD_DOWN -> focusEpisode()
+                    KeyEvent.KEYCODE_DPAD_UP -> { playBtn.requestFocus(); true }
+                    // the first and last tab keep the selection (it never jumps out of the row)
+                    KeyEvent.KEYCODE_DPAD_LEFT -> i == 0
+                    KeyEvent.KEYCODE_DPAD_RIGHT -> i == seasons.size - 1
+                    else -> false
+                }
+            }
+            seasonRow.addView(tv)
         }
+        // the season you are watching is in view straight away
+        seasonView.post { seasonRow.getChildAt(seasons.indexOf(curSeason).coerceAtLeast(0))?.let { seasonView.scrollTo(maxOf(0, it.left - dp(40)), 0) } }
+    }
+
+    /** Shows a season's episodes and marks its tab. */
+    private fun showSeason(n: Int) {
+        curSeason = n
+        for (j in 0 until seasonRow.childCount) seasonRow.getChildAt(j).isSelected = seasons.getOrNull(j) == n
         epAdapter.items = episodes.filter { it.season == n }
         epAdapter.notifyDataSetChanged()
         epView.scrollToPosition(0)
     }
 
-    /**
-     * Moves to a season tab. The row is moved first, at once (scrollBy lays the new tabs out immediately), and only
-     * then is the tab selected – so tabs past the right edge (season 10, 11 …) are always reachable.
-     */
-    private fun focusSeasonAt(i: Int) {
-        if (i !in seasons.indices) return
-        val lm = seasonView.layoutManager as LinearLayoutManager
-        val step = dp(150)
-        for (attempt in 0 until 40) {
-            val v = lm.findViewByPosition(i)
-            if (v != null) {
-                val right = seasonView.width - seasonView.paddingRight - dp(16)
-                val left = seasonView.paddingLeft + dp(16)
-                if (v.right > right) seasonView.scrollBy(v.right - right, 0)
-                else if (v.left < left) seasonView.scrollBy(v.left - left, 0)
-                v.requestFocus()
-                return
-            }
-            // not on screen yet: move the row towards it by about one tab and look again
-            val last = lm.findLastVisibleItemPosition()
-            seasonView.scrollBy(if (last in 0 until i) step else -step, 0)
-        }
+    /** DOWN from a season tab: its first episode */
+    private fun focusEpisode(): Boolean {
+        if (epAdapter.itemCount == 0) return true
+        epView.scrollToPosition(0)
+        epView.post { (epView.findViewHolderForAdapterPosition(0)?.itemView ?: epView.getChildAt(0))?.requestFocus() }
+        return true
     }
 
-    /** UP from the episodes goes back to the season they belong to */
+    /** UP from the episodes / DOWN from the buttons: the tab of the season shown */
     private fun focusCurrentSeason(): Boolean {
-        val i = seasons.indexOf(curSeason)
-        if (i < 0) return false
-        focusSeasonAt(i)
+        val tab = seasonRow.getChildAt(seasons.indexOf(curSeason)) ?: return false
+        tab.requestFocus()   // the row slides by itself to keep the selected tab in view
         return true
     }
 
@@ -337,33 +335,6 @@ class SeriesDetailActivity : DetailBase() {
             is JSONArray -> for (i in 0 until eps.length()) { eps.optJSONArray(i)?.let { a -> addArr(a, i + 1) } }
         }
         return out.sortedWith(compareBy<Ep>({ it.season }, { it.num }))
-    }
-
-    private inner class SeasonAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
-        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) =
-            object : RecyclerView.ViewHolder(LayoutInflater.from(parent.context).inflate(R.layout.item_chip, parent, false)) {}
-        override fun getItemCount() = seasons.size
-        override fun onBindViewHolder(h: RecyclerView.ViewHolder, pos: Int, payloads: MutableList<Any>) {
-            if (payloads.isNotEmpty()) { (h.itemView as TextView).isSelected = seasons.getOrNull(pos) == curSeason; return }
-            onBindViewHolder(h, pos)
-        }
-        override fun onBindViewHolder(h: RecyclerView.ViewHolder, pos: Int) {
-            val n = seasons[pos]
-            val tv = h.itemView as TextView
-            tv.text = "Season $n"
-            tv.isSelected = n == curSeason
-            tv.setOnClickListener { showSeason(n) }
-            tv.setOnKeyListener { _, k, e ->
-                if (e.action != KeyEvent.ACTION_DOWN) return@setOnKeyListener false
-                val i = h.bindingAdapterPosition
-                when (k) {
-                    KeyEvent.KEYCODE_DPAD_RIGHT -> { if (i < seasons.size - 1) focusSeasonAt(i + 1); true }
-                    KeyEvent.KEYCODE_DPAD_LEFT -> { if (i > 0) focusSeasonAt(i - 1); true }
-                    else -> false
-                }
-            }
-            tv.setOnFocusChangeListener { _, has -> if (has && n != curSeason) showSeason(n) }
-        }
     }
 
     private inner class EpAdapter : RecyclerView.Adapter<EpAdapter.VH>() {
