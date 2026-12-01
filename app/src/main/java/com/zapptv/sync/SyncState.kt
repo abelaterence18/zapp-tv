@@ -16,7 +16,7 @@ import java.io.File
  */
 object SyncState {
     private fun file(ctx: Context) = File(ctx.filesDir, "sync_state.json")
-    private const val STALE_MS = 6000L
+    private const val STALE_MS = 20_000L
 
     // ---- updater side
     private var lastJson = ""
@@ -52,7 +52,9 @@ object SyncState {
         val mod = f.lastModified()
         if (mod == 0L) return false
         val stale = System.currentTimeMillis() - mod > STALE_MS
-        if (mod == lastMod) {
+        // file dates are only exact to the second on many boxes: while work runs the (tiny) file is always read,
+        // so the final "done" is never missed
+        if (mod == lastMod && (!anyRunning() || stale)) {
             if (stale && anyRunning()) {
                 // the updater went quiet (stopped by the system): show it as stopped, the next start continues it
                 Importer.mirror(Importer.state.value.copy(running = false), 0L)

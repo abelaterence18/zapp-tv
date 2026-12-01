@@ -353,7 +353,6 @@ object RefreshUi {
             val summary = buildString {
                 for (pl in all) append("${pl.name}:  ${"%,d".format(pl.liveCount)} channels • ${"%,d".format(pl.movieCount)} movies • ${"%,d".format(pl.seriesCount)} series\n")
                 if (guide) append(EpgImporter.state.value.stage).append('\n')
-                com.zapptv.sync.UpdatePlan.state.value.report.takeIf { it.isNotEmpty() }?.let { append('\n').append(it) }
             }
             a.runOnUiThread {
                 watch.cancel()
@@ -366,8 +365,11 @@ object RefreshUi {
                     if (err.isNotEmpty()) { done.text = "!"; done.setTextColor(0xFFFFA726.toInt()) }
                     done.scaleX = 0.3f; done.scaleY = 0.3f
                     done.animate().scaleX(1f).scaleY(1f).setDuration(250).start()
-                    title.text = if (err.isEmpty()) "Update complete" else "Update finished with problems"
-                    stage.text = (err + "\n" + summary).trim()
+                    val u = com.zapptv.sync.UpdatePlan.state.value
+                val stopped = u.finishedAt == 0L || u.finishedAt < u.startedAt
+                title.text = when { stopped -> "Update paused"; err.isEmpty() -> "Update complete"; else -> "Update finished with problems" }
+                if (stopped) { done.text = "…"; done.setTextColor(0xFFFFA726.toInt()) }
+                    stage.text = if (stopped) "It continues by itself the next time Zapp opens." else (err + "\n" + summary).trim()
                     d.getButton(android.content.DialogInterface.BUTTON_NEGATIVE).visibility = android.view.View.GONE
                     d.getButton(android.content.DialogInterface.BUTTON_POSITIVE).apply { visibility = android.view.View.VISIBLE; requestFocus() }
                 }, 600)

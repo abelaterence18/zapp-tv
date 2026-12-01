@@ -81,25 +81,37 @@ class UpdateRing(private val btn: ImageButton, accent: Int, private val icon: In
         btn.contentDescription = "Update now"
     }
 
+    private var runStart = -1L
+
     fun update(s: PlanState) {
         if (s.running) {
             running = true
             btn.removeCallbacks(restore)
-            if (!showing) {
-                showing = true
+            // a new update (also one starting during the 10 s at 100 %) begins from 0; joining one that runs glides up to where it is
+            if (!showing || s.startedAt != runStart) {
+                runStart = s.startedAt
                 ring.reset()
-                btn.setPadding(padRing, padRing, padRing, padRing)
-                btn.setImageDrawable(ring)
+                if (!showing) {
+                    showing = true
+                    btn.setPadding(padRing, padRing, padRing, padRing)
+                    btn.setImageDrawable(ring)
+                }
             }
             ring.to(maxOf(0f, s.progress))
             btn.contentDescription = "Updating ${(maxOf(0f, s.progress) * 100).toInt()}%"
         } else if (running) {
             running = false
-            ring.problem = s.error.isNotEmpty()
-            ring.to(1f)
-            btn.contentDescription = "Update complete"
             btn.removeCallbacks(restore)
-            btn.postDelayed(restore, 10_000)
+            val completed = s.finishedAt > 0 && s.finishedAt >= s.startedAt
+            if (completed) {
+                ring.problem = s.error.isNotEmpty()
+                ring.to(1f)
+                btn.contentDescription = "Update complete"
+                btn.postDelayed(restore, 10_000)
+            } else {
+                // the updater was stopped (box going to sleep, app closed): no false 100 % – it continues next time
+                btn.post(restore)
+            }
         }
     }
 
