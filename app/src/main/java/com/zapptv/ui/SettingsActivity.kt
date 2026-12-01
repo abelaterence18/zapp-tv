@@ -511,7 +511,8 @@ class SettingsActivity : BaseActivity() {
                 v.setTextColor(if (focused) 0xFFFFFFFF.toInt() else 0xCCFFFFFF.toInt())
                 v.show(value.isNotEmpty())
             }
-            row.findViewById<View>(R.id.chev).show(t == null)
+            // the arrow keeps its place on every row (hidden on switches), so all values line up in one column
+            row.findViewById<View>(R.id.chev).visibility = if (t == null) View.VISIBLE else View.INVISIBLE
         }
 
         override fun onBindViewHolder(h: RecyclerView.ViewHolder, pos: Int) {
