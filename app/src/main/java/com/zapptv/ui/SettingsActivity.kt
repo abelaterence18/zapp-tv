@@ -48,6 +48,7 @@ class SettingsActivity : BaseActivity() {
     private lateinit var secView: RecyclerView
     private val itemAdapter = ItemAdapter()
     private var epgStats = ""
+    private var updatesInfo = ""
     private var hiddenChannels = 0
     private var playlistsCache: List<com.zapptv.data.Playlist> = emptyList()
 
@@ -86,7 +87,7 @@ class SettingsActivity : BaseActivity() {
     /** what a section is about (and its status), shown in the header when no row explains itself */
     private fun sectionInfo(i: Int): String = when (i) {
         0 -> "Choose the playlist to watch, update or edit one, or add a new one."
-        1 -> "Playlists and the TV Guide refresh by themselves. If the box was off at that time, Zapp catches up when it opens."
+        1 -> updatesInfo
         2 -> "Channel list, zapping and parental lock."
         3 -> "Buffer, decoder and picture."
         4 -> epgStats
@@ -114,6 +115,13 @@ class SettingsActivity : BaseActivity() {
         sectionJob?.cancel()
         sectionJob = lifecycleScope.launch {
             if (i == 0) playlistsCache = Repo.db.playlists().all()
+            if (i == 1) {
+                val last = Repo.db.playlists().all().filter { it.lastUpdated > 0 }.minOfOrNull { it.lastUpdated } ?: 0L
+                val next = Scheduler.nextUpdate()
+                updatesInfo = "Last update: " + (if (last > 0) Fmt.whenAt(last) else "never") +
+                    (if (next > 0) "   •   Next: " + Fmt.whenAt(next) else "")
+                findViewById<TextView>(R.id.secDesc).text = sectionInfo(i)
+            }
             if (i == 4) {
                 val db = Repo.db
                 val pl = Repo.active()
@@ -212,18 +220,35 @@ class SettingsActivity : BaseActivity() {
             }) { playlistMenu(p) }
         } + SItem("Add Playlist", help = { "Xtream Codes login or an M3U link." }) { startActivity(Intent(this, AddPlaylistActivity::class.java)) }
 
-        1 -> listOf(
-            SItem("Update Schedule", { if (Prefs.updateMode == 1) "Daily at ${hhmm(Prefs.updateAtMinutes)}" else "Every ${Prefs.updateHours} Hours" }, { "How often playlists refresh by themselves." }) {
-                Dialogs.choose(this, "Update schedule", listOf("Every 6 hours", "Every 12 hours", "Every 24 hours", "Every 48 hours", "Every day at a set time…")) { w ->
+        1 -> buildList {
+            add(SItem("Automatic Updates", {
+                when (Prefs.updateMode) { 2 -> "Twice a Day"; 1 -> "Once a Day"; else -> "Every ${Prefs.updateHours} Hours" }
+            }, { "Runs in the background at the times you choose – even when Zapp is closed. If the box is off then, Zapp updates as soon as it is opened." }) {
+                val modes = listOf("Twice a day at set times", "Once a day at a set time", "Every 6 hours", "Every 12 hours", "Every 24 hours")
+                val cur = when (Prefs.updateMode) { 2 -> 0; 1 -> 1; else -> when (Prefs.updateHours) { 6 -> 2; 12 -> 3; else -> 4 } }
+                Dialogs.choose(this@SettingsActivity, "Automatic updates", modes, cur) { w ->
                     when (w) {
-                        4 -> Dialogs.time(this, "Update every day at", Prefs.updateAtMinutes) { m -> Prefs.updateMode = 1; Prefs.updateAtMinutes = m; Scheduler.schedule(this); showSection(1) }
-                        else -> { Prefs.updateMode = 0; Prefs.updateHours = listOf(6, 12, 24, 48)[w]; Scheduler.schedule(this); showSection(1) }
+                        0 -> Prefs.updateMode = 2
+                        1 -> Prefs.updateMode = 1
+                        else -> { Prefs.updateMode = 0; Prefs.updateHours = listOf(6, 12, 24)[w - 2] }
                     }
+                    Scheduler.schedule(this@SettingsActivity, force = true); showSection(1)
                 }
-            },
-            toggle("Also Update the TV Guide", "The guide refreshes together with the playlists. Unchanged guides are skipped, so it is quick.", { Prefs.updateEpgToo }, { Prefs.updateEpgToo = it }),
-            SItem("Update Everything Now", help = { "Playlists and TV Guide. You can keep watching while it runs." }) { RefreshUi.run(this) }
-        )
+            })
+            if (Prefs.updateMode == 1 || Prefs.updateMode == 2) add(SItem(if (Prefs.updateMode == 2) "First Update Time" else "Update Time", { hhmm(Prefs.updateAtMinutes) },
+                { "A quiet time is best, e.g. early morning." }) {
+                Dialogs.time(this@SettingsActivity, if (Prefs.updateMode == 2) "First update at" else "Update every day at", Prefs.updateAtMinutes) { m ->
+                    Prefs.updateAtMinutes = m; Scheduler.schedule(this@SettingsActivity, force = true); showSection(1)
+                }
+            })
+            if (Prefs.updateMode == 2) add(SItem("Second Update Time", { hhmm(Prefs.updateAt2Minutes) }, { "About 12 hours after the first works well, e.g. late afternoon." }) {
+                Dialogs.time(this@SettingsActivity, "Second update at", Prefs.updateAt2Minutes) { m ->
+                    Prefs.updateAt2Minutes = m; Scheduler.schedule(this@SettingsActivity, force = true); showSection(1)
+                }
+            })
+            add(toggle("Also Update the TV Guide", "The guide refreshes together with the playlists. Unchanged guides are skipped, so it is quick.", { Prefs.updateEpgToo }, { Prefs.updateEpgToo = it }))
+            add(SItem("Update Everything Now", help = { "Playlists and TV Guide. You can keep watching while it runs." }) { RefreshUi.run(this@SettingsActivity) })
+        }
 
         2 -> listOf(
             SItem("Stream Format", { if (Prefs.liveFormat == "m3u8") "HLS" else "MPEG-TS" }, { "MPEG-TS changes channel fastest. Try HLS if channels stutter." }) {

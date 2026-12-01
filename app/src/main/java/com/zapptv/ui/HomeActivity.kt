@@ -178,11 +178,14 @@ class HomeActivity : BaseActivity() {
         }
     }
 
+    /** e.g. "Updated today at 04:02 • TV Guide today at 04:03 • Next update today at 17:00" */
     private fun statusIdle(): String {
-        val g = if (Prefs.epgLastUpdated > 0) " • TV Guide updated ${Fmt.ago(Prefs.epgLastUpdated)}" else ""
-        return "Playlist updated ${lastUpdatedText}$g"
+        val g = if (Prefs.epgLastUpdated > 0) "  •  TV Guide ${Fmt.whenAt(Prefs.epgLastUpdated)}" else ""
+        val n = if (nextUpdateAt > System.currentTimeMillis()) "  •  Next update ${Fmt.whenAt(nextUpdateAt)}" else ""
+        return "Updated $lastUpdatedText$g$n"
     }
     private var lastUpdatedText = ""
+    private var nextUpdateAt = 0L
 
     override fun onResume() {
         super.onResume()
@@ -309,7 +312,8 @@ class HomeActivity : BaseActivity() {
             val conn = if (p.maxConn > 0) "  •  ${p.maxConn} connection${if (p.maxConn == 1) "" else "s"}" else ""
             plInfo.text = exp + conn
             plInfo.setTextColor(if (days in 0..7) 0xFFFFB74D.toInt() else attrColor(R.attr.zTextDim))
-            lastUpdatedText = Fmt.ago(p.lastUpdated)
+            lastUpdatedText = Fmt.whenAt(Repo.db.playlists().all().filter { it.lastUpdated > 0 }.minOfOrNull { it.lastUpdated } ?: p.lastUpdated)
+            nextUpdateAt = try { Scheduler.nextUpdate() } catch (_: Exception) { 0L }
             if (!Importer.state.value.running && !EpgImporter.state.value.running) status.text = statusIdle()
             findViewById<TextView>(R.id.countLive).text = "${"%,d".format(p.liveCount)} Channels"
             val lm = Repo.db.movies().latest(p.id, 5)

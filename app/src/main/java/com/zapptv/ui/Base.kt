@@ -88,6 +88,16 @@ object Fmt {
     fun dayTime(ms: Long): String = SimpleDateFormat("EEE d MMM, " + if (Prefs.clock24) "HH:mm" else "h:mm a", Locale.getDefault()).format(Date(ms))
     fun date(ms: Long): String = SimpleDateFormat("d MMM yyyy", Locale.getDefault()).format(Date(ms))
     fun day(ms: Long): String = SimpleDateFormat("EEE d MMM", Locale.getDefault()).format(Date(ms))
+    /** "today at 04:02", "yesterday at 17:00", "tomorrow at 04:00", otherwise "Mon 30 Nov at 17:00" */
+    fun whenAt(ms: Long): String {
+        if (ms <= 0) return "never"
+        val c = java.util.Calendar.getInstance()
+        val today = c.get(java.util.Calendar.YEAR) * 400 + c.get(java.util.Calendar.DAY_OF_YEAR)
+        c.timeInMillis = ms
+        val d = c.get(java.util.Calendar.YEAR) * 400 + c.get(java.util.Calendar.DAY_OF_YEAR)
+        val day = when (d - today) { 0 -> "today"; -1 -> "yesterday"; 1 -> "tomorrow"; else -> day(ms) }
+        return "$day at ${time(ms)}"
+    }
     fun ago(ms: Long): String {
         if (ms <= 0) return "never"
         val m = (System.currentTimeMillis() - ms) / 60000
