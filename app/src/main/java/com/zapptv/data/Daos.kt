@@ -169,6 +169,8 @@ interface EpgDao {
     /** a changed channel: its programmes from the file's first one on are replaced, and its history older than 3 days goes */
     @Query("DELETE FROM epg_programme WHERE channelId = :c AND (start >= :from OR start < :purgeBefore)") suspend fun replaceFrom(c: String, from: Long, purgeBefore: Long)
     @Query("DELETE FROM epg_programme WHERE channelId = :c") suspend fun deleteChannel(c: String)
+    @Query("SELECT * FROM epg_programme WHERE channelId = :c AND start >= :from") suspend fun rowsFrom(c: String, from: Long): List<EpgProgramme>
+    @Query("DELETE FROM epg_programme WHERE channelId = :c AND start IN (:starts)") suspend fun deleteStarts(c: String, starts: List<Long>)
     @Query("SELECT MIN(start) FROM epg_programme") suspend fun minStart(): Long?
     @Query("DELETE FROM epg_programme WHERE start >= :a AND start < :b") suspend fun deleteStartBetween(a: Long, b: Long)
     @Query("SELECT * FROM epg_channel") suspend fun allChannels(): List<EpgChannel>

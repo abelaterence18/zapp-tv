@@ -504,8 +504,10 @@ class LiveActivity : BaseActivity() {
         }
     }
 
-    private suspend fun positionOf(ch: LiveChannel?, cat: String): Int {
-        ch ?: return -1
+    private suspend fun positionOf(c0: LiveChannel?, cat: String): Int {
+        c0 ?: return -1
+        // its current place (an update may have moved channels since it started playing)
+        val ch = try { Repo.db.live().get(pl.id, c0.streamId) } catch (_: Exception) { null } ?: c0
         return when (cat) {
             CAT_ALL -> Repo.db.live().positionAll(pl.id, ch.sortIdx)
             ch.categoryId -> Repo.db.live().positionInCat(pl.id, cat, ch.sortIdx)
@@ -520,20 +522,26 @@ class LiveActivity : BaseActivity() {
         chView.findViewHolderForAdapterPosition(pos)?.itemView?.let { v ->
             if (keepStill && v.top >= 0 && v.bottom <= chView.height) { (chView.layoutManager as CenterLayoutManager).holdUntil = System.currentTimeMillis() + 300; v.requestFocus(); chView.postDelayed({ revealPanels() }, 40); return }
         }
-        chView.post {
+        focusJob?.cancel()
+        focusJob = lifecycleScope.launch {
+            // the list can take longer to load (e.g. while an update writes to the database): wait for the row itself
+            // instead of falling back to the top of the list
+            val until = System.currentTimeMillis() + 3000
+            while (chAdapter.itemCount <= pos && System.currentTimeMillis() < until) delay(40)
+            val target = if (chAdapter.itemCount > pos) pos else 0
             // keep the channel in the middle of the list, not stuck at the bottom edge
-            val itemH = dp(56)
-            (chView.layoutManager as LinearLayoutManager).scrollToPositionWithOffset(pos, alignedTop(chView.height - chView.paddingTop - chView.paddingBottom, itemH))
+            (chView.layoutManager as LinearLayoutManager).scrollToPositionWithOffset(target, alignedTop(chView.height - chView.paddingTop - chView.paddingBottom, dp(56)))
+            var row: android.view.View? = null
+            while (System.currentTimeMillis() < until) {
+                delay(30)
+                row = chView.findViewHolderForAdapterPosition(target)?.itemView
+                if (row != null) break
+            }
+            (row ?: chView.getChildAt(0))?.requestFocus()
+            delay(40); revealPanels()
         }
-        chView.postDelayed({
-            val vh = chView.findViewHolderForAdapterPosition(pos)
-            if (vh != null) { vh.itemView.requestFocus(); chView.postDelayed({ revealPanels() }, 40) }
-            else chView.postDelayed({
-                chView.findViewHolderForAdapterPosition(pos)?.itemView?.requestFocus() ?: chView.getChildAt(0)?.requestFocus()
-                chView.postDelayed({ revealPanels() }, 40)
-            }, 150)
-        }, 60)
     }
+    private var focusJob: Job? = null
 
     private fun focusPlaying() {
         lifecycleScope.launch {

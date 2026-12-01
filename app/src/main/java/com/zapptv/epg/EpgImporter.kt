@@ -181,8 +181,8 @@ object EpgImporter {
                 val allBytes = toRead.sumOf { it.second.length() }.coerceAtLeast(1L)
                 val read = java.util.concurrent.atomic.AtomicLong(0)
                 readBytes = 0L; progress = 0f
-                val writer = Writer(now - 72 * 3600_000L)
                 val stats = Stats()
+                val writer = Writer(stats)
                 t = System.currentTimeMillis()
                 fastWrites(true)
                 try {
@@ -242,7 +242,7 @@ object EpgImporter {
                 val err = errors.joinToString("\n")
                 val total = stats.rows.get()
                 report = "Guide: download ${secs(tDl)} • channels ${secs(tChannels)} • links ${secs(tMatch)} • programmes ${secs(tProgs)} " +
-                    "(${"%,d".format(stats.changed.get())} of ${"%,d".format(stats.channels.get())} channels changed) • tidy ${secs(tTidy)}"
+                    "(${"%,d".format(stats.changed.get())} of ${"%,d".format(stats.channels.get())} channels changed, ${"%,d".format(stats.written.get())} programmes written) • tidy ${secs(tTidy)}"
                 _state.value = EpgState(false, if (stats.changed.get() == 0) "TV Guide is up to date" else "Guide updated: ${"%,d".format(stats.changed.get())} channels refreshed", err, System.currentTimeMillis())
                 // the guide table left from before the storage upgrade is cleared afterwards, in small steps (one time only)
                 com.zapptv.data.AppDb.dropOldGuideTables()
@@ -342,14 +342,22 @@ object EpgImporter {
         } catch (_: Exception) {}
     }
 
-    private class Stats { val channels = java.util.concurrent.atomic.AtomicInteger(); val changed = java.util.concurrent.atomic.AtomicInteger(); val rows = java.util.concurrent.atomic.AtomicInteger() }
+    private class Stats {
+        val channels = java.util.concurrent.atomic.AtomicInteger(); val changed = java.util.concurrent.atomic.AtomicInteger()
+        val rows = java.util.concurrent.atomic.AtomicInteger(); val written = java.util.concurrent.atomic.AtomicInteger()
+    }
 
-    /** One writer for all guide files: changed channels are replaced in short transactions. */
-    private class Writer(val purgeBefore: Long) {
+    /**
+     * One writer for all guide files. A channel whose listing changed is compared programme by programme with what
+     * is stored: only new or changed programmes are written and only those that disappeared from the coming
+     * schedule are removed. Programmes that simply ended (providers drop them from the file) cost nothing –
+     * the stored history stays for catch-up. That is most of the "changes" of a normal update.
+     */
+    private class Writer(val stats: Stats) {
         private val m = Mutex()
         private val pend = ArrayList<Triple<String, Long, List<EpgProgramme>>>()
         private var n = 0
-        /** from = first programme time in the file (stored programmes from then on are replaced); Long.MAX_VALUE = only add */
+        /** from = first programme time in the file; Long.MAX_VALUE = only add (a channel listed twice in a file) */
         suspend fun put(ch: String, from: Long, rows: List<EpgProgramme>) = m.withLock {
             pend.add(Triple(ch, from, rows)); n += rows.size + 1
             if (n >= com.zapptv.core.Bg.batchRows) commitLocked()
@@ -360,8 +368,17 @@ object EpgImporter {
             val db = Repo.db
             db.withTransaction {
                 for ((c, from, rows) in pend) {
-                    if (from != Long.MAX_VALUE) db.epg().replaceFrom(c, from, purgeBefore)
-                    if (rows.isNotEmpty()) db.epg().insertProgrammes(rows)
+                    if (from == Long.MAX_VALUE) { if (rows.isNotEmpty()) { db.epg().insertProgrammes(rows); stats.written.addAndGet(rows.size) }; continue }
+                    val stored = db.epg().rowsFrom(c, from)
+                    val byStart = HashMap<Long, EpgProgramme>(stored.size * 2)
+                    for (r in stored) byStart[r.start] = r
+                    val fresh = HashMap<Long, EpgProgramme>(rows.size * 2)
+                    for (r in rows) fresh[r.start] = r
+                    val add = fresh.values.filter { r -> val o = byStart[r.start]; o == null || o.stop != r.stop || o.title != r.title || o.descr != r.descr }
+                    val gone = stored.filter { it.start !in fresh }.map { it.start }
+                    for (part in gone.chunked(400)) db.epg().deleteStarts(c, part)
+                    if (add.isNotEmpty()) db.epg().insertProgrammes(add)
+                    stats.written.addAndGet(add.size + gone.size)
                 }
             }
             pend.clear(); n = 0
