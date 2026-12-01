@@ -486,7 +486,7 @@ class SettingsActivity : BaseActivity() {
     }
 
     inner class ItemAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
-        private val dp = resources.displayMetrics.density
+        private val dp by lazy { resources.displayMetrics.density }
         private fun pill(color: Int) = android.graphics.drawable.GradientDrawable().apply { setColor(color); cornerRadius = 20 * dp }
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) =
             object : RecyclerView.ViewHolder(LayoutInflater.from(parent.context).inflate(R.layout.item_setting, parent, false)) {}
