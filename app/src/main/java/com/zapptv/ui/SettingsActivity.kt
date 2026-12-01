@@ -73,7 +73,11 @@ class SettingsActivity : BaseActivity() {
         var wasInSections = true
         window.decorView.viewTreeObserver.addOnGlobalFocusChangeListener { _, now ->
             val inSec = now != null && now.parent === secView
-            if (inSec != wasInSections) { wasInSections = inSec; secView.adapter?.notifyItemRangeChanged(0, sections.size, "act") }
+            if (inSec != wasInSections) {
+                wasInSections = inSec
+                // repainted just after the focus change, never while the list is laying itself out
+                secView.post { if (!secView.isComputingLayout) secView.adapter?.notifyItemRangeChanged(0, sections.size, "act") }
+            }
         }
         secView.post { secView.findViewHolderForAdapterPosition(0)?.itemView?.requestFocus() }
         showSection(0)

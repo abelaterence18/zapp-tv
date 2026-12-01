@@ -116,7 +116,9 @@ class LiveActivity : BaseActivity() {
             val inCats = now != null && isInside(now, catsView)
             if (inCats != catsFocused) {
                 catsFocused = inCats
-                cats.indexOfFirst { it.catId == browseCat }.let { if (it >= 0) catAdapter.notifyItemChanged(it, "act") }
+                // repainted just after the focus change: a focus change can happen while the list is laying itself out,
+                // and a list must not be told to repaint at that moment (that closed the app)
+                catsView.post { cats.indexOfFirst { it.catId == browseCat }.let { if (it >= 0 && !catsView.isComputingLayout) catAdapter.notifyItemChanged(it, "act") } }
             }
         }
         findViewById<View>(R.id.liveSearchBtn).setOnClickListener { openSearch() }
