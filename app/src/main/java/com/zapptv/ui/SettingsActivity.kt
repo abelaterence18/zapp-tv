@@ -33,7 +33,9 @@ class SettingsActivity : BaseActivity() {
      * One row = one decision. The row shows only its name and the current choice;
      * what it does is shown in the header while the row is selected (help).
      */
-    private class SItem(val title: String, val value: () -> String = { "" }, val help: () -> String = { "" }, val toggle: (() -> Boolean)? = null, val action: () -> Unit)
+    private class SItem(val title: String, val value: () -> String = { "" }, val help: () -> String = { "" }, val toggle: (() -> Boolean)? = null,
+                        /** value rows that mean "switched on" are highlighted exactly like an ON switch */
+                        val lit: (() -> Boolean)? = null, val action: () -> Unit)
     private fun toggle(title: String, help: String, get: () -> Boolean, set: (Boolean) -> Unit, after: (() -> Unit)? = null) =
         SItem(title, { "" }, { help }, get) { set(!get()); refresh(); after?.invoke() }
 
@@ -139,8 +141,8 @@ class SettingsActivity : BaseActivity() {
     private fun aiSrSummary(): String = when (Prefs.aiSrStatus) {
         com.zapptv.core.AiSr.UNCHECKED -> "Not Checked"
         com.zapptv.core.AiSr.NONE -> "Not Supported"
-        com.zapptv.core.AiSr.DIRECT -> if (Prefs.aiSrOn) com.zapptv.core.AiSr.LEVELS[Prefs.aiSrLevel.coerceIn(1, 3)] else "Off"
-        else -> if (Prefs.aiSrOn) "On" else "Off"
+        com.zapptv.core.AiSr.DIRECT -> if (Prefs.aiSrOn) "ON · " + com.zapptv.core.AiSr.LEVELS[Prefs.aiSrLevel.coerceIn(1, 3)] else "OFF"
+        else -> if (Prefs.aiSrOn) "ON" else "OFF"
     }
     private fun aiSrHelp(): String = when (Prefs.aiSrStatus) {
         com.zapptv.core.AiSr.UNCHECKED -> "Not checked yet – use Check This Box below."
@@ -203,7 +205,7 @@ class SettingsActivity : BaseActivity() {
 
     private fun build(i: Int): List<SItem> = when (i) {
         0 -> playlistsCache.map { p ->
-            SItem(p.name, { if (p.id == Prefs.activePlaylist) "Watching" else "" }, {
+            SItem(p.name, { if (p.id == Prefs.activePlaylist) "Watching" else "" }, lit = { p.id == Prefs.activePlaylist }, help = {
                 val err = if (p.lastError.isNotEmpty()) "  •  Last update failed: ${p.lastError}" else ""
                 "${"%,d".format(p.liveCount)} channels • ${"%,d".format(p.movieCount)} movies • ${"%,d".format(p.seriesCount)} series  •  ${Fmt.expiry(p.expiry)}\n" +
                     "Updated ${if (p.lastUpdated > 0) Fmt.ago(p.lastUpdated) else "never"}${if (p.maxConn > 0) "  •  ${p.maxConn} connection(s)" else ""}$err"
@@ -352,7 +354,8 @@ class SettingsActivity : BaseActivity() {
         )
 
         AISR -> listOf(
-            SItem("AI-SR Upscaling", { aiSrSummary() }, { aiSrHelp() }) { aiSrClick() },
+            SItem("AI-SR Upscaling", { aiSrSummary() }, { aiSrHelp() },
+                lit = { Prefs.aiSrOn && Prefs.aiSrStatus != com.zapptv.core.AiSr.NONE && Prefs.aiSrStatus != com.zapptv.core.AiSr.UNCHECKED }) { aiSrClick() },
             SItem("Check This Box", help = { "Finds out if this box can use AI super resolution." }) { aiSrCheck() },
             toggle("Show AI-SR Sign", "A small sign on screen while the picture is being upscaled.", { Prefs.aiSrBadge }, { Prefs.aiSrBadge = it })
         )
@@ -498,12 +501,13 @@ class SettingsActivity : BaseActivity() {
             val focused = row.hasFocus() || row.isFocused
             val accent = attrColor(R.attr.zAccent)
             val t = it.toggle
-            if (t != null) {
-                val on = t()
-                v.text = if (on) "ON" else "OFF"
+            val lit = it.lit
+            if (t != null || lit != null) {
+                val on = t?.invoke() ?: lit!!.invoke()
+                v.text = if (t != null) (if (on) "ON" else "OFF") else it.value()
                 v.background = pill(when { on && focused -> 0xFFFFFFFF.toInt(); on -> accent; focused -> 0x40000000; else -> 0x1FFFFFFF })
                 v.setTextColor(when { on && focused -> accent; on -> 0xFFFFFFFF.toInt(); else -> 0xB3FFFFFF.toInt() })
-                v.show(true)
+                v.show(v.text.isNotEmpty())
             } else {
                 val value = it.value()
                 v.text = value
