@@ -151,6 +151,8 @@ class SeriesDetailActivity : DetailBase() {
     private var episodes: List<Ep> = emptyList()
     private var seasons: List<Int> = emptyList()
     private var curSeason = 1
+    /** season of the episode you continue with (null = not started) */
+    private var watchingSeason: Int? = null
     private var watched: Map<String, History> = emptyMap()
     private lateinit var seasonView: RecyclerView
     private lateinit var epView: RecyclerView
@@ -170,6 +172,14 @@ class SeriesDetailActivity : DetailBase() {
         epView.itemAnimator = null
         epView.adapter = epAdapter
         seasonView.show(true); epView.show(true)
+        // series page: a slightly smaller poster and description, so the season row and the full episode cards
+        // (picture, title and text) always fit on the screen
+        poster.layoutParams = poster.layoutParams.apply { width = dp(124); height = dp(186) }
+        plot.maxLines = 3
+        findViewById<TextView>(R.id.cast).maxLines = 1
+        // DOWN from the buttons goes to the season you are watching
+        for (b in listOf(playBtn, restartBtn, favBtn, findViewById<View>(R.id.trailer)))
+            b.setOnKeyListener { _, k, e -> e.action == KeyEvent.ACTION_DOWN && k == KeyEvent.KEYCODE_DPAD_DOWN && seasons.size > 1 && seasonView.visibility == View.VISIBLE && focusCurrentSeason() }
         val id = intent.getStringExtra("id") ?: return finish()
         lifecycleScope.launch {
             pl = Repo.active() ?: return@launch finish()
@@ -193,6 +203,8 @@ class SeriesDetailActivity : DetailBase() {
             seasons = episodes.map { it.season }.distinct().sorted()
             curSeason = seasons.firstOrNull() ?: 1
             refreshWatched()
+            // open on the season you are watching
+            watchingSeason?.let { if (it in seasons) curSeason = it }
             seasonAdapter.notifyDataSetChanged()
             showSeason(curSeason)
             playBtn.setOnClickListener { playFromContinue() }
@@ -215,6 +227,7 @@ class SeriesDetailActivity : DetailBase() {
             val h = watched[ep.id]
             val next = if (h != null && h.positionMs < 0) episodes.getOrNull(episodes.indexOf(ep) + 1) else ep
             playBtn.text = if (next != null) "▶  Continue S${next.season} E${next.num}" else "▶  Play"
+            watchingSeason = (next ?: ep).season
             restartBtn.show(true)
         } else {
             playBtn.text = if (episodes.isEmpty()) "No episodes" else "▶  Play S${episodes[0].season} E${episodes[0].num}"
@@ -259,12 +272,20 @@ class SeriesDetailActivity : DetailBase() {
         epView.scrollToPosition(0)
     }
 
+    /** moves to a season tab, scrolling the row so tabs past the right edge are reachable too */
+    private fun focusSeasonAt(i: Int) {
+        val lm = seasonView.layoutManager as LinearLayoutManager
+        val v = lm.findViewByPosition(i)
+        if (v != null && v.right <= seasonView.width && v.left >= 0) { v.requestFocus(); return }
+        seasonView.scrollToPosition(i)
+        seasonView.post { (lm.findViewByPosition(i) ?: return@post).requestFocus() }
+    }
+
     /** UP from the episodes goes back to the season they belong to */
     private fun focusCurrentSeason(): Boolean {
         val i = seasons.indexOf(curSeason)
         if (i < 0) return false
-        seasonView.scrollToPosition(i)
-        seasonView.post { (seasonView.findViewHolderForAdapterPosition(i)?.itemView ?: seasonView.getChildAt(0))?.requestFocus() }
+        focusSeasonAt(i)
         return true
     }
 
@@ -316,6 +337,15 @@ class SeriesDetailActivity : DetailBase() {
             tv.text = "Season $n"
             tv.isSelected = n == curSeason
             tv.setOnClickListener { showSeason(n) }
+            tv.setOnKeyListener { _, k, e ->
+                if (e.action != KeyEvent.ACTION_DOWN) return@setOnKeyListener false
+                val i = h.bindingAdapterPosition
+                when (k) {
+                    KeyEvent.KEYCODE_DPAD_RIGHT -> { if (i < seasons.size - 1) focusSeasonAt(i + 1); true }
+                    KeyEvent.KEYCODE_DPAD_LEFT -> { if (i > 0) focusSeasonAt(i - 1); true }
+                    else -> false
+                }
+            }
             tv.setOnFocusChangeListener { _, has -> if (has && n != curSeason) showSeason(n) }
         }
     }
