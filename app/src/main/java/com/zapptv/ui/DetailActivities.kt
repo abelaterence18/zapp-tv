@@ -1,6 +1,7 @@
 package com.zapptv.ui
 
 import android.os.Bundle
+import android.view.KeyEvent
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -164,6 +165,7 @@ class SeriesDetailActivity : DetailBase() {
         seasonView = findViewById(R.id.seasons); epView = findViewById(R.id.episodes)
         seasonView.layoutManager = LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false)
         seasonView.adapter = seasonAdapter
+        seasonView.itemAnimator = null   // tabs repaint in place: the tab you are on keeps the selection
         epView.layoutManager = LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false)
         epView.itemAnimator = null
         epView.adapter = epAdapter
@@ -240,11 +242,30 @@ class SeriesDetailActivity : DetailBase() {
         PlayerActivity.start(this, items, idx, mode)
     }
 
+    /**
+     * Shows a season's episodes. Only the two season tabs that change are repainted (repainting the whole row took the
+     * selection away from the tab you were on, so moving between seasons got stuck).
+     */
     private fun showSeason(n: Int) {
+        val old = curSeason
         curSeason = n
-        seasonAdapter.notifyDataSetChanged()
+        seasonView.post {
+            if (seasonView.isComputingLayout) return@post
+            seasons.indexOf(old).let { if (it >= 0) seasonAdapter.notifyItemChanged(it, "sel") }
+            seasons.indexOf(n).let { if (it >= 0) seasonAdapter.notifyItemChanged(it, "sel") }
+        }
         epAdapter.items = episodes.filter { it.season == n }
         epAdapter.notifyDataSetChanged()
+        epView.scrollToPosition(0)
+    }
+
+    /** UP from the episodes goes back to the season they belong to */
+    private fun focusCurrentSeason(): Boolean {
+        val i = seasons.indexOf(curSeason)
+        if (i < 0) return false
+        seasonView.scrollToPosition(i)
+        seasonView.post { (seasonView.findViewHolderForAdapterPosition(i)?.itemView ?: seasonView.getChildAt(0))?.requestFocus() }
+        return true
     }
 
     private suspend fun loadEpisodes(s: Series): List<Ep> {
@@ -285,6 +306,10 @@ class SeriesDetailActivity : DetailBase() {
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) =
             object : RecyclerView.ViewHolder(LayoutInflater.from(parent.context).inflate(R.layout.item_chip, parent, false)) {}
         override fun getItemCount() = seasons.size
+        override fun onBindViewHolder(h: RecyclerView.ViewHolder, pos: Int, payloads: MutableList<Any>) {
+            if (payloads.isNotEmpty()) { (h.itemView as TextView).isSelected = seasons.getOrNull(pos) == curSeason; return }
+            onBindViewHolder(h, pos)
+        }
         override fun onBindViewHolder(h: RecyclerView.ViewHolder, pos: Int) {
             val n = seasons[pos]
             val tv = h.itemView as TextView
@@ -326,6 +351,9 @@ class SeriesDetailActivity : DetailBase() {
             h.prog.show(w != null && w.positionMs > 0 && w.durationMs > 0)
             if (w != null && w.durationMs > 0 && w.positionMs > 0) h.prog.progress = ((w.positionMs * 100) / w.durationMs).toInt()
             h.itemView.setOnClickListener { play(episodes.indexOf(e)) }
+            h.itemView.setOnKeyListener { _, k, ev ->
+                ev.action == KeyEvent.ACTION_DOWN && k == KeyEvent.KEYCODE_DPAD_UP && seasons.size > 1 && focusCurrentSeason()
+            }
         }
     }
 }

@@ -332,7 +332,20 @@ object PlayerHub {
     private var pixelCheckUntil = 0L
     private var blackSamples = 0
     private var pixelBusy = false
-    private fun armPixelCheck() { pixelCheckUntil = System.currentTimeMillis() + 9000; blackSamples = 0 }
+    /** looks at the picture every 0.4 s for 9 s: a black picture with sound is caught in about 1.2 s and re-opened */
+    private fun armPixelCheck() {
+        pixelCheckUntil = System.currentTimeMillis() + 9000; blackSamples = 0
+        handler.removeCallbacks(pixelTick); handler.postDelayed(pixelTick, 400)
+    }
+    private val pixelTick = object : Runnable {
+        override fun run() {
+            val now = System.currentTimeMillis()
+            if (now > pixelCheckUntil) return
+            val p = exo
+            if (p != null && p.playbackState == Player.STATE_READY) checkPixels(p, now)
+            handler.postDelayed(this, 400)
+        }
+    }
 
     private fun isBlack(b: android.graphics.Bitmap): Boolean {
         for (y in 0 until b.height) for (x in 0 until b.width) {
@@ -413,7 +426,6 @@ object PlayerHub {
                             blackFixes++; frameWaitSince = now
                             reopen(fresh = blackFixes >= 2)
                         }
-                        checkPixels(p, now)
                         // a live channel that had a picture came back with sound only: open it again until the picture is back
                         if (isLive && hadVideo && !video && p.isPlaying && !retryPending) {
                             if (noVideoSince == 0L) noVideoSince = now

@@ -89,6 +89,9 @@ class LiveActivity : BaseActivity() {
     private var pendingFocusId: String? = null
     /** focus that arrives on a folder by itself (screen change, programmatic) must not switch folders */
     private var suppressCatFocusUntil = 0L
+    /** folder whose channels the list is showing right now (null while a new folder is loading) */
+    private var listCat: String? = null
+    private var submittedCat: String? = null
     private var catsFocused = false
     private var searching = false
     private val searchAdapter = SearchAdapter()
@@ -171,6 +174,8 @@ class LiveActivity : BaseActivity() {
         catsView.setItemViewCacheSize(20); catsView.setHasFixedSize(true)
         chView.layoutManager = CenterLayoutManager(this)
         chView.adapter = chAdapter
+        // the list's channels belong to this folder once its first page has arrived
+        chAdapter.addOnPagesUpdatedListener { listCat = submittedCat }
         chView.setHasFixedSize(true)
         chView.setItemViewCacheSize(24)
         chView.itemAnimator = null
@@ -482,6 +487,7 @@ class LiveActivity : BaseActivity() {
         findViewById<TextView>(R.id.catTitle).text = catName(id).ifEmpty { "Live TV" }
         findViewById<TextView>(R.id.catCount).text = c?.cnt?.takeIf { it > 0 }?.let { "%,d".format(it) } ?: ""
         pagingJob?.cancel()
+        listCat = null; submittedCat = id
         val pid = pl.id
         val dao = Repo.db.live()
         pagingJob = lifecycleScope.launch {
@@ -495,11 +501,11 @@ class LiveActivity : BaseActivity() {
             }.flow.collectLatest { chAdapter.submitData(it) }
         }
         if (focusList) {
-            lifecycleScope.launch {
-                delay(250)
+            focusJob?.cancel()
+            focusJob = lifecycleScope.launch {
                 val pos = positionOf(playing, id)
                 if (pos >= 0) pendingFocusId = playing?.streamId
-                focusChannelAt(if (pos >= 0) pos else 0)
+                focusChannelAt(if (pos >= 0) pos else 0, cat = id)
             }
         }
     }
@@ -516,10 +522,11 @@ class LiveActivity : BaseActivity() {
     }
 
     /** keepStill: only for RIGHT from a folder – the list stays where it is if the row is on screen; otherwise the row is centred. */
-    private fun focusChannelAt(pos: Int, keepStill: Boolean = false) {
+    /** cat: the folder the row belongs to – the highlight waits until the list really shows that folder */
+    private fun focusChannelAt(pos: Int, keepStill: Boolean = false, cat: String = browseCat) {
         (chView.layoutManager as CenterLayoutManager).snapUntil = System.currentTimeMillis() + 400
         // already on screen: move the highlight in one step (no scroll-then-focus twitch)
-        chView.findViewHolderForAdapterPosition(pos)?.itemView?.let { v ->
+        if (listCat == cat) chView.findViewHolderForAdapterPosition(pos)?.itemView?.let { v ->
             if (keepStill && v.top >= 0 && v.bottom <= chView.height) { (chView.layoutManager as CenterLayoutManager).holdUntil = System.currentTimeMillis() + 300; v.requestFocus(); chView.postDelayed({ revealPanels() }, 40); return }
         }
         focusJob?.cancel()
@@ -527,7 +534,8 @@ class LiveActivity : BaseActivity() {
             // the list can take longer to load (e.g. while an update writes to the database): wait for the row itself
             // instead of falling back to the top of the list
             val until = System.currentTimeMillis() + 3000
-            while (chAdapter.itemCount <= pos && System.currentTimeMillis() < until) delay(40)
+            // the list must show this folder (not the previous one) and be long enough to hold the row
+            while ((listCat != cat || chAdapter.itemCount <= pos) && System.currentTimeMillis() < until) delay(25)
             val target = if (chAdapter.itemCount > pos) pos else 0
             // keep the channel in the middle of the list, not stuck at the bottom edge
             (chView.layoutManager as LinearLayoutManager).scrollToPositionWithOffset(target, alignedTop(chView.height - chView.paddingTop - chView.paddingBottom, dp(56)))
@@ -1408,7 +1416,7 @@ class LiveActivity : BaseActivity() {
             h.itemView.setOnClickListener { catSelectJob?.cancel(); selectCategory(c.catId, focusList = true) }
             h.itemView.setOnFocusChangeListener { _, has ->
                 if (!has) { catSelectJob?.cancel(); return@setOnFocusChangeListener }
-                if (mode != FULL && c.catId != browseCat && !isLocked(c) && System.currentTimeMillis() > suppressCatFocusUntil) {
+                if (mode != FULL && c.catId != browseCat && !isLocked(c) && System.currentTimeMillis() > suppressCatFocusUntil && focusJob?.isActive != true) {
                     catSelectJob?.cancel()
                     findViewById<TextView>(R.id.catTitle).text = c.name
                     catSelectJob = lifecycleScope.launch { delay(110); selectCategory(c.catId, focusList = false) }
