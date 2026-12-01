@@ -167,6 +167,7 @@ object PlayerHub {
         val prev = attached?.get()
         attached = java.lang.ref.WeakReference(view)
         expectFrame(newStream = false)   // same stream: keep its known frame rate for the frozen-picture check
+        armPixelCheck()
         // boxes with fragile video drivers (Safe Video Switching): a live stream that moves to another screen
         // is opened again on that screen – otherwise the first picture can stay frozen while the sound plays
         if (Prefs.safeVideoSwitch && isLive && current != null && (moved || prev !== view)) {
@@ -287,6 +288,7 @@ object PlayerHub {
         frameSeen = false; frameWaitSince = bufferingSince; blackFixes = 0; noVideoSince = 0
         // after a reconnect only a real first picture counts: frames sent to a dead screen must not fool the guard
         renderedAtExpect = -1
+        armPixelCheck()
     }
 
     /** Re-opens the same stream without the "reconnecting" message (used by the black-picture guard). */
@@ -322,6 +324,57 @@ object PlayerHub {
         retryPending = true
         val delay = if (attempts == 1) 300L else minOf(1000L * (attempts - 1), 5000L)
         handler.postDelayed(retryRunnable, delay)
+    }
+
+    // ---- real picture check: for a few seconds after the picture moves to another screen (e.g. Live TV -> Home)
+    // or after a reconnect, a few pixels of the actual picture are looked at. Some video chips keep decoding (and
+    // playing the sound) while the new screen stays black – counting frames cannot see that, the pixels can.
+    private var pixelCheckUntil = 0L
+    private var blackSamples = 0
+    private var pixelBusy = false
+    private fun armPixelCheck() { pixelCheckUntil = System.currentTimeMillis() + 9000; blackSamples = 0 }
+
+    private fun isBlack(b: android.graphics.Bitmap): Boolean {
+        for (y in 0 until b.height) for (x in 0 until b.width) {
+            val c = b.getPixel(x, y)
+            if (((c shr 16) and 0xFF) > 24 || ((c shr 8) and 0xFF) > 24 || (c and 0xFF) > 24) return false
+        }
+        return true
+    }
+
+    /** answers true = black, false = picture visible, null = cannot tell (then nothing is done) */
+    private fun samplePicture(v: androidx.media3.ui.PlayerView, done: (Boolean?) -> Unit) {
+        try {
+            when (val sv = v.videoSurfaceView) {
+                is android.view.TextureView -> {
+                    if (!sv.isAvailable || sv.width == 0) { done(null); return }
+                    val b = sv.getBitmap(32, 18) ?: run { done(null); return }
+                    val black = isBlack(b); b.recycle(); done(black)
+                }
+                // full-screen surfaces cannot be read back reliably on every box: never guessed (other guards cover them)
+                else -> done(null)
+            }
+        } catch (_: Throwable) { done(null) }
+    }
+
+    private fun checkPixels(p: ExoPlayer, now: Long) {
+        if (now > pixelCheckUntil || pixelBusy || retryPending || !p.isPlaying || !hasVideo(p) || Prefs.tunneling) return
+        val v = attached?.get() ?: return
+        if (!v.isAttachedToWindow || !v.isShown) return
+        pixelBusy = true
+        samplePicture(v) { black ->
+            pixelBusy = false
+            when (black) {
+                true -> if (++blackSamples >= 3 && blackFixes < 3) {
+                    // 3 seconds of sound with a black picture: open the stream again on this screen (then on a new player)
+                    blackFixes++; blackSamples = 0
+                    reopen(fresh = blackFixes >= 2)
+                    armPixelCheck()
+                }
+                false -> { blackSamples = 0; pixelCheckUntil = 0L }   // picture is there: done
+                null -> {}
+            }
+        }
     }
 
     private val watchdog = object : Runnable {
@@ -360,6 +413,7 @@ object PlayerHub {
                             blackFixes++; frameWaitSince = now
                             reopen(fresh = blackFixes >= 2)
                         }
+                        checkPixels(p, now)
                         // a live channel that had a picture came back with sound only: open it again until the picture is back
                         if (isLive && hadVideo && !video && p.isPlaying && !retryPending) {
                             if (noVideoSince == 0L) noVideoSince = now
