@@ -273,20 +273,62 @@ object Dialogs {
         }
     }
 
+    /**
+     * Time picker made for the remote: ▲ ▼ change the value (hold to run), ◀ ▶ switch between hours and minutes,
+     * OK saves straight away, BACK cancels. No need to move to a button.
+     */
     fun time(a: Activity, title: String, minutes: Int, onOk: (Int) -> Unit) {
-        val hp = NumberPicker(a).apply { minValue = 0; maxValue = 23; value = minutes / 60; setFormatter { String.format("%02d", it) } }
-        val mp = NumberPicker(a).apply {
-            minValue = 0; maxValue = 11; value = (minutes % 60) / 5
-            displayedValues = Array(12) { String.format("%02d", it * 5) }
+        var h = (minutes / 60).coerceIn(0, 23)
+        var m = ((minutes % 60) / 5 * 5).coerceIn(0, 55)
+        val tv = android.util.TypedValue()
+        val accent = if (a.theme.resolveAttribute(R.attr.zAccent, tv, true)) tv.data else 0xFF2E7DFF.toInt()
+        fun bg(c: Int) = android.graphics.drawable.GradientDrawable().apply { setColor(c); cornerRadius = a.dp(14).toFloat() }
+        fun field() = TextView(a).apply {
+            textSize = 44f; typeface = android.graphics.Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER
+            setTextColor(0xFFFFFFFF.toInt()); isFocusable = true; isFocusableInTouchMode = true
+            setPadding(a.dp(22), a.dp(10), a.dp(22), a.dp(10))
+            background = android.graphics.drawable.StateListDrawable().apply {
+                addState(intArrayOf(android.R.attr.state_focused), bg(accent))
+                addState(intArrayOf(), bg(0x22FFFFFF))
+            }
         }
-        val colon = TextView(a).apply { text = ":"; textSize = 28f; setTextColor(0xFFFFFFFF.toInt()); gravity = Gravity.CENTER }
+        val hv = field(); val mv = field()
+        fun render() { hv.text = String.format("%02d", h); mv.text = String.format("%02d", m) }
+        render()
+        val colon = TextView(a).apply { text = ":"; textSize = 44f; setTextColor(0xFFFFFFFF.toInt()); gravity = Gravity.CENTER }
+        val row = LinearLayout(a).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER
+            addView(hv); addView(colon, LinearLayout.LayoutParams(a.dp(36), ViewGroup.LayoutParams.WRAP_CONTENT)); addView(mv)
+        }
+        val hint = TextView(a).apply {
+            text = "▲ ▼  change     ◀ ▶  hours / minutes     OK  save"
+            textSize = 13f; setTextColor(0xB3FFFFFF.toInt()); gravity = Gravity.CENTER; setPadding(0, a.dp(14), 0, 0)
+        }
         val box = LinearLayout(a).apply {
-            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER; setPadding(0, a.dp(12), 0, 0)
-            addView(hp); addView(colon, LinearLayout.LayoutParams(a.dp(30), ViewGroup.LayoutParams.WRAP_CONTENT)); addView(mp)
+            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; setPadding(a.dp(16), a.dp(16), a.dp(16), a.dp(4))
+            addView(row); addView(hint)
         }
-        AlertDialog.Builder(a).setTitle(title).setView(box)
-            .setPositiveButton("OK") { _, _ -> onOk(hp.value * 60 + mp.value * 5) }
-            .setNegativeButton("Cancel", null).show()
+        var d: AlertDialog? = null
+        val keys = View.OnKeyListener { v, k, e ->
+            if (e.action != KeyEvent.ACTION_DOWN) return@OnKeyListener false
+            val hours = v === hv
+            when {
+                k == KeyEvent.KEYCODE_DPAD_UP || k == KeyEvent.KEYCODE_CHANNEL_UP -> { if (hours) h = (h + 1) % 24 else m = (m + 5) % 60; render(); true }
+                k == KeyEvent.KEYCODE_DPAD_DOWN || k == KeyEvent.KEYCODE_CHANNEL_DOWN -> { if (hours) h = (h + 23) % 24 else m = (m + 55) % 60; render(); true }
+                k == KeyEvent.KEYCODE_DPAD_RIGHT && hours -> { mv.requestFocus(); true }
+                k == KeyEvent.KEYCODE_DPAD_LEFT && !hours -> { hv.requestFocus(); true }
+                k == KeyEvent.KEYCODE_DPAD_LEFT || k == KeyEvent.KEYCODE_DPAD_RIGHT -> true
+                Keys.isOk(k) -> { d?.dismiss(); onOk(h * 60 + m); true }
+                else -> false
+            }
+        }
+        hv.setOnKeyListener(keys); mv.setOnKeyListener(keys)
+        hv.setOnClickListener { d?.dismiss(); onOk(h * 60 + m) }; mv.setOnClickListener { d?.dismiss(); onOk(h * 60 + m) }
+        d = AlertDialog.Builder(a).setTitle(title).setView(box)
+            .setPositiveButton("Save") { _, _ -> onOk(h * 60 + m) }
+            .setNegativeButton("Cancel", null).create()
+        d.setOnShowListener { hv.requestFocus() }
+        d.show()
     }
 }
 

@@ -48,6 +48,10 @@ class SettingsActivity : BaseActivity() {
     private lateinit var secView: RecyclerView
     private val itemAdapter = ItemAdapter()
     private var epgStats = ""
+    /** the row last pressed (focus returns there after its dialog) */
+    private var lastRow = 0
+    /** while a section repaints itself, the sections column must not take over */
+    private var holdSectionUntil = 0L
     private var updatesInfo = ""
     private var hiddenChannels = 0
     private var playlistsCache: List<com.zapptv.data.Playlist> = emptyList()
@@ -61,6 +65,7 @@ class SettingsActivity : BaseActivity() {
         secView.layoutManager = LinearLayoutManager(this)
         itemsView.layoutManager = LinearLayoutManager(this)
         itemsView.adapter = itemAdapter
+        itemsView.itemAnimator = null   // rows are repainted in place: the selected row never loses its focus
         secView.adapter = SecAdapter()
         var wasInSections = true
         window.decorView.viewTreeObserver.addOnGlobalFocusChangeListener { _, now ->
@@ -133,8 +138,22 @@ class SettingsActivity : BaseActivity() {
             val sameSection = i == shownSection
             val oldSize = items.size
             items = newItems
-            if (sameSection && oldSize == newItems.size) itemAdapter.notifyItemRangeChanged(0, newItems.size)
-            else {
+            if (sameSection) {
+                // same section with rows added / removed (e.g. a second update time): repaint in place and stay on the
+                // row you changed – never jump to another section
+                holdSectionUntil = System.currentTimeMillis() + 800
+                val common = minOf(oldSize, newItems.size)
+                itemAdapter.notifyItemRangeChanged(0, common)
+                if (newItems.size > oldSize) itemAdapter.notifyItemRangeInserted(oldSize, newItems.size - oldSize)
+                else if (newItems.size < oldSize) itemAdapter.notifyItemRangeRemoved(newItems.size, oldSize - newItems.size)
+                itemsView.post {
+                    if (!itemsView.hasFocus() && !secView.hasFocus() || secView.hasFocus() && System.currentTimeMillis() < holdSectionUntil) {
+                        val row = lastRow.coerceIn(0, maxOf(0, items.size - 1))
+                        itemsView.scrollToPosition(row)
+                        itemsView.post { (itemsView.findViewHolderForAdapterPosition(row)?.itemView ?: itemsView.getChildAt(0))?.requestFocus() }
+                    }
+                }
+            } else {
                 itemAdapter.notifyDataSetChanged()
                 // a new section always starts at its top (no half-scrolled list from the previous section)
                 if (!sameSection) (itemsView.layoutManager as androidx.recyclerview.widget.LinearLayoutManager).scrollToPositionWithOffset(0, 0)
@@ -505,7 +524,7 @@ class SettingsActivity : BaseActivity() {
             h.itemView.findViewById<TextView>(R.id.name).text = sections[pos]
             h.itemView.findViewById<TextView>(R.id.count).text = ""
             h.itemView.isActivated = pos == section && !secView.hasFocus()
-            h.itemView.setOnFocusChangeListener { _, has -> if (has && pos != section) showSection(pos) }
+            h.itemView.setOnFocusChangeListener { _, has -> if (has && pos != section && System.currentTimeMillis() > holdSectionUntil) showSection(pos) }
             h.itemView.setOnClickListener { showSection(pos); itemsView.post { itemsView.getChildAt(0)?.requestFocus() } }
             h.itemView.setOnKeyListener { _, k, e ->
                 if (e.action == KeyEvent.ACTION_DOWN && k == KeyEvent.KEYCODE_DPAD_RIGHT) { itemsView.getChildAt(0)?.requestFocus(); true } else false
@@ -553,7 +572,7 @@ class SettingsActivity : BaseActivity() {
                 if (has) showHelp(it.help()) else if (!itemsView.hasFocus()) showHelp("")
             }
             if (h.itemView.hasFocus()) showHelp(it.help())
-            h.itemView.setOnClickListener { _ -> it.action() }
+            h.itemView.setOnClickListener { _ -> lastRow = h.bindingAdapterPosition.coerceAtLeast(0); it.action() }
             h.itemView.setOnKeyListener { _, k, e ->
                 if (e.action == KeyEvent.ACTION_DOWN && k == KeyEvent.KEYCODE_DPAD_LEFT) { secView.findViewHolderForAdapterPosition(section)?.itemView?.requestFocus(); true } else false
             }

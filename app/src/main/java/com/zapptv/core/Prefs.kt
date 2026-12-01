@@ -38,11 +38,11 @@ object Prefs {
     var theme: Int get() = i("theme", 0); set(v) = sp.edit().putInt("theme", v).apply()
 
     // auto update: mode 0 = every N hours, 1 = daily at time
-    var updateMode: Int get() = i("updateMode", 0); set(v) = sp.edit().putInt("updateMode", v).apply()
+    var updateMode: Int get() = i("updateMode", 1); set(v) = sp.edit().putInt("updateMode", v).apply()
     var updateHours: Int get() = i("updateHours", 24); set(v) = sp.edit().putInt("updateHours", v).apply()
-    var updateAtMinutes: Int get() = i("updateAt", 5 * 60); set(v) = sp.edit().putInt("updateAt", v).apply()
+    var updateAtMinutes: Int get() = i("updateAt", 12 * 60); set(v) = sp.edit().putInt("updateAt", v).apply()
     /** second daily update time (used when updates run twice a day) */
-    var updateAt2Minutes: Int get() = i("updateAt2", 17 * 60); set(v) = sp.edit().putInt("updateAt2", v).apply()
+    var updateAt2Minutes: Int get() = i("updateAt2", 0); set(v) = sp.edit().putInt("updateAt2", v).apply()
     var updateEpgToo: Boolean get() = b("updateEpgToo", true); set(v) = sp.edit().putBoolean("updateEpgToo", v).apply()
 
     // live
