@@ -2,6 +2,7 @@ package com.zapptv.epg
 
 import android.content.Context
 import android.util.Xml
+import androidx.room.withTransaction
 import com.zapptv.core.Norm
 import com.zapptv.core.Prefs
 import com.zapptv.data.EpgChannel
@@ -112,105 +113,127 @@ object EpgImporter {
                 if (results.isEmpty()) throw IllegalStateException("All guide downloads failed. " + errors.joinToString("; "))
 
                 bump(0.25f)
+                tDl = dlMs
                 fun dirty(key: String) = results.any { it.first.key == key && (it.third || meta.optJSONObject(key)?.optBoolean("pending") == true) }
                 val anyChanged = results.any { dirty(it.first.key) }
                 // the same sources with the same days / time shift as last time
                 val setKey = srcs.joinToString(",") { it.key } + "|d" + Prefs.epgDays + "|o" + Prefs.epgOffsetMin
                 val sameSet = Prefs.epgLastSources == setKey
-                if (!force && !anyChanged && sameSet && db.epg().programmeCount() > 0) {
-                    // every guide file is identical to the one already loaded: nothing to read again (a few seconds)
-                    _state.value = EpgState(true, "Guide unchanged – linking channels…")
-                    EpgMatcher.rematchAll()
-                    bump(0.8f)
-                    purgeChunked(System.currentTimeMillis() - 72 * 3600_000L)
+                val offsetChanged = Prefs.epgLastSources.substringAfterLast("|o", "0") != Prefs.epgOffsetMin.toString()
+                val now = System.currentTimeMillis()
+                val periodic = now - Prefs.epgLastFull > 3 * 86400_000L
+                if (!force && !anyChanged && sameSet && !periodic && db.epg().hasProgrammes() && matchKey(results, meta) == Prefs.sig(0, "epgmatch")) {
+                    // every guide file and every channel link is as before: nothing to do (a few seconds)
+                    bump(0.9f)
                     EpgRepo.clearCache()
+                    report = "Guide unchanged • download ${secs(tDl)}"
                     _state.value = EpgState(false, "TV Guide is up to date", errors.joinToString("\n"), System.currentTimeMillis())
                     return@withLock Result.success(0)
                 }
 
-                // 2. channels of every source (ids are prefixed with the source key)
+                // 2. channels: read again only from guide files whose channel list really changed
                 _state.value = EpgState(true, "Reading guide channels…")
-                // guide channels are replaced in place (no empty moment if the app is closed now)
+                var t = System.currentTimeMillis()
+                val haveChannels = db.epg().channelCount() > 0
                 for ((s, f, _) in results) {
-                    if (sameSet && !dirty(s.key) && db.epg().channelCount() > 0) continue   // unchanged file: its channels are already stored
-                    try { readChannels(f, s) } catch (e: Exception) { errors.add("${s.label}: ${e.message}") }
+                    val ch = try { channelSectionHash(f) } catch (_: Exception) { "" }
+                    val m = meta.optJSONObject(s.key)
+                    if (sameSet && haveChannels && ch.isNotEmpty() && m?.optString("ch") == ch && !force) continue
+                    try { readChannels(f, s); m?.put("ch", ch) } catch (e: Exception) { errors.add("${s.label}: ${e.message}") }
                 }
+                tChannels = System.currentTimeMillis() - t
                 bump(0.3f)
 
-                // 3. candidates per channel (primary, secondary…)
-                _state.value = EpgState(true, "Matching channels…")
-                val needed = EpgMatcher.matchAll()
+                // 3. links between your channels and the guide: only worked out again when something they depend on changed
+                val full = force || !sameSet || periodic || !db.epg().hasProgrammes()
+                _state.value = EpgState(true, "Linking channels…")
+                t = System.currentTimeMillis()
+                val key = matchKey(results, meta)
+                val neededFile = File(dir, "needed.txt")
+                var matched = false
+                val oldNeeded: Set<String> = if (neededFile.exists()) neededFile.readLines().filter { it.isNotEmpty() }.toHashSet() else emptySet()
+                val needed: Set<String> = if (!full && key == Prefs.sig(0, "epgmatch") && neededFile.exists()) oldNeeded
+                else EpgMatcher.matchAll().also { matched = true; neededFile.writeText(it.joinToString("\n")) }
+                // guide channels linked for the first time: their files are read even if unchanged
+                val added = needed.filter { it !in oldNeeded }
+                tMatch = System.currentTimeMillis() - t
                 bump(0.35f)
 
-                // 4. programmes, only for candidate channels
-                val now = System.currentTimeMillis()
-                val from = now - 6 * 3600_000L
+                // 4. programmes – only channels whose programmes changed are written (fingerprint per channel)
                 val to = now + Prefs.epgDays.coerceIn(1, 7) * 86400_000L
-                // Quick refresh: the programmes you already have stay; only today/tomorrow (where schedules change)
-                // and the days beyond what is stored are read again. A full reload happens when the sources or the
-                // linked channels changed, when asked for, or every 3 days.
-                val neededHash = needed.sorted().hashCode().toString()
-                val full = force || !sameSet || db.epg().programmeCount() == 0 ||
-                    now - Prefs.epgLastFull > 3 * 86400_000L || Prefs.epgNeededHash != neededHash
-                val winFrom = now - 3600_000L
-                val winTo = now + 30 * 3600_000L
-                // per channel: the last programme already stored (new days are added after it)
-                val horizon: Map<String, Long> = if (full) emptyMap() else db.epg().lastStarts().associate { it.channelId to it.last }
-                val keep: (String, Long, Long) -> Boolean = if (full) { _, a, b -> b > from && a < to }
-                    else { c, a, _ -> a < to && ((a >= winFrom && a < winTo) || a > (horizon[c] ?: 0L)) }
-                var total = 0
-                // the old programmes stay until the new ones are complete: closing the app mid-update never empties the guide
-                val oldMax = db.epg().maxProgrammeId()
-                // a quick refresh reads only the guide files that changed; the others keep what is stored
-                val toRead = if (full) results else results.filter { dirty(it.first.key) }
+                if (offsetChanged && Prefs.epgLastSources.isNotEmpty()) db.epg().clearProgrammes()   // all times moved: start clean
+                val oldHash: Map<String, LongArray> = if (full) emptyMap() else loadHashes(dir)
+                val newHash = java.util.concurrent.ConcurrentHashMap<String, LongArray>()
+                // files that did not change keep their channels' fingerprints (nothing to read there)
+                val toRead = if (full) results else results.filter { r -> dirty(r.first.key) || added.any { it.startsWith(r.first.key + "|") } }
+                val readKeys = toRead.map { it.first.key + "|" }
+                for ((c, h) in oldHash) if (readKeys.none { c.startsWith(it) }) newHash[c] = h
                 val allBytes = toRead.sumOf { it.second.length() }.coerceAtLeast(1L)
+                val read = java.util.concurrent.atomic.AtomicLong(0)
                 readBytes = 0L; progress = 0f
-                val readOk = ArrayList<EpgSources.Source>()
+                val writer = Writer(now - 72 * 3600_000L)
+                val stats = Stats()
+                t = System.currentTimeMillis()
                 fastWrites(true)
                 try {
-                    toRead.forEachIndexed { i, (s, f, _) ->
-                        _state.value = EpgState(true, (if (full) "Loading programmes" else "Refreshing programmes") + " ${i + 1}/${toRead.size} (${s.label})…")
-                        try {
-                            val cnt: (Int) -> Unit = { n -> readBytes += n; progress = (readBytes.toFloat() / allBytes).coerceAtMost(1f); bump(0.35f + 0.55f * progress) }
-                            val before = readBytes
-                            val n = try { readProgrammesFast(f, s, needed, keep, cnt) } catch (e: Exception) {
-                                if (e is kotlinx.coroutines.CancellationException) throw e
-                                readBytes = before
-                                readProgrammes(f, s, needed, keep, cnt)
+                    _state.value = EpgState(true, (if (full) "Loading programmes" else "Refreshing programmes") + " (${toRead.size} guide${if (toRead.size == 1) "" else "s"})…")
+                    // every guide file is read at the same time; one writer saves for all of them
+                    coroutineScope {
+                        toRead.map { (s, f, _) ->
+                            async(com.zapptv.core.Bg.io) {
+                                val cnt: (Int) -> Unit = { n -> val r = read.addAndGet(n.toLong()); progress = (r.toFloat() / allBytes).coerceAtMost(1f); bump(0.35f + 0.55f * progress) }
+                                val sink = Sink(s.key + "|", needed, oldHash, newHash, now - 72 * 3600_000L, to, writer, stats)
+                                try {
+                                    try { readProgrammesFast(f, s, sink, cnt) } catch (e: Exception) {
+                                        if (e is kotlinx.coroutines.CancellationException) throw e
+                                        sink.reset(); readProgrammes(f, s, sink)
+                                    }
+                                } catch (e: Exception) {
+                                    if (e is kotlinx.coroutines.CancellationException) throw e
+                                    errors.add("${s.label}: ${e.message}")
+                                }
                             }
-                            total += n
-                            if (n > 0) readOk.add(s)
-                        } catch (e: Exception) { errors.add("${s.label}: ${e.message}") }
+                        }.awaitAll()
                     }
+                    writer.commit()
                 } finally { fastWrites(false) }
-
+                tProgs = System.currentTimeMillis() - t
                 progress = -1f
-                _state.value = EpgState(true, "Tidying up the guide…")
-                // the older copies of what was just read go, in small steps (other sources are left untouched)
-                // new set of sources: everything older goes (also guides you removed); otherwise only what was re-read
-                val ranges = if (full && !sameSet && total > 0) listOf("" to "\uFFFF") else readOk.map { (it.key + "|") to (it.key + "}") }
-                for ((lo, hi) in ranges) {
-                    while (true) {
-                        val n = if (full) db.epg().deleteOldChunk(oldMax, lo, hi, 4000) else db.epg().deleteOldWindowChunk(oldMax, lo, hi, winFrom, winTo, 4000)
-                        if (n <= 0) break
+                bump(0.92f)
+
+                // 5. tidy up (only on a full refresh): guide channels no longer linked, and history older than 3 days
+                t = System.currentTimeMillis()
+                if (full) {
+                    _state.value = EpgState(true, "Tidying up the guide…")
+                    val stale = db.epg().channelsWithProgrammes().filter { it !in needed }
+                    for (part in stale.chunked(300)) {
+                        db.withTransaction { for (c in part) db.epg().deleteChannel(c) }
                         kotlinx.coroutines.delay(com.zapptv.core.Bg.breather)
                     }
+                    purgeChunked(now - 72 * 3600_000L)
                 }
-                bump(0.94f)
-                // past programmes are kept 3 days (catch-up guide), older ones go
-                purgeChunked(now - 72 * 3600_000L)
-                if (full && total > 0) { Prefs.epgLastFull = now; Prefs.epgNeededHash = neededHash }
-                // 5. fallback: channels with no programmes in the primary use the next source
-                _state.value = EpgState(true, "Applying primary / secondary guides…")
-                EpgMatcher.finalizeWithProgrammes()
+                bump(0.95f)
+                // channels with no programmes in the primary guide use the next source (only needed when the links were worked out again)
+                if (matched) {
+                    _state.value = EpgState(true, "Applying primary / secondary guides…")
+                    EpgMatcher.finalizeWithProgrammes()
+                }
+                tTidy = System.currentTimeMillis() - t
                 bump(0.99f)
+                // fingerprints of channels that are no longer linked are dropped
+                saveHashes(dir, newHash.filterKeys { it in needed })
+                Prefs.setSig(0, "epgmatch", key)
+                if (full) Prefs.epgLastFull = now
                 EpgRepo.clearCache()
                 Prefs.epgLastUpdated = System.currentTimeMillis()
                 Prefs.epgLastSources = setKey
                 for (s in srcs) meta.optJSONObject(s.key)?.put("pending", false)
                 metaFile(dir).writeText(meta.toString())
                 val err = errors.joinToString("\n")
-                _state.value = EpgState(false, "Guide updated: $total programmes", err, System.currentTimeMillis())
+                val total = stats.rows.get()
+                report = "Guide: download ${secs(tDl)} • channels ${secs(tChannels)} • links ${secs(tMatch)} • programmes ${secs(tProgs)} " +
+                    "(${"%,d".format(stats.changed.get())} of ${"%,d".format(stats.channels.get())} channels changed) • tidy ${secs(tTidy)}"
+                _state.value = EpgState(false, if (stats.changed.get() == 0) "TV Guide is up to date" else "Guide updated: ${"%,d".format(stats.changed.get())} channels refreshed", err, System.currentTimeMillis())
                 Result.success(total)
             } catch (e: Exception) {
                 progress = -1f
@@ -220,11 +243,169 @@ object EpgImporter {
         }
     }
 
+    // ---- time report (shown when an update finishes)
+    @Volatile var report = ""
+    @Volatile private var dlMs = 0L
+    private var tDl = 0L; private var tChannels = 0L; private var tMatch = 0L; private var tProgs = 0L; private var tTidy = 0L
+    fun secs(ms: Long): String { val s = (ms + 500) / 1000; return if (s >= 60) "${s / 60} min ${s % 60} s" else "$s s" }
+
+    /** History older than 3 days goes, in 2-hour slices (each one quick, so the app can read in between). */
     private suspend fun purgeChunked(t: Long) {
-        while (true) {
-            val n = Repo.db.epg().purgeChunk(t, 4000)
-            if (n <= 0) break
+        var a = Repo.db.epg().minStart() ?: return
+        // anything far older (or with a broken date) goes in one step; the last week in small slices
+        if (a < t - 7 * 86400_000L) { Repo.db.epg().deleteStartBetween(Long.MIN_VALUE, t - 7 * 86400_000L); a = t - 7 * 86400_000L }
+        while (a < t) {
+            val b = minOf(t, a + 2 * 3600_000L)
+            Repo.db.epg().deleteStartBetween(a, b)
+            a = b
             kotlinx.coroutines.delay(com.zapptv.core.Bg.breather)
+        }
+    }
+
+    /** Everything the channel links depend on: playlists' channel lists, the guides' channel lists, countries, your manual links. */
+    private suspend fun matchKey(results: List<Triple<EpgSources.Source, File, Boolean>>, meta: JSONObject): String {
+        val db = Repo.db
+        val sb = StringBuilder("v1|").append(Prefs.epgCountries).append('|')
+        for (p in db.playlists().all()) {
+            sb.append(p.id).append(':').append(Prefs.sig(p.id, "live")).append(Prefs.sig(p.id, "m3u")).append(':').append(p.liveCount).append(':')
+            sb.append(db.user().overrides(p.id).joinToString(",") { it.streamId + "=" + it.epgId }.hashCode()).append(';')
+        }
+        for ((s, _, _) in results) sb.append(s.key).append('=').append(meta.optJSONObject(s.key)?.optString("ch").orEmpty()).append(',')
+        return sb.toString().hashCode().toString() + "_" + sb.length
+    }
+
+    /** Fingerprint of a guide file's channel list (everything before the first programme). */
+    private fun channelSectionHash(f: File): String {
+        val pat = "<programme".toByteArray()
+        val crc = java.util.zip.CRC32()
+        var total = 0L
+        open(f).use { input ->
+            val buf = ByteArray(1 shl 20)
+            var keep = 0
+            while (total < 256L * 1024 * 1024) {
+                val n = input.read(buf, keep, buf.size - keep)
+                if (n < 0) { crc.update(buf, 0, keep); total += keep; break }
+                val len = keep + n
+                val i = indexOf(buf, 0, len, pat)
+                if (i >= 0) { crc.update(buf, 0, i); total += i; break }
+                // keep a short tail in case "<programme" is cut between two reads
+                val cut = maxOf(0, len - pat.size)
+                crc.update(buf, 0, cut); total += cut
+                System.arraycopy(buf, cut, buf, 0, len - cut); keep = len - cut
+            }
+        }
+        return java.lang.Long.toHexString(crc.value) + ":" + total
+    }
+
+    // ---- per-channel fingerprints: [hash, the guide's end date when it was saved]
+    private fun hashFile(dir: File) = File(dir, "chanhash.bin")
+    private fun loadHashes(dir: File): Map<String, LongArray> = try {
+        java.io.DataInputStream(java.io.BufferedInputStream(FileInputStream(hashFile(dir)), 128 * 1024)).use { i ->
+            val n = i.readInt(); val m = HashMap<String, LongArray>(n * 2)
+            repeat(n) { m[i.readUTF()] = longArrayOf(i.readLong(), i.readLong()) }
+            m
+        }
+    } catch (_: Exception) { emptyMap() }
+    private fun saveHashes(dir: File, m: Map<String, LongArray>) {
+        try {
+            val f = hashFile(dir); val tmp = File(f.path + ".tmp")
+            java.io.DataOutputStream(java.io.BufferedOutputStream(tmp.outputStream(), 128 * 1024)).use { o ->
+                o.writeInt(m.size); for ((k, v) in m) { o.writeUTF(k); o.writeLong(v[0]); o.writeLong(v[1]) }
+            }
+            tmp.renameTo(f)
+        } catch (_: Exception) {}
+    }
+
+    private class Stats { val channels = java.util.concurrent.atomic.AtomicInteger(); val changed = java.util.concurrent.atomic.AtomicInteger(); val rows = java.util.concurrent.atomic.AtomicInteger() }
+
+    /** One writer for all guide files: changed channels are replaced in short transactions. */
+    private class Writer(val purgeBefore: Long) {
+        private val m = Mutex()
+        private val pend = ArrayList<Triple<String, Long, List<EpgProgramme>>>()
+        private var n = 0
+        /** from = first programme time in the file (stored programmes from then on are replaced); Long.MAX_VALUE = only add */
+        suspend fun put(ch: String, from: Long, rows: List<EpgProgramme>) = m.withLock {
+            pend.add(Triple(ch, from, rows)); n += rows.size + 1
+            if (n >= com.zapptv.core.Bg.batchRows) commitLocked()
+        }
+        suspend fun commit() = m.withLock { commitLocked() }
+        private suspend fun commitLocked() {
+            if (pend.isEmpty()) return
+            val db = Repo.db
+            db.withTransaction {
+                for ((c, from, rows) in pend) {
+                    if (from != Long.MAX_VALUE) db.epg().replaceFrom(c, from, purgeBefore)
+                    if (rows.isNotEmpty()) db.epg().insertProgrammes(rows)
+                }
+            }
+            pend.clear(); n = 0
+            kotlinx.coroutines.delay(com.zapptv.core.Bg.breather)
+        }
+    }
+
+    private class Raw(val start: Long, val stop: Long, val bytes: ByteArray?, val gt: Int, val selfClosed: Boolean, val title: String, val desc: String)
+
+    /**
+     * Collects one channel's programmes as the file is read (guide files list each channel's programmes together).
+     * When the channel ends, its fingerprint is compared with last time: unchanged = nothing written at all.
+     */
+    private class Sink(
+        val prefix: String, val needed: Set<String>, val oldHash: Map<String, LongArray>, val newHash: MutableMap<String, LongArray>,
+        val keepFrom: Long, val to: Long, val writer: Writer, val stats: Stats
+    ) {
+        private var cur: String? = null
+        private val crc = java.util.zip.CRC32()
+        private var len = 0L
+        private var minStart = Long.MAX_VALUE
+        private var maxStart = Long.MIN_VALUE
+        private val rows = ArrayList<Raw>()
+        private val done = HashSet<String>()
+
+        fun reset() { cur = null; crc.reset(); len = 0; minStart = Long.MAX_VALUE; rows.clear(); done.clear() }
+
+        suspend fun begin(ch: String) {
+            if (ch == cur) return
+            flush()
+            cur = ch; crc.reset(); len = 0; minStart = Long.MAX_VALUE; maxStart = Long.MIN_VALUE; rows.clear()
+        }
+
+        fun addRaw(buf: ByteArray, s0: Int, e0: Int, gtAbs: Int, selfClosed: Boolean, start: Long, stop: Long) {
+            crc.update(buf, s0, e0 - s0); len += (e0 - s0)
+            if (start < minStart) minStart = start
+            if (start > maxStart) maxStart = start
+            if (start < to && stop > keepFrom) rows.add(Raw(start, stop, buf.copyOfRange(s0, e0), gtAbs - s0, selfClosed, "", ""))
+        }
+
+        fun addParsed(start: Long, stop: Long, title: String, desc: String) {
+            val b = "$start|$stop|$title|$desc".toByteArray()
+            crc.update(b); len += b.size
+            if (start < minStart) minStart = start
+            if (start > maxStart) maxStart = start
+            if (start < to && stop > keepFrom) rows.add(Raw(start, stop, null, 0, true, title, desc))
+        }
+
+        suspend fun flush() {
+            val ch = cur ?: return
+            cur = null
+            val h = (crc.value shl 24) xor len
+            val again = !done.add(ch)
+            if (!again) stats.channels.incrementAndGet()
+            val old = oldHash[ch]
+            // unchanged, and either still covering the days you load or the file has nothing beyond what is stored
+            if (!again && old != null && old[0] == h && (old[1] >= to - 12 * 3600_000L || maxStart < old[1])) { rows.clear(); newHash[ch] = old; return }
+            val list = rows.map { r ->
+                if (r.bytes == null) EpgProgramme(ch, r.start, r.stop, r.title, r.desc)
+                else {
+                    val body = if (r.selfClosed) "" else String(r.bytes, r.gt + 1, r.bytes.size - r.gt - 1, Charsets.UTF_8)
+                    EpgProgramme(ch, r.start, r.stop, child(body, "title"), child(body, "desc").take(400))
+                }
+            }
+            rows.clear()
+            // the channel's programmes appear twice in the file (rare): the second part is only added
+            writer.put(ch, if (again) Long.MAX_VALUE else minStart, list)
+            newHash[ch] = if (again) longArrayOf(0, 0) else longArrayOf(h, to)
+            if (!again) stats.changed.incrementAndGet()
+            stats.rows.addAndGet(list.size)
         }
     }
 
@@ -248,6 +429,7 @@ object EpgImporter {
     private suspend fun downloadAll(srcs: List<EpgSources.Source>, dir: File, meta: JSONObject, errors: MutableList<String>): List<Triple<EpgSources.Source, File, Boolean>> {
         val done = java.util.concurrent.atomic.AtomicInteger(0)
         val fr = FloatArray(srcs.size)
+        val t0 = System.currentTimeMillis(); var fetched = false
         fun rep() { bump(0.25f * fr.sum() / srcs.size.coerceAtLeast(1)) }
         return coroutineScope {
             srcs.mapIndexed { idx, s ->
@@ -260,6 +442,7 @@ object EpgImporter {
                         return@async Triple(s, f, m.optBoolean("pending"))
                     }
                     try {
+                        fetched = true
                         val expect = maxOf(256 * 1024L, f.length()).toFloat()
                         val r = Net.downloadIfChanged(s.url, f, m?.optString("etag").orEmpty(), m?.optString("lm").orEmpty()) { d, _ -> fr[idx] = minOf(1f, d / expect); rep() }
                         val oldSum = m?.optString("md5").orEmpty()
@@ -279,7 +462,7 @@ object EpgImporter {
                     }
                 }
             }.awaitAll().filterNotNull()
-        }.also { synchronized(meta) { metaFile(dir).writeText(meta.toString()) } }
+        }.also { synchronized(meta) { metaFile(dir).writeText(meta.toString()) }; if (fetched) dlMs = System.currentTimeMillis() - t0 }
     }
 
     /** Downloads the guide files in the background (e.g. while the playlist is loading) so the import is quicker. */
@@ -302,7 +485,10 @@ object EpgImporter {
         if (com.zapptv.sync.SyncProc.isUpdater || !com.zapptv.sync.SyncClient.available(Repo.appCtx)) rematchLocal()
         else { com.zapptv.sync.SyncClient.call(Repo.appCtx, "rematch"); EpgRepo.clearCache() }
     }
-    suspend fun rematchLocal() = withContext(com.zapptv.core.Bg.io) { EpgMatcher.rematchAll(); EpgRepo.clearCache() }
+    suspend fun rematchLocal() = withContext(com.zapptv.core.Bg.io) {
+        EpgMatcher.rematchAll(); EpgRepo.clearCache()
+        Prefs.setSig(0, "epgmatch", "")   // the next guide update works the links out again and loads newly linked channels
+    }
 
     private suspend fun readChannels(f: File, src: EpgSources.Source) {
         val db = Repo.db
@@ -412,17 +598,15 @@ object EpgImporter {
         return unescape(t).trim()
     }
 
-    private suspend fun readProgrammesFast(f: File, src: EpgSources.Source, needed: Set<String>, keep: (String, Long, Long) -> Boolean, counter: (Int) -> Unit): Int {
-        val db = Repo.db
+    private suspend fun readProgrammesFast(f: File, src: EpgSources.Source, sink: Sink, counter: (Int) -> Unit) {
         val offset = Prefs.epgOffsetMin * 60_000L
         val prefix = src.key + "|"
+        val needed = sink.needed
         val open = "<programme".toByteArray(); val close = "</programme>".toByteArray()
         val chPat = " channel=\"".toByteArray()
         // programmes come grouped by channel: the decision for the last channel is reused without decoding the tag
         var lastRaw = ByteArray(0); var lastCh = ""; var lastNeeded = false
         var buf = ByteArray(1 shl 20); var len = 0
-        var count = 0
-        var batch = ArrayList<EpgProgramme>(4000)
         open(f, counter).use { input ->
             var eof = false
             var pos = 0
@@ -436,7 +620,7 @@ object EpgImporter {
                     continue
                 }
                 val s0 = indexOf(buf, pos, len, open)
-                if (s0 < 0) { if (eof) break; pos = maxOf(pos, len - open.size); if (!eof) { continue } }
+                if (s0 < 0) { if (eof) break; pos = maxOf(pos, len - open.size); continue }
                 val gt = run { var i = s0 + open.size; while (i < len && buf[i] != '>'.code.toByte()) i++; if (i < len) i else -1 }
                 if (gt < 0) { if (eof) break; pos = s0; if (len - pos >= buf.size / 2) buf = buf.copyOf(buf.size * 2); val n = input.read(buf, len, buf.size - len); if (n < 0) eof = true else len += n; continue }
                 val ci = indexOf(buf, s0, gt, chPat)
@@ -450,7 +634,6 @@ object EpgImporter {
                 } else {
                     lastRaw = ByteArray(0); lastCh = prefix + attr(String(buf, s0, gt - s0 + 1, Charsets.UTF_8), "channel"); lastNeeded = lastCh in needed
                 }
-                val ch = lastCh
                 val selfClosed = buf[gt - 1] == '/'.code.toByte()
                 val e0 = if (selfClosed) gt + 1 else indexOf(buf, gt + 1, len, close)
                 if (e0 < 0) {
@@ -466,29 +649,22 @@ object EpgImporter {
                 pos = if (selfClosed) e0 else e0 + close.size
                 if (!lastNeeded) continue
                 val tag = String(buf, s0, gt - s0 + 1, Charsets.UTF_8)
-                var start = parseTime(attr(tag, "start")) + offset
+                val start = parseTime(attr(tag, "start")) + offset
                 var stop = parseTime(attr(tag, "stop")) + offset
-                if (start <= 0) continue
+                if (start <= offset) continue
                 if (stop <= start) stop = start + 30 * 60_000L
-                if (!keep(ch, start, stop)) continue
-                val body = if (selfClosed) "" else String(buf, gt + 1, e0 - gt - 1, Charsets.UTF_8)
-                batch.add(EpgProgramme(0, ch, start, stop, child(body, "title"), child(body, "desc").take(400)))
-                count++
-                if (batch.size >= com.zapptv.core.Bg.batchRows) { db.epg().insertProgrammes(batch); batch = ArrayList(8000); kotlinx.coroutines.delay(com.zapptv.core.Bg.breather) }
+                sink.begin(lastCh)
+                sink.addRaw(buf, s0, e0, gt, selfClosed, start, stop)
             }
         }
-        if (batch.isNotEmpty()) db.epg().insertProgrammes(batch)
-        return count
+        sink.flush()
     }
 
-    /** Streams the file once; commits every 4000 programmes in short transactions so the database never stays locked. */
-    private suspend fun readProgrammes(f: File, src: EpgSources.Source, needed: Set<String>, keepFn: (String, Long, Long) -> Boolean, counter: (Int) -> Unit): Int {
-        val db = Repo.db
+    /** Slower fallback with the XML parser, for files the fast reader cannot handle. */
+    private suspend fun readProgrammes(f: File, src: EpgSources.Source, sink: Sink) {
         val offset = Prefs.epgOffsetMin * 60_000L
-        var count = 0
-        var batch = ArrayList<EpgProgramme>(4000)
         val prefix = src.key + "|"
-        open(f, counter).use { input ->
+        open(f).use { input ->
             val p = Xml.newPullParser()
             p.setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, false)
             p.setInput(input, null)
@@ -499,12 +675,12 @@ object EpgImporter {
                     when (p.name) {
                         "programme" -> {
                             ch = prefix + p.getAttributeValue(null, "channel").orEmpty()
-                            keep = ch in needed
+                            keep = ch in sink.needed
                             if (keep) {
                                 start = parseTime(p.getAttributeValue(null, "start").orEmpty()) + offset
                                 stop = parseTime(p.getAttributeValue(null, "stop").orEmpty()) + offset
                                 if (stop <= start) stop = start + 30 * 60_000L
-                                keep = start > 0 && keepFn(ch, start, stop)
+                                keep = start > offset
                             }
                             title = ""; desc = ""
                         }
@@ -512,19 +688,14 @@ object EpgImporter {
                         "desc" -> if (keep && desc.isEmpty()) desc = p.nextText().trim().take(400)
                     }
                 } else if (ev == XmlPullParser.END_TAG && keep && p.name == "programme") {
-                    batch.add(EpgProgramme(0, ch, start, stop, title, desc))
-                    count++
-                    if (batch.size >= minOf(4000, com.zapptv.core.Bg.batchRows)) {
-                        db.epg().insertProgrammes(batch); batch = ArrayList(4000)
-                        kotlinx.coroutines.delay(com.zapptv.core.Bg.breather)   // breather: the screen and the video get the CPU first
-                    }
+                    sink.begin(ch)
+                    sink.addParsed(start, stop, title, desc)
                     keep = false
                 }
                 ev = p.next()
             }
-            if (batch.isNotEmpty()) db.epg().insertProgrammes(batch)
         }
-        return count
+        sink.flush()
     }
 
     /** XMLTV time "20261128200000 +0100" -> epoch millis (fast, allocation-light). */

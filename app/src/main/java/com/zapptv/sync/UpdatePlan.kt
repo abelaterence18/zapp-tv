@@ -16,7 +16,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 /** One overall view of an update (playlists and/or TV Guide) for the screens: running, 0..1 progress, when it ended. */
-data class PlanState(val running: Boolean = false, val progress: Float = -1f, val finishedAt: Long = 0L, val error: String = "", val startedAt: Long = 0L)
+data class PlanState(val running: Boolean = false, val progress: Float = -1f, val finishedAt: Long = 0L, val error: String = "", val startedAt: Long = 0L, val report: String = "")
 
 /**
  * The whole update runs here, in the background updater (or inside the app on boxes that refuse the updater):
@@ -79,15 +79,19 @@ object UpdatePlan {
         val t0 = System.currentTimeMillis()
         _state.value = PlanState(true, 0f, _state.value.finishedAt, "", t0)
         val errs = StringBuffer()
+        var tPl = 0L
+        EpgImporter.report = ""
         try {
             coroutineScope {
                 val ticker = launch { while (true) { _state.value = PlanState(true, compute(), 0L, "", t0); delay(250) } }
                 try {
                     // the guide downloads while the playlists load (it is read once they are in)
                     val g = if (guide && list.isNotEmpty()) async { EpgImporter.prefetchLocal(ctx) } else null
+                    val tp = System.currentTimeMillis()
                     list.map { p ->
                         async { Importer.refreshLocal(ctx, p.id).exceptionOrNull()?.let { errs.append(p.name).append(": ").append(it.message).append('\n') } }
                     }.awaitAll()
+                    tPl = System.currentTimeMillis() - tp
                     g?.await()
                     if (guide) EpgImporter.importAllLocal(ctx, force).exceptionOrNull()?.let { errs.append("TV Guide: ").append(it.message).append('\n') }
                 } finally { ticker.cancel() }
@@ -96,7 +100,13 @@ object UpdatePlan {
             if (e is kotlinx.coroutines.CancellationException) throw e
             errs.append(e.message ?: "Update failed")
         } finally {
-            _state.value = PlanState(false, 1f, System.currentTimeMillis(), errs.toString().trim(), t0)
+            val end = System.currentTimeMillis()
+            val rep = buildString {
+                append("Total ").append(EpgImporter.secs(end - t0))
+                if (list.isNotEmpty()) append(" • Playlists ").append(EpgImporter.secs(tPl))
+                if (guide && EpgImporter.report.isNotEmpty()) append("\n").append(EpgImporter.report)
+            }
+            _state.value = PlanState(false, 1f, end, errs.toString().trim(), t0, rep)
         }
         return errs.toString().trim()
     }

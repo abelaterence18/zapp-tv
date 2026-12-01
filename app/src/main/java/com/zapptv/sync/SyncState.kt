@@ -27,7 +27,7 @@ object SyncState {
             .put("pr", p.running).put("pid", p.playlistId).put("ps", p.stage).put("pe", p.error).put("pf", p.finishedAt).put("psn", Importer.runningSince)
             .put("gr", g.running).put("gs", g.stage).put("ge", g.error).put("gf", g.finishedAt).put("gsn", EpgImporter.runningSince)
             .put("gp", EpgImporter.progress.toDouble())
-            .put("or", u.running).put("op", u.progress.toDouble()).put("of", u.finishedAt).put("oe", u.error).put("os", u.startedAt)
+            .put("or", u.running).put("op", u.progress.toDouble()).put("of", u.finishedAt).put("oe", u.error).put("os", u.startedAt).put("ot", u.report)
             .toString()
         val now = System.currentTimeMillis()
         val busy = p.running || g.running || u.running
@@ -67,7 +67,7 @@ object SyncState {
         Importer.mirror(ImportState(alive && j.optBoolean("pr"), j.optLong("pid"), j.optString("ps"), j.optString("pe"), j.optLong("pf")), j.optLong("psn"))
         val gf = j.optLong("gf")
         EpgImporter.mirror(EpgState(alive && j.optBoolean("gr"), j.optString("gs"), j.optString("ge"), gf), j.optLong("gsn"), j.optDouble("gp", -1.0).toFloat())
-        UpdatePlan.mirror(PlanState(alive && j.optBoolean("or"), j.optDouble("op", -1.0).toFloat(), j.optLong("of"), j.optString("oe"), j.optLong("os")))
+        UpdatePlan.mirror(PlanState(alive && j.optBoolean("or"), j.optDouble("op", -1.0).toFloat(), j.optLong("of"), j.optString("oe"), j.optLong("os"), j.optString("ot")))
         if (gf > lastEpgDone) { if (lastEpgDone != 0L) EpgRepo.clearCache(); lastEpgDone = gf }
         return anyRunning()
     }

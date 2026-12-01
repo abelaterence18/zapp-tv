@@ -159,12 +159,16 @@ data class EpgChannel(
     val source: Int
 )
 
+/**
+ * Stored grouped by channel and time (the key): showing a channel's guide and replacing one channel's programmes
+ * touch one compact part of the table. The time index serves the football finder.
+ */
 @Entity(
     tableName = "epg_programme",
-    indices = [Index(value = ["channelId", "start"]), Index(value = ["start"])]
+    primaryKeys = ["channelId", "start"],
+    indices = [Index(value = ["start"])]
 )
 data class EpgProgramme(
-    @PrimaryKey(autoGenerate = true) val pid: Long = 0,
     val channelId: String,
     val start: Long,
     val stop: Long,

@@ -353,6 +353,7 @@ object RefreshUi {
             val summary = buildString {
                 for (pl in all) append("${pl.name}:  ${"%,d".format(pl.liveCount)} channels • ${"%,d".format(pl.movieCount)} movies • ${"%,d".format(pl.seriesCount)} series\n")
                 if (guide) append(EpgImporter.state.value.stage).append('\n')
+                com.zapptv.sync.UpdatePlan.state.value.report.takeIf { it.isNotEmpty() }?.let { append('\n').append(it) }
             }
             a.runOnUiThread {
                 watch.cancel()

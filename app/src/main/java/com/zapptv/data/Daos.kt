@@ -161,19 +161,16 @@ interface UserDao {
 @Dao
 interface EpgDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertChannels(l: List<EpgChannel>)
-    @Insert suspend fun insertProgrammes(l: List<EpgProgramme>)
+    /** a programme that is listed twice (same channel, same start) simply replaces the other one */
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertProgrammes(l: List<EpgProgramme>)
     @Query("DELETE FROM epg_channel") suspend fun clearChannels()
     @Query("DELETE FROM epg_programme") suspend fun clearProgrammes()
-    @Query("SELECT COALESCE(MAX(pid), 0) FROM epg_programme") suspend fun maxProgrammeId(): Long
-    @Query("DELETE FROM epg_programme WHERE pid <= :maxPid") suspend fun deleteProgrammesUpTo(maxPid: Long)
-    @Query("DELETE FROM epg_programme WHERE pid <= :maxPid AND start >= :from AND start < :to") suspend fun deleteWindowUpTo(maxPid: Long, from: Long, to: Long)
-    @Query("SELECT channelId, MAX(start) AS last FROM epg_programme GROUP BY channelId") suspend fun lastStarts(): List<ChannelLast>
-    // removals in small chunks: the app can read the guide and its lists between two of them
-    @Query("DELETE FROM epg_programme WHERE pid IN (SELECT pid FROM epg_programme WHERE pid <= :maxPid AND channelId >= :lo AND channelId < :hi LIMIT :n)")
-    suspend fun deleteOldChunk(maxPid: Long, lo: String, hi: String, n: Int): Int
-    @Query("DELETE FROM epg_programme WHERE pid IN (SELECT pid FROM epg_programme WHERE pid <= :maxPid AND channelId >= :lo AND channelId < :hi AND start >= :from AND start < :to LIMIT :n)")
-    suspend fun deleteOldWindowChunk(maxPid: Long, lo: String, hi: String, from: Long, to: Long, n: Int): Int
-    @Query("DELETE FROM epg_programme WHERE pid IN (SELECT pid FROM epg_programme WHERE stop < :t LIMIT :n)") suspend fun purgeChunk(t: Long, n: Int): Int
+    @Query("SELECT EXISTS(SELECT 1 FROM epg_programme LIMIT 1)") suspend fun hasProgrammes(): Boolean
+    /** a changed channel: its programmes from the file's first one on are replaced, and its history older than 3 days goes */
+    @Query("DELETE FROM epg_programme WHERE channelId = :c AND (start >= :from OR start < :purgeBefore)") suspend fun replaceFrom(c: String, from: Long, purgeBefore: Long)
+    @Query("DELETE FROM epg_programme WHERE channelId = :c") suspend fun deleteChannel(c: String)
+    @Query("SELECT MIN(start) FROM epg_programme") suspend fun minStart(): Long?
+    @Query("DELETE FROM epg_programme WHERE start >= :a AND start < :b") suspend fun deleteStartBetween(a: Long, b: Long)
     @Query("SELECT * FROM epg_channel") suspend fun allChannels(): List<EpgChannel>
     @Query("SELECT COUNT(*) FROM epg_channel") suspend fun channelCount(): Int
     @Query("SELECT COUNT(*) FROM epg_programme") suspend fun programmeCount(): Int
@@ -186,6 +183,5 @@ interface EpgDao {
     suspend fun range(ch: String, from: Long, to: Long): List<EpgProgramme>
     @Query("SELECT * FROM epg_programme WHERE start >= :from AND start <= :to AND stop > :minStop")
     suspend fun startingBetween(from: Long, to: Long, minStop: Long): List<EpgProgramme>
-    @Query("DELETE FROM epg_programme WHERE stop < :t") suspend fun purgeOlderThan(t: Long)
     @Query("SELECT DISTINCT channelId FROM epg_programme") suspend fun channelsWithProgrammes(): List<String>
 }

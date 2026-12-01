@@ -1217,7 +1217,7 @@ class LiveActivity : BaseActivity() {
             val now = System.currentTimeMillis()
             val cur = EpgRepo.upcoming(ch.epgId).firstOrNull { it.start <= now && it.stop > now }
                 ?: CatchUp.programmes(pl, ch).firstOrNull { it.start <= now && it.stop > now }?.let {
-                    com.zapptv.data.EpgProgramme(0, "", it.start, it.stop, it.title, it.desc)
+                    com.zapptv.data.EpgProgramme("", it.start, it.stop, it.title, it.desc)
                 }
             if (cur == null) { toast("No programme information – use Rewind live TV instead"); return@launch }
             val minutes = ((cur.stop - cur.start) / 60000).toInt() + 5
