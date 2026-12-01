@@ -70,14 +70,21 @@ object EpgMatcher {
 
     // ---- remembered matches: a channel whose name / group / provider id did not change keeps its candidates,
     // as long as the guides' channel lists and your guide settings are the same. Only new or renamed channels are matched.
-    private fun guideVersion(): String =
-        Prefs.sig(0, "guidever") + "|" + Prefs.epgCountries + "|" + Prefs.epgSourceList.hashCode()
+    /** your guide settings: when they change, every channel is matched again */
+    private fun guideSettings(): String = Prefs.epgCountries + "|" + Prefs.epgSourceList.hashCode()
 
     private fun cacheFile(pid: Long) = java.io.File(java.io.File(Repo.appCtx.filesDir, "epgcache").apply { mkdirs() }, "match_$pid.bin")
     private class Cached(val fp: Int, val cands: Array<String>)
-    private fun loadCache(pid: Long, version: String): HashMap<String, Cached> = try {
+    /** remembered matches + the guide channel set they were made with ("" = unknown) */
+    private fun loadCache(pid: Long, settings: String, idsOut: Array<String>): HashMap<String, Cached> = try {
         java.io.DataInputStream(java.io.BufferedInputStream(java.io.FileInputStream(cacheFile(pid)), 128 * 1024)).use { i ->
-            if (i.readUTF() != version) return HashMap()
+            val head = i.readUTF()
+            // "v2|<ids>|<settings>"; older files were "<stamp>|<settings>"
+            if (head.startsWith("v2|")) {
+                val rest = head.removePrefix("v2|")
+                idsOut[0] = rest.substringBefore('|')
+                if (rest.substringAfter('|') != settings) return HashMap()
+            } else if (!head.endsWith("|$settings")) return HashMap()
             val n = i.readInt(); val m = HashMap<String, Cached>(n * 2)
             repeat(n) {
                 val id = i.readUTF(); val fp = i.readInt(); val k = i.readUnsignedByte()
@@ -86,11 +93,11 @@ object EpgMatcher {
             m
         }
     } catch (_: Exception) { HashMap() }
-    private fun saveCache(pid: Long, version: String, m: Map<String, Cached>) {
+    private fun saveCache(pid: Long, header: String, m: Map<String, Cached>) {
         try {
             val f = cacheFile(pid); val tmp = java.io.File(f.path + ".tmp")
             java.io.DataOutputStream(java.io.BufferedOutputStream(tmp.outputStream(), 128 * 1024)).use { o ->
-                o.writeUTF(version); o.writeInt(m.size)
+                o.writeUTF(header); o.writeInt(m.size)
                 for ((id, c) in m) { o.writeUTF(id); o.writeInt(c.fp); o.writeByte(c.cands.size); for (x in c.cands) o.writeUTF(x) }
             }
             tmp.renameTo(f)
@@ -106,14 +113,29 @@ object EpgMatcher {
 
     /** Phase 1: candidates for all playlists. Each channel is linked to the first candidate that already has programmes
      *  (so the guide never disappears while an update runs). Returns every candidate id. */
-    suspend fun matchAll(): Set<String> {
+    suspend fun matchAll(onProgress: ((Float) -> Unit)? = null): Set<String> {
         val idx = LazyIdx { buildIndexes() }
         val needed = HashSet<String>()
         candidates.clear()
         if (Repo.db.epg().channelCount() == 0) return needed
         val withProgs = Repo.db.epg().channelsWithProgrammes().toHashSet()
-        for (p in Repo.db.playlists().all()) needed.addAll(match(p.id, idx, withProgs))
+        val ids = GuideIds()
+        val pls = Repo.db.playlists().all()
+        val total = pls.sumOf { it.liveCount }.coerceAtLeast(1)
+        var done = 0
+        for (p in pls) {
+            needed.addAll(match(p.id, idx, withProgs, ids) { n -> onProgress?.invoke(((done + n).toFloat() / total).coerceAtMost(1f)) })
+            done += p.liveCount
+        }
         return needed
+    }
+
+    /** ids of all guide channels (loaded once, only if needed) and a short fingerprint of the set */
+    private class GuideIds {
+        private var set: HashSet<String>? = null
+        private var fp: String? = null
+        suspend fun get(): HashSet<String> = set ?: Repo.db.epg().allChannelIds().toHashSet().also { set = it }
+        suspend fun fingerprint(): String = fp ?: get().let { s -> var h = 0L; for (x in s) h += x.hashCode().toLong(); (s.size.toString() + "-" + java.lang.Long.toHexString(h)) }.also { fp = it }
     }
 
     /** Phase 2: pick, per channel, the first candidate that actually has programmes. */
@@ -148,7 +170,7 @@ object EpgMatcher {
         if (Repo.db.epg().channelCount() == 0) return
         candidates.clear()
         // the pick already prefers guides that have programmes, so no second pass is needed here
-        match(pid, LazyIdx { buildIndexes() }, Repo.db.epg().channelsWithProgrammes().toHashSet())
+        match(pid, LazyIdx { buildIndexes() }, Repo.db.epg().channelsWithProgrammes().toHashSet(), GuideIds())
         candidates.clear()
     }
 
@@ -160,14 +182,19 @@ object EpgMatcher {
         finalizeWithProgrammes()
     }
 
-    private suspend fun match(pid: Long, lazyIdx: LazyIdx, withProgs: Set<String>): Set<String> {
+    private suspend fun match(pid: Long, lazyIdx: LazyIdx, withProgs: Set<String>, guideIds: GuideIds, onRows: ((Int) -> Unit)? = null): Set<String> {
         val db = Repo.db
         val overrides = db.user().overrides(pid).associate { it.streamId to it.epgId }
         val catNames = db.categories().list(pid, Kind.LIVE).associate { it.catId to it.name }
         val map = HashMap<String, Array<String>>()
         val all = HashSet<String>()
-        val version = guideVersion()
-        val cache = loadCache(pid, version)
+        val settings = guideSettings()
+        val oldIds = arrayOf("")
+        val cache = loadCache(pid, settings, oldIds)
+        val idsNow = guideIds.fingerprint()
+        // same guide channels as when the matches were made (or unknown from an older version): every remembered match holds
+        val sameGuide = oldIds[0].isEmpty() || oldIds[0] == idsNow
+        val present = if (sameGuide) null else guideIds.get()
         val fresh = HashMap<String, Cached>(maxOf(1024, cache.size * 2))
         var offset = 0
         while (true) {
@@ -184,7 +211,10 @@ object EpgMatcher {
                 val catName = catNames[r.categoryId].orEmpty()
                 val fp = fingerprint(r, catName)
                 val known = cache[r.streamId]
-                val cands: Array<String> = if (known != null && known.fp == fp) known.cands else {
+                // a remembered match holds while the channel is unchanged and its guide channels still exist; channels without
+                // a match are only tried again when the guide got new channels
+                val keep = known != null && known.fp == fp && (sameGuide || (known.cands.isNotEmpty() && known.cands.all { it in present!! }))
+                val cands: Array<String> = if (keep) known!!.cands else {
                     val parsed = Norm.parse(r.name, catName)
                     val l = ArrayList<String>(3)
                     for (si in lazyIdx.get()) {
@@ -202,9 +232,10 @@ object EpgMatcher {
             }
             if (changes.isNotEmpty()) { db.withTransaction { for ((s, e) in changes) db.live().setEpg(pid, s, e) }; kotlinx.coroutines.delay(com.zapptv.core.Bg.breather) }
             offset += rows.size
+            onRows?.invoke(offset)
         }
         candidates[pid] = map
-        saveCache(pid, version, fresh)
+        saveCache(pid, "v2|$idsNow|$settings", fresh)
         return all
     }
 
@@ -224,7 +255,7 @@ object EpgMatcher {
         val hits = HashMap<Int, Int>()
         for (t in toks) {
             val list = si.tokenIdx[t] ?: continue
-            if (list.size > 3000) continue
+            if (list.size > 400) continue   // words most guide channels share ("hd", "tv") say nothing and cost the most
             for (i in list) hits[i] = (hits[i] ?: 0) + 1
         }
         var best: String? = null; var bestScore = 0.0

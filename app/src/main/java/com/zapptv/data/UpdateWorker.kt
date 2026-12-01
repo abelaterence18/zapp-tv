@@ -90,6 +90,17 @@ object Scheduler {
 
     private fun constraints() = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
 
+    /** wake-up alarm at the next set time: the box wakes from standby and the update starts at once */
+    fun bookAlarm(ctx: Context) {
+        val am = ctx.getSystemService(Context.ALARM_SERVICE) as android.app.AlarmManager
+        val flags = android.app.PendingIntent.FLAG_UPDATE_CURRENT or (if (android.os.Build.VERSION.SDK_INT >= 23) android.app.PendingIntent.FLAG_IMMUTABLE else 0)
+        val pi = android.app.PendingIntent.getBroadcast(ctx, 9012, android.content.Intent(ctx, TimerReceiver::class.java).setAction("com.zapptv.UPDATE_TIMER"), flags)
+        val next = nextAt()
+        if (next <= 0L) { am.cancel(pi); return }
+        if (android.os.Build.VERSION.SDK_INT >= 23) am.setAndAllowWhileIdle(android.app.AlarmManager.RTC_WAKEUP, next, pi)
+        else am.set(android.app.AlarmManager.RTC_WAKEUP, next, pi)
+    }
+
     /** books the timed update in the given slot ("a" / "b") for the next set time */
     fun bookNext(ctx: Context, slot: String) {
         val next = nextAt()
@@ -115,6 +126,7 @@ object Scheduler {
      */
     fun schedule(ctx: Context, force: Boolean = false) {
         val wm = WorkManager.getInstance(ctx)
+        try { bookAlarm(ctx) } catch (_: Exception) {}
         if (times().isNotEmpty()) {
             wm.cancelUniqueWork(PERIODIC)
             if (force) { wm.cancelUniqueWork(TIMER + "b"); bookNext(ctx, "a") }

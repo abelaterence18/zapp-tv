@@ -107,6 +107,8 @@ object UpdatePlan {
                 if (guide && EpgImporter.report.isNotEmpty()) append("\n").append(EpgImporter.report)
             }
             _state.value = PlanState(false, 1f, end, errs.toString().trim(), t0, rep)
+            // kept for diagnosis only (Settings → About → Error Report), never shown after an update
+            try { java.io.File(ctx.filesDir, "last_update.txt").writeText(java.util.Date(end).toString() + "\n" + rep) } catch (_: Throwable) {}
         }
         return errs.toString().trim()
     }

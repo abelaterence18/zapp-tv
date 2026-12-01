@@ -39,8 +39,11 @@ class SettingsActivity : BaseActivity() {
     private fun toggle(title: String, help: String, get: () -> Boolean, set: (Boolean) -> Unit, after: (() -> Unit)? = null) =
         SItem(title, { "" }, { help }, get) { set(!get()); refresh(); after?.invoke() }
 
-    private val sections = listOf("Playlists", "Automatic Updates", "Live TV", "Player", "TV Guide (EPG)", "Subtitles", "Appearance", "Low-End Device", "Backup & Transfer", "AI-SR Upscaling", "About & Updates")
+    private val sections = listOf("Playlists", "Automatic Updates", "Live TV", "Player", "TV Guide (EPG)", "Subtitles", "Appearance", "Low-End Devices", "Backup & Transfer", "AI-SR Upscaling", "About & Updates")
     private val LOW_END = 7; private val BACKUP = 8; private val AISR = 9
+    /** order of the sections on screen (the numbers are the sections above) */
+    private val order = listOf(6, 0, 1, 4, 3, 2, 5, AISR, LOW_END, BACKUP, 10)
+    private fun posOf(id: Int) = order.indexOf(id).coerceAtLeast(0)
     private var section = 0
     private var shownSection = -1
     private var items: List<SItem> = emptyList()
@@ -80,7 +83,7 @@ class SettingsActivity : BaseActivity() {
             }
         }
         secView.post { secView.findViewHolderForAdapterPosition(0)?.itemView?.requestFocus() }
-        showSection(0)
+        showSection(order[0])
     }
 
     override fun onResume() {
@@ -121,7 +124,7 @@ class SettingsActivity : BaseActivity() {
         val oldSection = section
         section = i
         // the "selected" mark moves at once (no half-highlighted section left behind)
-        if (oldSection != i) { secView.adapter?.notifyItemChanged(oldSection, "act"); secView.adapter?.notifyItemChanged(i, "act") }
+        if (oldSection != i) { secView.adapter?.notifyItemChanged(posOf(oldSection), "act"); secView.adapter?.notifyItemChanged(posOf(i), "act") }
         findViewById<TextView>(R.id.secTitle).text = sections[i]
         findViewById<TextView>(R.id.secDesc).text = sectionInfo(i)
         sectionJob?.cancel()
@@ -430,11 +433,13 @@ class SettingsActivity : BaseActivity() {
                 val f = java.io.File(filesDir, "last_crash.txt"); if (f.exists()) f.readLines().firstOrNull().orEmpty() else "No errors recorded."
             }) {
                 val f = java.io.File(filesDir, "last_crash.txt")
-                if (!f.exists()) { toast("No errors recorded"); return@SItem }
-                androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Last error")
-                    .setMessage(f.readText().take(3000))
+                val u = java.io.File(filesDir, "last_update.txt").takeIf { it.exists() }?.readText().orEmpty()
+                val crash = if (f.exists()) f.readText().take(3000) else "No errors recorded."
+                val b = androidx.appcompat.app.AlertDialog.Builder(this).setTitle(if (f.exists()) "Last error" else "Diagnostics")
+                    .setMessage(crash + if (u.isNotEmpty()) "\n\n— Last update —\n$u" else "")
                     .setPositiveButton("Close", null)
-                    .setNegativeButton("Clear") { _, _ -> f.delete(); refresh() }.show()
+                if (f.exists()) b.setNegativeButton("Clear") { _, _ -> f.delete(); refresh() }
+                b.show()
             },
             SItem("Clear Image Cache", help = { "Frees storage used by logos and posters." }) {
                 imageLoader.memoryCache?.clear(); cacheDir.resolve("img").deleteRecursively(); toast("Image cache cleared")
@@ -527,16 +532,17 @@ class SettingsActivity : BaseActivity() {
             object : RecyclerView.ViewHolder(LayoutInflater.from(parent.context).inflate(R.layout.item_category, parent, false)) {}
         override fun getItemCount() = sections.size
         override fun onBindViewHolder(h: RecyclerView.ViewHolder, pos: Int, payloads: MutableList<Any>) {
-            if (payloads.isNotEmpty()) { h.itemView.isActivated = pos == section && !secView.hasFocus(); return }
+            if (payloads.isNotEmpty()) { h.itemView.isActivated = order[pos] == section && !secView.hasFocus(); return }
             onBindViewHolder(h, pos)
         }
         override fun onBindViewHolder(h: RecyclerView.ViewHolder, pos: Int) {
-            h.itemView.findViewById<TextView>(R.id.name).text = sections[pos]
+            h.itemView.findViewById<TextView>(R.id.name).text = sections[order[pos]]
             if (pos == 0 && initialFocus) { initialFocus = false; h.itemView.post { h.itemView.requestFocus() } }
             h.itemView.findViewById<TextView>(R.id.count).text = ""
-            h.itemView.isActivated = pos == section && !secView.hasFocus()
-            h.itemView.setOnFocusChangeListener { _, has -> if (has && pos != section && System.currentTimeMillis() > holdSectionUntil) showSection(pos) }
-            h.itemView.setOnClickListener { showSection(pos); itemsView.post { itemsView.getChildAt(0)?.requestFocus() } }
+            val id = order[pos]
+            h.itemView.isActivated = id == section && !secView.hasFocus()
+            h.itemView.setOnFocusChangeListener { _, has -> if (has && id != section && System.currentTimeMillis() > holdSectionUntil) showSection(id) }
+            h.itemView.setOnClickListener { showSection(id); itemsView.post { itemsView.getChildAt(0)?.requestFocus() } }
             h.itemView.setOnKeyListener { _, k, e ->
                 if (e.action == KeyEvent.ACTION_DOWN && k == KeyEvent.KEYCODE_DPAD_RIGHT) { itemsView.getChildAt(0)?.requestFocus(); true } else false
             }
@@ -585,7 +591,7 @@ class SettingsActivity : BaseActivity() {
             if (h.itemView.hasFocus()) showHelp(it.help())
             h.itemView.setOnClickListener { _ -> lastRow = h.bindingAdapterPosition.coerceAtLeast(0); restoreRow = true; it.action() }
             h.itemView.setOnKeyListener { _, k, e ->
-                if (e.action == KeyEvent.ACTION_DOWN && k == KeyEvent.KEYCODE_DPAD_LEFT) { secView.findViewHolderForAdapterPosition(section)?.itemView?.requestFocus(); true } else false
+                if (e.action == KeyEvent.ACTION_DOWN && k == KeyEvent.KEYCODE_DPAD_LEFT) { secView.findViewHolderForAdapterPosition(posOf(section))?.itemView?.requestFocus(); true } else false
             }
         }
     }

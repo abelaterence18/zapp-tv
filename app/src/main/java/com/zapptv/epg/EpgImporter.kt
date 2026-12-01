@@ -121,9 +121,11 @@ object EpgImporter {
                 val sameSet = Prefs.epgLastSources == setKey
                 val offsetChanged = Prefs.epgLastSources.substringAfterLast("|o", "0") != Prefs.epgOffsetMin.toString()
                 val now = System.currentTimeMillis()
-                val periodic = now - Prefs.epgLastFull > 3 * 86400_000L
-                if (!force && !anyChanged && sameSet && !periodic && db.epg().hasProgrammes() && matchKey(results, meta) == Prefs.sig(0, "epgmatch")) {
+                // once a day: guide channels no longer linked and history older than 3 days are removed (quick)
+                val tidyDue = now - Prefs.epgLastFull > 86400_000L
+                if (!force && !anyChanged && sameSet && db.epg().hasProgrammes() && matchKey(results, meta) == Prefs.sig(0, "epgmatch")) {
                     // every guide file and every channel link is as before: nothing to do (a few seconds)
+                    if (tidyDue) { purgeChunked(now - 72 * 3600_000L); Prefs.epgLastFull = now }
                     bump(0.9f)
                     EpgRepo.clearCache()
                     report = "Guide unchanged • download ${secs(tDl)}"
@@ -139,18 +141,21 @@ object EpgImporter {
                     val ch = try { channelSectionHash(f) } catch (_: Exception) { "" }
                     val m = meta.optJSONObject(s.key)
                     if (sameSet && haveChannels && ch.isNotEmpty() && m?.optString("ch") == ch && !force) continue
+                    // fingerprint saved by an older version (it included the header): take the new one over as is
+                    if (m != null && m.optInt("chv") != 2 && sameSet && haveChannels && ch.isNotEmpty() && !force) { m.put("ch", ch); m.put("chv", 2); continue }
                     try {
                         readChannels(f, s)
                         // a really different channel list: remembered matches are checked again
                         if (m?.optString("ch") != ch) Prefs.setSig(0, "guidever", System.currentTimeMillis().toString())
-                        m?.put("ch", ch)
+                        m?.put("ch", ch); m?.put("chv", 2)
                     } catch (e: Exception) { errors.add("${s.label}: ${e.message}") }
                 }
                 tChannels = System.currentTimeMillis() - t
                 bump(0.3f)
 
                 // 3. links between your channels and the guide: only worked out again when something they depend on changed
-                val full = force || !sameSet || periodic || !db.epg().hasProgrammes()
+                // everything is read again only when asked, when the guide settings changed, or when there is no guide yet
+                val full = force || !sameSet || !db.epg().hasProgrammes()
                 _state.value = EpgState(true, "Linking channels…")
                 t = System.currentTimeMillis()
                 val key = matchKey(results, meta)
@@ -158,7 +163,7 @@ object EpgImporter {
                 var matched = false
                 val oldNeeded: Set<String> = if (neededFile.exists()) neededFile.readLines().filter { it.isNotEmpty() }.toHashSet() else emptySet()
                 val needed: Set<String> = if (!full && key == Prefs.sig(0, "epgmatch") && neededFile.exists()) oldNeeded
-                else EpgMatcher.matchAll().also { matched = true; neededFile.writeText(it.joinToString("\n")) }
+                else EpgMatcher.matchAll { f -> bump(0.30f + 0.05f * f) }.also { matched = true; neededFile.writeText(it.joinToString("\n")) }
                 // guide channels linked for the first time: their files are read even if unchanged
                 val added = needed.filter { it !in oldNeeded }
                 tMatch = System.currentTimeMillis() - t
@@ -208,7 +213,7 @@ object EpgImporter {
 
                 // 5. tidy up (only on a full refresh): guide channels no longer linked, and history older than 3 days
                 t = System.currentTimeMillis()
-                if (full) {
+                if (full || tidyDue) {
                     _state.value = EpgState(true, "Tidying up the guide…")
                     val stale = db.epg().channelsWithProgrammes().filter { it !in needed }
                     for (part in stale.chunked(300)) {
@@ -228,7 +233,7 @@ object EpgImporter {
                 // fingerprints of channels that are no longer linked are dropped
                 saveHashes(dir, newHash.filterKeys { it in needed })
                 Prefs.setSig(0, "epgmatch", key)
-                if (full) Prefs.epgLastFull = now
+                if (full || tidyDue) Prefs.epgLastFull = now
                 EpgRepo.clearCache()
                 Prefs.epgLastUpdated = System.currentTimeMillis()
                 Prefs.epgLastSources = setKey
@@ -281,23 +286,37 @@ object EpgImporter {
         return sb.toString().hashCode().toString() + "_" + sb.length
     }
 
-    /** Fingerprint of a guide file's channel list (everything before the first programme). */
+    /**
+     * Fingerprint of a guide file's channel list: only the <channel> entries, from the first one up to the first
+     * programme. The file's header is left out – most providers put the time of the download there, which made
+     * every download look like a new channel list (and every channel get matched again).
+     */
     private fun channelSectionHash(f: File): String {
-        val pat = "<programme".toByteArray()
+        val endPat = "<programme".toByteArray(); val startPat = "<channel".toByteArray()
         val crc = java.util.zip.CRC32()
         var total = 0L
+        var started = false
         open(f).use { input ->
             val buf = ByteArray(1 shl 20)
             var keep = 0
             while (total < 256L * 1024 * 1024) {
                 val n = input.read(buf, keep, buf.size - keep)
-                if (n < 0) { crc.update(buf, 0, keep); total += keep; break }
-                val len = keep + n
-                val i = indexOf(buf, 0, len, pat)
-                if (i >= 0) { crc.update(buf, 0, i); total += i; break }
-                // keep a short tail in case "<programme" is cut between two reads
-                val cut = maxOf(0, len - pat.size)
-                crc.update(buf, 0, cut); total += cut
+                val len = if (n < 0) keep else keep + n
+                var from = 0
+                if (!started) {
+                    val c = indexOf(buf, 0, len, startPat)
+                    val p = indexOf(buf, 0, len, endPat)
+                    if (p >= 0 && (c < 0 || p < c)) break          // no channel list at all
+                    if (c >= 0) { started = true; from = c }
+                }
+                if (started) {
+                    val e = indexOf(buf, from, len, endPat)
+                    if (e >= 0 || n < 0) { val end = if (e >= 0) e else len; crc.update(buf, from, end - from); total += end - from; break }
+                }
+                if (n < 0) break
+                // keep a short tail in case a tag is cut between two reads
+                val cut = maxOf(from, len - 16)
+                if (started) { crc.update(buf, from, cut - from); total += cut - from }
                 System.arraycopy(buf, cut, buf, 0, len - cut); keep = len - cut
             }
         }

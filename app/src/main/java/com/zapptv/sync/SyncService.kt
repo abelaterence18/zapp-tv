@@ -41,6 +41,26 @@ class SyncService : Service() {
 
     override fun onBind(intent: Intent?): IBinder = messenger.binder
 
+    // while an update runs the box stays awake (also in standby), so it finishes instead of pausing
+    private var busy = 0
+    private var wake: android.os.PowerManager.WakeLock? = null
+    private var wifi: android.net.wifi.WifiManager.WifiLock? = null
+    private fun awake(on: Boolean) {
+        try {
+            if (on) {
+                if (busy++ > 0) return
+                wake = (getSystemService(POWER_SERVICE) as android.os.PowerManager).newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "zapp:update").apply { acquire(60 * 60_000L) }
+                @Suppress("DEPRECATION")
+                wifi = (applicationContext.getSystemService(WIFI_SERVICE) as? android.net.wifi.WifiManager)?.createWifiLock(android.net.wifi.WifiManager.WIFI_MODE_FULL_HIGH_PERF, "zapp:update")?.apply { acquire() }
+            } else {
+                if (--busy > 0) return
+                busy = 0
+                wake?.let { if (it.isHeld) it.release() }; wake = null
+                wifi?.let { if (it.isHeld) it.release() }; wifi = null
+            }
+        } catch (_: Throwable) {}
+    }
+
     private fun handle(m: Message) {
         val data = Bundle(m.data)
         val reply = m.replyTo
@@ -49,6 +69,7 @@ class SyncService : Service() {
         Prefs.reload()
         scope.launch {
             val ctx = applicationContext
+            awake(true)
             val err = try {
                 when (job) {
                     "update" -> UpdatePlan.run(ctx, arg, guide, force)
@@ -61,7 +82,7 @@ class SyncService : Service() {
                     "rematch" -> { EpgImporter.rematchLocal(); "" }
                     else -> "Unknown job"
                 }
-            } catch (e: Throwable) { e.message ?: "Update failed" }
+            } catch (e: Throwable) { e.message ?: "Update failed" } finally { awake(false) }
             SyncState.write(ctx)
             try { reply?.send(Message.obtain(null, DONE).apply { this.data = Bundle().apply { putLong("token", token); putString("error", err) } }) } catch (_: Throwable) {}
         }
