@@ -205,6 +205,7 @@ class SeriesDetailActivity : DetailBase() {
             refreshWatched()
             // open on the season you are watching
             watchingSeason?.let { if (it in seasons) curSeason = it }
+            seasonView.post { seasons.indexOf(curSeason).takeIf { it > 0 }?.let { (seasonView.layoutManager as LinearLayoutManager).scrollToPositionWithOffset(it, dp(40)) } }
             seasonAdapter.notifyDataSetChanged()
             showSeason(curSeason)
             playBtn.setOnClickListener { playFromContinue() }
@@ -272,13 +273,28 @@ class SeriesDetailActivity : DetailBase() {
         epView.scrollToPosition(0)
     }
 
-    /** moves to a season tab, scrolling the row so tabs past the right edge are reachable too */
+    /**
+     * Moves to a season tab. The row is moved first, at once (scrollBy lays the new tabs out immediately), and only
+     * then is the tab selected – so tabs past the right edge (season 10, 11 …) are always reachable.
+     */
     private fun focusSeasonAt(i: Int) {
+        if (i !in seasons.indices) return
         val lm = seasonView.layoutManager as LinearLayoutManager
-        val v = lm.findViewByPosition(i)
-        if (v != null && v.right <= seasonView.width && v.left >= 0) { v.requestFocus(); return }
-        seasonView.scrollToPosition(i)
-        seasonView.post { (lm.findViewByPosition(i) ?: return@post).requestFocus() }
+        val step = dp(150)
+        for (attempt in 0 until 40) {
+            val v = lm.findViewByPosition(i)
+            if (v != null) {
+                val right = seasonView.width - seasonView.paddingRight - dp(16)
+                val left = seasonView.paddingLeft + dp(16)
+                if (v.right > right) seasonView.scrollBy(v.right - right, 0)
+                else if (v.left < left) seasonView.scrollBy(v.left - left, 0)
+                v.requestFocus()
+                return
+            }
+            // not on screen yet: move the row towards it by about one tab and look again
+            val last = lm.findLastVisibleItemPosition()
+            seasonView.scrollBy(if (last in 0 until i) step else -step, 0)
+        }
     }
 
     /** UP from the episodes goes back to the season they belong to */
