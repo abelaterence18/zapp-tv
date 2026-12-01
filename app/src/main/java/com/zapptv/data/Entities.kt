@@ -166,7 +166,7 @@ data class EpgChannel(
 @Entity(
     tableName = "epg_programme",
     primaryKeys = ["channelId", "start"],
-    indices = [Index(value = ["start"])]
+    indices = [Index(value = ["start"], name = "idx_prog_start")]
 )
 data class EpgProgramme(
     val channelId: String,

@@ -139,7 +139,7 @@ class HomeActivity : BaseActivity() {
         // catch up on missed automatic updates, check app updates & rights table
         // once per app start (not every time Home comes back): continue a stopped update or catch up a missed one.
         // The updater decides: if an update is still running there, these only follow it – never a second one.
-        if (!startupChecked) { startupChecked = true; ProcessLifecycleOwner.get().lifecycleScope.launch {
+        if (!startupChecked) { startupChecked = true; ProcessLifecycleOwner.get().lifecycleScope.launch { try {
             val ctx = applicationContext
             if (Prefs.resumePlaylist || Prefs.resumeEpg) com.zapptv.sync.Updates.resume(ctx)
             // no guide stored (e.g. after the guide storage was improved in an app update): load it now
@@ -149,7 +149,10 @@ class HomeActivity : BaseActivity() {
             else if (Prefs.updateEpgToo && (Prefs.epgLastUpdated == 0L || System.currentTimeMillis() - Prefs.epgLastUpdated > Scheduler.intervalMs()))
                 com.zapptv.sync.Updates.run(ctx, 0L, true, follow = true)
             Football.refreshRights()
-        } }
+        } catch (e: Exception) {
+            // a start-up check must never close the app; it simply runs again next time
+            if (e is kotlinx.coroutines.CancellationException) throw e
+        } } }
         checkAppUpdate()
         if (Prefs.lastVersion != 0 && Prefs.lastVersion < com.zapptv.BuildConfig.VERSION_CODE)
             android.widget.Toast.makeText(this, "Zapp updated to ${com.zapptv.BuildConfig.VERSION_NAME}  ✓", android.widget.Toast.LENGTH_LONG).show()

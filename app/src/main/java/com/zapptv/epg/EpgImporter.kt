@@ -97,6 +97,8 @@ object EpgImporter {
             val dir = File(ctx.filesDir, "epgcache").apply { mkdirs() }
             val errors = java.util.Collections.synchronizedList(ArrayList<String>())
             try {
+                // the guide table left from before the storage upgrade is cleared in small steps
+                com.zapptv.data.AppDb.dropOldGuideTables()
                 val srcs = EpgSources.resolve()
                 if (srcs.isEmpty()) {
                     _state.value = EpgState(false, "No TV Guide sources", "Add a guide in Settings → TV Guide", System.currentTimeMillis())
