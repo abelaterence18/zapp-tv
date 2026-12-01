@@ -97,8 +97,6 @@ object EpgImporter {
             val dir = File(ctx.filesDir, "epgcache").apply { mkdirs() }
             val errors = java.util.Collections.synchronizedList(ArrayList<String>())
             try {
-                // the guide table left from before the storage upgrade is cleared in small steps
-                com.zapptv.data.AppDb.dropOldGuideTables()
                 val srcs = EpgSources.resolve()
                 if (srcs.isEmpty()) {
                     _state.value = EpgState(false, "No TV Guide sources", "Add a guide in Settings → TV Guide", System.currentTimeMillis())
@@ -141,7 +139,12 @@ object EpgImporter {
                     val ch = try { channelSectionHash(f) } catch (_: Exception) { "" }
                     val m = meta.optJSONObject(s.key)
                     if (sameSet && haveChannels && ch.isNotEmpty() && m?.optString("ch") == ch && !force) continue
-                    try { readChannels(f, s); m?.put("ch", ch) } catch (e: Exception) { errors.add("${s.label}: ${e.message}") }
+                    try {
+                        readChannels(f, s)
+                        // a really different channel list: remembered matches are checked again
+                        if (m?.optString("ch") != ch) Prefs.setSig(0, "guidever", System.currentTimeMillis().toString())
+                        m?.put("ch", ch)
+                    } catch (e: Exception) { errors.add("${s.label}: ${e.message}") }
                 }
                 tChannels = System.currentTimeMillis() - t
                 bump(0.3f)
@@ -236,6 +239,8 @@ object EpgImporter {
                 report = "Guide: download ${secs(tDl)} • channels ${secs(tChannels)} • links ${secs(tMatch)} • programmes ${secs(tProgs)} " +
                     "(${"%,d".format(stats.changed.get())} of ${"%,d".format(stats.channels.get())} channels changed) • tidy ${secs(tTidy)}"
                 _state.value = EpgState(false, if (stats.changed.get() == 0) "TV Guide is up to date" else "Guide updated: ${"%,d".format(stats.changed.get())} channels refreshed", err, System.currentTimeMillis())
+                // the guide table left from before the storage upgrade is cleared afterwards, in small steps (one time only)
+                com.zapptv.data.AppDb.dropOldGuideTables()
                 Result.success(total)
             } catch (e: Exception) {
                 progress = -1f
@@ -488,7 +493,7 @@ object EpgImporter {
         else { com.zapptv.sync.SyncClient.call(Repo.appCtx, "rematch"); EpgRepo.clearCache() }
     }
     suspend fun rematchLocal() = withContext(com.zapptv.core.Bg.io) {
-        EpgMatcher.rematchAll(); EpgRepo.clearCache()
+        EpgMatcher.forgetRemembered(); EpgMatcher.rematchAll(); EpgRepo.clearCache()
         Prefs.setSig(0, "epgmatch", "")   // the next guide update works the links out again and loads newly linked channels
     }
 
