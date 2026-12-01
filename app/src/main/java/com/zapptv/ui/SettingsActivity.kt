@@ -106,7 +106,7 @@ class SettingsActivity : BaseActivity() {
         5 -> "Subtitle look and automatic downloads for movies and series."
         6 -> "Theme and clock."
         LOW_END -> "Lighter settings for slower boxes." + if (Prefs.lowRamBox) "  This box is a slower model – the options marked Recommended help it." else ""
-        BACKUP -> "Move your playlists, favourites and settings to another box."
+        BACKUP -> "Move your setup to another box. \"Export Everything\" is ready to watch at once; a backup file is small and loads the channels again."
         AISR -> "The box's AI chip sharpens 720p / 1080p video to look closer to 4K. Only some boxes have it."
         else -> "Zapp ${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE})  •  Logins are encrypted with this box's hardware key and never leave it."
     }
@@ -413,6 +413,7 @@ class SettingsActivity : BaseActivity() {
             toggle("Show AI-SR Sign", "A small sign on screen while the picture is being upscaled.", { Prefs.aiSrBadge }, { Prefs.aiSrBadge = it })
         )
         BACKUP -> listOf(
+            SItem("Export Everything", help = { "One file with all your playlists, channels, movies, series, TV Guide, favourites, progress and settings. Open it on another box and it is ready to watch." }) { BackupUi.exportAll(this) },
             SItem("Save Backup File", help = { "Playlists, logins, favourites, progress, guide links and settings – protected with a password." }) { BackupUi.saveToFile(this) },
             SItem("Send to Another Box", help = { "Direct transfer over your home network." }) { BackupUi.sendToBox(this) },
             SItem("Restore Backup", help = { "From another box, a file or a link." }) { BackupUi.restoreMenu(this) { showSection(0) } }

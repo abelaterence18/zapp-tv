@@ -74,6 +74,35 @@
         <activity android:name=".ui.GuideActivity" android:screenOrientation="landscape" />
         <activity android:name=".ui.FootballActivity" android:screenOrientation="landscape" />
         <activity android:name=".ui.SearchActivity" android:screenOrientation="landscape" android:windowSoftInputMode="adjustResize|stateHidden" />
+        <!-- opens Zapp files (.zapp exports, .ztv backups) straight from a file manager or file-transfer app -->
+        <activity android:name=".ui.ImportActivity" android:screenOrientation="landscape" android:exported="true"
+            android:windowSoftInputMode="adjustResize|stateHidden">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:mimeType="application/octet-stream" />
+                <data android:mimeType="application/zip" />
+                <data android:mimeType="application/x-zip-compressed" />
+                <data android:mimeType="application/vnd.zapp" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="file" android:host="*" />
+                <data android:pathPattern=".*\\.zapp" />
+                <data android:pathPattern=".*\\..*\\.zapp" />
+                <data android:pathPattern=".*\\..*\\..*\\.zapp" />
+                <data android:pathPattern=".*\\.ztv" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" android:host="*" android:mimeType="*/*" android:pathPattern=".*\\.zapp" />
+            </intent-filter>
+        </activity>
         <activity android:name=".ui.SettingsActivity" android:screenOrientation="landscape" android:windowSoftInputMode="adjustResize|stateHidden" />
 
         <!-- background updater: playlist and TV Guide imports run in their own process -->

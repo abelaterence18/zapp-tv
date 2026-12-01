@@ -44,7 +44,7 @@ object Backup {
         pls.forEachIndexed { i, p ->
             index[p.id] = i
             val c = Repo.creds(p)
-            pa.put(JSONObject().put("name", p.name).put("type", p.type).put("server", c.server).put("user", c.user)
+            pa.put(JSONObject().put("id", p.id).put("name", p.name).put("type", p.type).put("server", c.server).put("user", c.user)
                 .put("pass", c.pass).put("url", c.m3uUrl).put("epg", c.epgUrl).put("active", p.id == Prefs.activePlaylist))
         }
         val fa = JSONArray()
@@ -134,7 +134,7 @@ object Backup {
             Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
             ctx.getExternalFilesDir(null), ctx.filesDir
         )
-        for (d in dirs) try { d.listFiles()?.filter { it.isFile && it.name.endsWith(".ztv") }?.let { out.addAll(it) } } catch (_: Exception) {}
+        for (d in dirs) try { d.listFiles()?.filter { it.isFile && (it.name.endsWith(".ztv") || it.name.endsWith(".zapp")) }?.let { out.addAll(it) } } catch (_: Exception) {}
         return out.distinctBy { it.name }.sortedByDescending { it.lastModified() }
     }
 

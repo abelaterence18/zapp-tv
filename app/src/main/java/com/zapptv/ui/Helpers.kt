@@ -2,6 +2,7 @@ package com.zapptv.ui
 
 import android.app.Activity
 import android.content.Intent
+import android.net.Uri
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.lifecycle.ProcessLifecycleOwner
@@ -157,6 +158,26 @@ object BackupUi {
         }
     }
 
+    /** One ready-to-watch file of everything on this box (opens straight into Zapp on another box). */
+    fun exportAll(a: BaseActivity) {
+        Dialogs.input(a, "Password for the file (leave empty for none)", "", "protects your logins inside the file", password = true) { pw ->
+            val msg = android.widget.TextView(a).apply { text = "Starting…"; textSize = 17f; setTextColor(0xFFFFFFFF.toInt()); setPadding(a.dp(26), a.dp(22), a.dp(26), a.dp(22)) }
+            val d = AlertDialog.Builder(a).setTitle("Exporting").setView(msg).setCancelable(false).show()
+            a.lifecycleScope.launch {
+                try {
+                    val where = com.zapptv.backup.FullExport.export(a.applicationContext, pw.trim()) { s -> a.runOnUiThread { msg.text = s } }
+                    d.dismiss()
+                    Dialogs.info(a, "Export ready", "Saved to $where\n\nSend this file to the other box (e.g. with a file transfer app or a USB stick) and open it there – Zapp switches to it straight away, ready to watch." +
+                        if (pw.isBlank()) "\n\nThe file has no password: keep it private, it contains your logins." else "")
+                } catch (e: Exception) { d.dismiss(); a.toast("Export failed: ${e.message}") }
+            }
+        }
+    }
+
+    private fun openFull(a: BaseActivity, uri: Uri) {
+        a.startActivity(Intent(a, ImportActivity::class.java).setData(uri))
+    }
+
     fun sendToBox(a: BaseActivity) {
         val code = String.format("%06d", Random.nextInt(0, 1_000_000))
         a.lifecycleScope.launch {
@@ -200,7 +221,8 @@ object BackupUi {
         val labels = files.map { "${it.name}  (${Fmt.ago(it.lastModified())})" } + "Browse with file picker…"
         Dialogs.choose(a, "Choose backup file", labels) { w ->
             if (w < files.size) {
-                askPasswordAndRestore(a, files[w].readBytes(), onDone)
+                if (files[w].name.endsWith(com.zapptv.backup.FullExport.EXT)) openFull(a, Uri.fromFile(files[w]))
+                else askPasswordAndRestore(a, files[w].readBytes(), onDone)
             } else {
                 val i = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
                 if (i.resolveActivity(a.packageManager) == null) {
@@ -218,7 +240,10 @@ object BackupUi {
     fun onResult(a: BaseActivity, data: Intent?) {
         val uri = data?.data ?: return
         val done = pendingDone ?: {}
-        try { askPasswordAndRestore(a, Backup.readUri(a, uri), done) } catch (e: Exception) { a.toast("Cannot read file: ${e.message}") }
+        a.lifecycleScope.launch {
+            if (com.zapptv.backup.FullExport.inspect(a, uri) != null) { openFull(a, uri); return@launch }
+            try { askPasswordAndRestore(a, Backup.readUri(a, uri), done) } catch (e: Exception) { a.toast("Cannot read file: ${e.message}") }
+        }
     }
 
     private fun askPasswordAndRestore(a: BaseActivity, blob: ByteArray, onDone: () -> Unit) {

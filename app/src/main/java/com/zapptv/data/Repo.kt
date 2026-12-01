@@ -15,7 +15,7 @@ object Repo {
 
     lateinit var appCtx: Context
         private set
-    fun init(ctx: Context) { appCtx = ctx.applicationContext; db = AppDb.get(ctx) }
+    fun init(ctx: Context) { appCtx = ctx.applicationContext; credCache.clear(); db = AppDb.get(ctx) }
 
     fun creds(p: Playlist): Creds = credCache.getOrPut(p.id) {
         Creds(

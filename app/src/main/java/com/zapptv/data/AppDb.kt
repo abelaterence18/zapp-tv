@@ -69,6 +69,9 @@ abstract class AppDb : RoomDatabase() {
             }
         }
 
+        /** an imported database replaces this one: close it; the next Repo.init opens the new file */
+        fun closeForSwap() = synchronized(this) { try { inst?.close() } catch (_: Throwable) {}; inst = null }
+
         fun get(ctx: Context): AppDb = inst ?: synchronized(this) {
             inst ?: Room.databaseBuilder(ctx.applicationContext, AppDb::class.java, "zapp.db")
                 .setJournalMode(JournalMode.WRITE_AHEAD_LOGGING)
@@ -79,6 +82,7 @@ abstract class AppDb : RoomDatabase() {
                 .openHelperFactory(PatientFactory())
                 .addMigrations(MIGRATION_1_3, MIGRATION_2_3)
                 .fallbackToDestructiveMigration()
+                .fallbackToDestructiveMigrationOnDowngrade()
                 .addCallback(object : RoomDatabase.Callback() {
                     override fun onOpen(db: SupportSQLiteDatabase) {
                         try { db.query("PRAGMA busy_timeout = 30000").use { it.moveToFirst() } } catch (_: Throwable) {}
