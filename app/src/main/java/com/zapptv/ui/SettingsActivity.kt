@@ -50,6 +50,9 @@ class SettingsActivity : BaseActivity() {
     private var epgStats = ""
     /** the row last pressed (focus returns there after its dialog) */
     private var lastRow = 0
+    private var restoreRow = false
+    /** Settings opens on the sections menu (Playlists), not inside the list on the right */
+    private var initialFocus = true
     /** while a section repaints itself, the sections column must not take over */
     private var holdSectionUntil = 0L
     private var updatesInfo = ""
@@ -146,7 +149,9 @@ class SettingsActivity : BaseActivity() {
                 itemAdapter.notifyItemRangeChanged(0, common)
                 if (newItems.size > oldSize) itemAdapter.notifyItemRangeInserted(oldSize, newItems.size - oldSize)
                 else if (newItems.size < oldSize) itemAdapter.notifyItemRangeRemoved(newItems.size, oldSize - newItems.size)
-                itemsView.post {
+                // only after you pressed a row (its dialog took the focus): never when Settings just opened
+                if (restoreRow) itemsView.post {
+                    restoreRow = false
                     if (!itemsView.hasFocus() && !secView.hasFocus() || secView.hasFocus() && System.currentTimeMillis() < holdSectionUntil) {
                         val row = lastRow.coerceIn(0, maxOf(0, items.size - 1))
                         itemsView.scrollToPosition(row)
@@ -522,6 +527,7 @@ class SettingsActivity : BaseActivity() {
         }
         override fun onBindViewHolder(h: RecyclerView.ViewHolder, pos: Int) {
             h.itemView.findViewById<TextView>(R.id.name).text = sections[pos]
+            if (pos == 0 && initialFocus) { initialFocus = false; h.itemView.post { h.itemView.requestFocus() } }
             h.itemView.findViewById<TextView>(R.id.count).text = ""
             h.itemView.isActivated = pos == section && !secView.hasFocus()
             h.itemView.setOnFocusChangeListener { _, has -> if (has && pos != section && System.currentTimeMillis() > holdSectionUntil) showSection(pos) }
@@ -572,7 +578,7 @@ class SettingsActivity : BaseActivity() {
                 if (has) showHelp(it.help()) else if (!itemsView.hasFocus()) showHelp("")
             }
             if (h.itemView.hasFocus()) showHelp(it.help())
-            h.itemView.setOnClickListener { _ -> lastRow = h.bindingAdapterPosition.coerceAtLeast(0); it.action() }
+            h.itemView.setOnClickListener { _ -> lastRow = h.bindingAdapterPosition.coerceAtLeast(0); restoreRow = true; it.action() }
             h.itemView.setOnKeyListener { _, k, e ->
                 if (e.action == KeyEvent.ACTION_DOWN && k == KeyEvent.KEYCODE_DPAD_LEFT) { secView.findViewHolderForAdapterPosition(section)?.itemView?.requestFocus(); true } else false
             }
