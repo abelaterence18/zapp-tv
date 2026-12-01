@@ -244,11 +244,12 @@ object Importer {
         var liveChanged = false
         stage(p.id, "Downloading channels, movies and series…")
         kotlinx.coroutines.coroutineScope {
-            val catsJobs = listOf("get_live_categories", "get_vod_categories", "get_series_categories").map { a -> async { cats(Net.getString(Repo.api(p, a))) } }
+            val catsJobs = listOf("get_live_categories", "get_vod_categories", "get_series_categories").map { a -> async(kotlinx.coroutines.Dispatchers.IO) { cats(Net.getString(Repo.api(p, a))) } }
             // each list is saved as soon as it has arrived, while the others are still downloading
             listOf("get_live_streams", "get_vod_streams", "get_series").mapIndexed { i, act ->
                 async {
-                    Net.download(Repo.api(p, act), files[i]) { d, _ -> got[i] = d; report() }
+                    // downloads wait on the network, not the processor: they run side by side on every box
+                    withContext(kotlinx.coroutines.Dispatchers.IO) { Net.download(Repo.api(p, act), files[i]) { d, _ -> got[i] = d; report() } }
                     val f = files[i]
                     got[i] = f.length(); expect[i] = maxOf(1L, f.length()); report()
                     Prefs.setSig(p.id, "sz_" + names[i], f.length().toString())
@@ -426,7 +427,7 @@ object Importer {
         val f = File(dir, "list.m3u")
         stage(p.id, "Downloading playlist…")
         val expect = maxOf(256 * 1024L, Prefs.sig(p.id, "sz_m3u").toLongOrNull() ?: 0L)
-        Net.download(c.m3uUrl, f) { d, _ -> setProg(p.id, 0.55f * minOf(1f, d.toFloat() / expect)) }
+        withContext(kotlinx.coroutines.Dispatchers.IO) { Net.download(c.m3uUrl, f) { d, _ -> setProg(p.id, 0.55f * minOf(1f, d.toFloat() / expect)) } }
         Prefs.setSig(p.id, "sz_m3u", f.length().toString())
         setProg(p.id, 0.55f)
         val fileLen = f.length().coerceAtLeast(1L)

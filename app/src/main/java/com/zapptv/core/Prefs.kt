@@ -113,7 +113,8 @@ object Prefs {
     @Volatile var lowRamBox = false
     /** close / reopen the decoder when the picture changes screen (fixes freezes on some boxes, e.g. Tanix) */
     var safeVideoSwitch: Boolean
-        get() = if (sp.contains("safeVideo")) b("safeVideo", false) else riskyVideoBox
+        // on by default on slower boxes and whenever Low-End Device Mode is on (your own choice always wins)
+        get() = if (sp.contains("safeVideo")) b("safeVideo", false) else riskyVideoBox || liteMode
         set(v) = sp.edit().putBoolean("safeVideo", v).apply()
     val riskyVideoBox: Boolean get() {
         val id = (android.os.Build.MANUFACTURER + " " + android.os.Build.BRAND + " " + android.os.Build.MODEL + " " + android.os.Build.HARDWARE + " " + android.os.Build.BOARD).lowercase()

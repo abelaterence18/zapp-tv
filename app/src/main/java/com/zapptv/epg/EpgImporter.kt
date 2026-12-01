@@ -476,7 +476,7 @@ object EpgImporter {
         fun rep() { bump(0.25f * fr.sum() / srcs.size.coerceAtLeast(1)) }
         return coroutineScope {
             srcs.mapIndexed { idx, s ->
-                async(com.zapptv.core.Bg.io) {
+                async(kotlinx.coroutines.Dispatchers.IO) {   // network: side by side on every box
                     val f = File(dir, "${s.key}.xml")
                     val m = synchronized(meta) { meta.optJSONObject(s.key) }
                     val now = System.currentTimeMillis()
