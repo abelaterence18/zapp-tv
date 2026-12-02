@@ -253,6 +253,20 @@ class LiveActivity : BaseActivity() {
         if (PlayerHub.current == null) playing?.let { stopTimeshiftUi(); PlayerHub.playLive(Repo.liveUrl(pl, it), it.name) }
     }
 
+    override fun onPause() {
+        super.onPause()
+        // leaving Live TV: keep its last picture for the Home card (shown there until the live picture is on screen)
+        if (isFinishing && android.os.Build.VERSION.SDK_INT >= 24 && PlayerHub.current != null) try {
+            val sv = playerView.videoSurfaceView as? android.view.SurfaceView
+            if (sv != null && sv.holder.surface.isValid && sv.width > 0) {
+                val bmp = android.graphics.Bitmap.createBitmap(480, 270, android.graphics.Bitmap.Config.ARGB_8888)
+                android.view.PixelCopy.request(sv, bmp, { r ->
+                    if (r == android.view.PixelCopy.SUCCESS) { PlayerHub.homeCover = bmp; PlayerHub.homeCoverAt = System.currentTimeMillis(); PlayerHub.onHomeCover?.invoke() }
+                }, android.os.Handler(android.os.Looper.getMainLooper()))
+            }
+        } catch (_: Throwable) {}
+    }
+
     override fun onStop() {
         com.zapptv.player.FrameRate.reset(this)
         super.onStop()

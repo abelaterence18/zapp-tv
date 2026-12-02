@@ -198,6 +198,33 @@ class HomeActivity : BaseActivity() {
     private var pendingAutoLive = false
     private var previewJob: kotlinx.coroutines.Job? = null
 
+    /**
+     * Coming back from Live TV: the channel's last picture covers the card until the live picture is really on screen
+     * (confirmed by looking at it), then fades away – the card is never black, even if the box needs a moment.
+     */
+    private fun showCoverFromLive() {
+        val cover = findViewById<android.widget.ImageView>(R.id.homeCover)
+        val since = System.currentTimeMillis()
+        fun hide() {
+            PlayerHub.onPictureVisible = null; PlayerHub.onHomeCover = null
+            if (cover.visibility == View.VISIBLE) cover.animate().alpha(0f).setDuration(180).withEndAction { cover.visibility = View.GONE; cover.setImageDrawable(null) }.start()
+            PlayerHub.homeCover = null
+        }
+        fun show(b: android.graphics.Bitmap) {
+            cover.animate().cancel()
+            cover.setImageBitmap(b); cover.alpha = 1f; cover.visibility = View.VISIBLE
+            // low-end mode cannot look at its picture: the first frame on screen is taken as the sign instead
+            if (lite) PlayerHub.player().addListener(object : androidx.media3.common.Player.Listener {
+                override fun onRenderedFirstFrame() { PlayerHub.player().removeListener(this); cover.postDelayed({ hide() }, 120) }
+            })
+            cover.postDelayed({ hide() }, 6000)   // never longer than this
+        }
+        PlayerHub.onPictureVisible = { cover.post { hide() } }
+        val b = PlayerHub.homeCover
+        if (b != null && since - PlayerHub.homeCoverAt < 4000) show(b)
+        else PlayerHub.onHomeCover = { val nb = PlayerHub.homeCover; if (nb != null && System.currentTimeMillis() - since < 1500) cover.post { show(nb) } }
+    }
+
     override fun onStart() {
         super.onStart()
         if (pendingAutoLive) return       // the app is reopening straight on the last channel
@@ -208,6 +235,7 @@ class HomeActivity : BaseActivity() {
             // the stream coming back from Live TV is shown at once, without waiting for the database (busy during guide updates)
             if (PlayerHub.current != null) {
                 findViewById<View>(R.id.liveIcon).show(false)
+                showCoverFromLive()
                 PlayerHub.attach(findViewById(homePv))
             }
         }

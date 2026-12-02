@@ -66,6 +66,12 @@ object PlayerHub {
     fun claim(o: Any) { owner = o }
     /** Last picture of the Home preview, shown by Live TV until its own first frame arrives (no black flash). */
     var handoffFrame: android.graphics.Bitmap? = null
+    /** Last picture of Live TV, shown on the Home card until the live picture is confirmed on screen (never black). */
+    @Volatile var homeCover: android.graphics.Bitmap? = null
+    @Volatile var homeCoverAt = 0L
+    var onHomeCover: (() -> Unit)? = null
+    /** called once the picture check sees the live picture on screen */
+    var onPictureVisible: (() -> Unit)? = null
 
     fun stopIfOwner(o: Any) { if (owner === o) { owner = null; stop() } }
 
@@ -406,7 +412,7 @@ object PlayerHub {
                     reopen(fresh = blackFixes >= 2)
                     armPixelCheck()
                 }
-                false -> { blackSamples = 0; pixelCheckUntil = 0L }   // picture is there: done
+                false -> { blackSamples = 0; pixelCheckUntil = 0L; onPictureVisible?.invoke() }   // picture is there: done
                 null -> {}
             }
         }
