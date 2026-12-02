@@ -249,7 +249,7 @@ object Importer {
             listOf("get_live_streams", "get_vod_streams", "get_series").mapIndexed { i, act ->
                 async {
                     // downloads wait on the network, not the processor: they run side by side on every box
-                    withContext(kotlinx.coroutines.Dispatchers.IO) { Net.download(Repo.api(p, act), files[i]) { d, _ -> got[i] = d; report() } }
+                    withContext(kotlinx.coroutines.Dispatchers.IO) { com.zapptv.core.Bg.lowPriority(); Net.download(Repo.api(p, act), files[i]) { d, _ -> got[i] = d; report() } }
                     val f = files[i]
                     got[i] = f.length(); expect[i] = maxOf(1L, f.length()); report()
                     Prefs.setSig(p.id, "sz_" + names[i], f.length().toString())
@@ -427,7 +427,7 @@ object Importer {
         val f = File(dir, "list.m3u")
         stage(p.id, "Downloading playlist…")
         val expect = maxOf(256 * 1024L, Prefs.sig(p.id, "sz_m3u").toLongOrNull() ?: 0L)
-        withContext(kotlinx.coroutines.Dispatchers.IO) { Net.download(c.m3uUrl, f) { d, _ -> setProg(p.id, 0.55f * minOf(1f, d.toFloat() / expect)) } }
+        withContext(kotlinx.coroutines.Dispatchers.IO) { com.zapptv.core.Bg.lowPriority(); Net.download(c.m3uUrl, f) { d, _ -> setProg(p.id, 0.55f * minOf(1f, d.toFloat() / expect)) } }
         Prefs.setSig(p.id, "sz_m3u", f.length().toString())
         setProg(p.id, 0.55f)
         val fileLen = f.length().coerceAtLeast(1L)

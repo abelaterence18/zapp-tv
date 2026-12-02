@@ -1455,7 +1455,7 @@ class LiveActivity : BaseActivity() {
             }
             h.itemView.setOnKeyListener { _, k, e ->
                 val fast = holdStep(e, k)
-                if (fast != 0) { jumpTo(catsView, (h.bindingAdapterPosition + fast).coerceIn(0, cats.size - 1)); true }
+                if (fast != 0) { jumpTo(catsView, (h.bindingAdapterPosition + fast).coerceIn(0, maxOf(0, cats.size - 1))); true }
                 else if (e.action == KeyEvent.ACTION_DOWN && k == KeyEvent.KEYCODE_DPAD_UP && h.bindingAdapterPosition == 0 && mode == BROWSE) {
                     findViewById<View>(R.id.liveSearchBtn).requestFocus(); true
                 } else if (e.action == KeyEvent.ACTION_DOWN && k == KeyEvent.KEYCODE_DPAD_RIGHT) {
@@ -1521,7 +1521,7 @@ class LiveActivity : BaseActivity() {
                 val pos = vh.bindingAdapterPosition
                 val fast = holdStep(e, k)
                 when {
-                    fast != 0 -> { jumpTo(chView, (pos + fast).coerceIn(0, chView.adapter!!.itemCount - 1)); true }
+                    fast != 0 -> { jumpTo(chView, (pos + fast).coerceIn(0, maxOf(0, (chView.adapter?.itemCount ?: 1) - 1))); true }
                     k == KeyEvent.KEYCODE_DPAD_LEFT && !searching -> { focusCurrentFolder(); true }
                     k == KeyEvent.KEYCODE_DPAD_UP && pos == 0 -> { if (mode == BROWSE && !searching) findViewById<View>(R.id.liveSearchBtn).requestFocus(); true }
                     k == KeyEvent.KEYCODE_DPAD_DOWN && pos == chAdapter.itemCount - 1 -> true

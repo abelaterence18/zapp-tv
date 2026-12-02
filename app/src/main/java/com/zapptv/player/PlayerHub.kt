@@ -411,7 +411,8 @@ object PlayerHub {
                                 c.ensureUpdated()
                                 val r = c.renderedOutputBufferCount.toLong()
                                 if (r != lastRendered) { lastRendered = r; renderedAt = now }
-                                else if (renderedAt > 0 && measuredFps >= 10 && now - renderedAt > 6000 && !retryPending) { renderedAt = now; retry("Picture froze") }
+                                // also before the frame rate is known (right after a zap / coming back from Home): a little longer then
+                                else if (renderedAt > 0 && now - renderedAt > (if (measuredFps >= 10) 6000 else 10_000) && !retryPending) { renderedAt = now; retry("Picture froze") }
                             }
                         } else renderedAt = now
                         // frames still reaching the screen (e.g. after moving to another screen's video view) = picture is fine
@@ -495,8 +496,15 @@ object PlayerHub {
         trackSelector?.let { ts -> ts.setParameters(ts.buildUponParameters().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false).setPreferredTextLanguage(lang)) }
     }
 
+    /** Live TV subtitles are off unless you switch them on (then they stay on while you zap, until Zapp restarts). */
+    @Volatile var liveSubsOn = false
+    val playingLive: Boolean get() = isLive
+
     private fun start(item: MediaItem, live: Boolean, title: String, startMs: Long) {
         handler.removeCallbacks(retryRunnable)
+        trackSelector?.let { ts ->
+            ts.setParameters(ts.buildUponParameters().clearOverridesOfType(C.TRACK_TYPE_TEXT).setTrackTypeDisabled(C.TRACK_TYPE_TEXT, live && !liveSubsOn))
+        }
         attempts = 0; frozenSince = 0; lastPosSample = -1; lastPos = startMs; hadVideo = false; noVideoSince = 0
         bufferingSince = System.currentTimeMillis()
         current = item; isLive = live; currentTitle = title

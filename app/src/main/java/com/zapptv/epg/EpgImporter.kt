@@ -178,11 +178,15 @@ object EpgImporter {
                 val toRead = if (full) results else results.filter { r -> dirty(r.first.key) || added.any { it.startsWith(r.first.key + "|") } }
                 val readKeys = toRead.map { it.first.key + "|" }
                 for ((c, h) in oldHash) if (readKeys.none { c.startsWith(it) }) newHash[c] = h
+                // the index of stored programmes is valid as long as the stored programmes were not cleared
+                val progIdx: Map<String, LongArray> = if (offsetChanged && Prefs.epgLastSources.isNotEmpty()) emptyMap() else loadProgIdx(dir)
+                val newProgIdx = java.util.concurrent.ConcurrentHashMap<String, LongArray>()
+                for ((c, a) in progIdx) if (readKeys.none { c.startsWith(it) }) newProgIdx[c] = a
                 val allBytes = toRead.sumOf { it.second.length() }.coerceAtLeast(1L)
                 val read = java.util.concurrent.atomic.AtomicLong(0)
                 readBytes = 0L; progress = 0f
                 val stats = Stats()
-                val writer = Writer(stats)
+                val writer = Writer(stats, progIdx, newProgIdx)
                 t = System.currentTimeMillis()
                 fastWrites(true)
                 try {
@@ -192,7 +196,7 @@ object EpgImporter {
                         toRead.map { (s, f, _) ->
                             async(com.zapptv.core.Bg.io) {
                                 val cnt: (Int) -> Unit = { n -> val r = read.addAndGet(n.toLong()); progress = (r.toFloat() / allBytes).coerceAtMost(1f); bump(0.35f + 0.55f * progress) }
-                                val sink = Sink(s.key + "|", needed, oldHash, newHash, now - 72 * 3600_000L, to, writer, stats)
+                                val sink = Sink(s.key + "|", needed, oldHash, newHash, progIdx, newProgIdx, now - 72 * 3600_000L, to, writer, stats)
                                 try {
                                     try { readProgrammesFast(f, s, sink, cnt) } catch (e: Exception) {
                                         if (e is kotlinx.coroutines.CancellationException) throw e
@@ -217,7 +221,7 @@ object EpgImporter {
                     _state.value = EpgState(true, "Tidying up the guide…")
                     val stale = db.epg().channelsWithProgrammes().filter { it !in needed }
                     for (part in stale.chunked(300)) {
-                        db.withTransaction { for (c in part) db.epg().deleteChannel(c) }
+                        db.withTransaction { for (c in part) { db.epg().deleteChannel(c); newProgIdx.remove(c) } }
                         kotlinx.coroutines.delay(com.zapptv.core.Bg.breather)
                     }
                     purgeChunked(now - 72 * 3600_000L)
@@ -232,6 +236,8 @@ object EpgImporter {
                 bump(0.99f)
                 // fingerprints of channels that are no longer linked are dropped
                 saveHashes(dir, newHash.filterKeys { it in needed })
+                // index entries of the last ~30 hours and the coming days are enough to compare the next update
+                saveProgIdx(dir, newProgIdx.filterKeys { it in needed }, (now - 30 * 3600_000L) / 1000)
                 Prefs.setSig(0, "epgmatch", key)
                 if (full || tidyDue) Prefs.epgLastFull = now
                 EpgRepo.clearCache()
@@ -342,6 +348,35 @@ object EpgImporter {
         } catch (_: Exception) {}
     }
 
+    // ---- index of stored programmes: per channel, [start in seconds << 32 | fingerprint] for each programme.
+    // Comparing a new guide against it replaces reading ~1.5 million programmes back from the database.
+    private fun progFile(dir: File) = File(dir, "progidx.bin")
+    private fun loadProgIdx(dir: File): HashMap<String, LongArray> = try {
+        java.io.DataInputStream(java.io.BufferedInputStream(FileInputStream(progFile(dir)), 256 * 1024)).use { i ->
+            if (i.readInt() != 1) return HashMap()
+            val n = i.readInt(); val m = HashMap<String, LongArray>(n * 2)
+            repeat(n) { val id = i.readUTF(); val k = i.readInt(); m[id] = LongArray(k) { i.readLong() } }
+            m
+        }
+    } catch (_: Exception) { HashMap() }
+    private fun saveProgIdx(dir: File, m: Map<String, LongArray>, keepFromSec: Long) {
+        try {
+            val f = progFile(dir); val tmp = File(f.path + ".tmp")
+            java.io.DataOutputStream(java.io.BufferedOutputStream(tmp.outputStream(), 256 * 1024)).use { o ->
+                o.writeInt(1); o.writeInt(m.size)
+                for ((id, a) in m) {
+                    val keep = a.filter { (it ushr 32) >= keepFromSec }
+                    o.writeUTF(id); o.writeInt(keep.size); for (x in keep) o.writeLong(x)
+                }
+            }
+            tmp.renameTo(f)
+        } catch (_: Exception) {}
+    }
+    private fun progKey(r: EpgProgramme): Long {
+        val h = ((r.stop / 1000).toInt() * 31 + r.title.hashCode()) * 31 + r.descr.hashCode()
+        return ((r.start / 1000) shl 32) or (h.toLong() and 0xffffffffL)
+    }
+
     private class Stats {
         val channels = java.util.concurrent.atomic.AtomicInteger(); val changed = java.util.concurrent.atomic.AtomicInteger()
         val rows = java.util.concurrent.atomic.AtomicInteger(); val written = java.util.concurrent.atomic.AtomicInteger()
@@ -353,7 +388,7 @@ object EpgImporter {
      * schedule are removed. Programmes that simply ended (providers drop them from the file) cost nothing –
      * the stored history stays for catch-up. That is most of the "changes" of a normal update.
      */
-    private class Writer(val stats: Stats) {
+    private class Writer(val stats: Stats, val oldIdx: Map<String, LongArray>, val newIdx: MutableMap<String, LongArray>) {
         private val m = Mutex()
         private val pend = ArrayList<Triple<String, Long, List<EpgProgramme>>>()
         private var n = 0
@@ -368,17 +403,38 @@ object EpgImporter {
             val db = Repo.db
             db.withTransaction {
                 for ((c, from, rows) in pend) {
-                    if (from == Long.MAX_VALUE) { if (rows.isNotEmpty()) { db.epg().insertProgrammes(rows); stats.written.addAndGet(rows.size) }; continue }
-                    val stored = db.epg().rowsFrom(c, from)
-                    val byStart = HashMap<Long, EpgProgramme>(stored.size * 2)
-                    for (r in stored) byStart[r.start] = r
+                    if (from == Long.MAX_VALUE) {
+                        // a channel listed twice in a file: only added; its index is rebuilt from the database next time
+                        if (rows.isNotEmpty()) { db.epg().insertProgrammes(rows); stats.written.addAndGet(rows.size) }
+                        newIdx.remove(c); continue
+                    }
                     val fresh = HashMap<Long, EpgProgramme>(rows.size * 2)
                     for (r in rows) fresh[r.start] = r
-                    val add = fresh.values.filter { r -> val o = byStart[r.start]; o == null || o.stop != r.stop || o.title != r.title || o.descr != r.descr }
-                    val gone = stored.filter { it.start !in fresh }.map { it.start }
+                    val idx = oldIdx[c]
+                    val add: List<EpgProgramme>
+                    val gone: List<Long>
+                    if (idx != null) {
+                        // compared with the index: no database reads
+                        val fromSec = from / 1000
+                        val stored = HashMap<Long, Int>(idx.size * 2)
+                        for (x in idx) { val st = x ushr 32; if (st >= fromSec) stored[st * 1000] = x.toInt() }
+                        add = fresh.values.filter { r -> stored[r.start] != progKey(r).toInt() }
+                        gone = stored.keys.filter { it !in fresh }
+                    } else {
+                        // no index yet for this channel (first time): compare with what is stored
+                        val stored = db.epg().rowsFrom(c, from)
+                        val byStart = HashMap<Long, EpgProgramme>(stored.size * 2)
+                        for (r in stored) byStart[r.start] = r
+                        add = fresh.values.filter { r -> val o = byStart[r.start]; o == null || o.stop != r.stop || o.title != r.title || o.descr != r.descr }
+                        gone = stored.filter { it.start !in fresh }.map { it.start }
+                    }
                     for (part in gone.chunked(400)) db.epg().deleteStarts(c, part)
                     if (add.isNotEmpty()) db.epg().insertProgrammes(add)
                     stats.written.addAndGet(add.size + gone.size)
+                    // new index: what is stored before the file's first programme (history) + the programmes just saved
+                    val fromSec = from / 1000
+                    val keep = idx?.filter { (it ushr 32) < fromSec } ?: emptyList()
+                    newIdx[c] = (keep + fresh.values.map { progKey(it) }).toLongArray()
                 }
             }
             pend.clear(); n = 0
@@ -394,6 +450,7 @@ object EpgImporter {
      */
     private class Sink(
         val prefix: String, val needed: Set<String>, val oldHash: Map<String, LongArray>, val newHash: MutableMap<String, LongArray>,
+        val oldIdx: Map<String, LongArray>, val newIdx: MutableMap<String, LongArray>,
         val keepFrom: Long, val to: Long, val writer: Writer, val stats: Stats
     ) {
         private var cur: String? = null
@@ -435,7 +492,7 @@ object EpgImporter {
             if (!again) stats.channels.incrementAndGet()
             val old = oldHash[ch]
             // unchanged, and either still covering the days you load or the file has nothing beyond what is stored
-            if (!again && old != null && old[0] == h && (old[1] >= to - 12 * 3600_000L || maxStart < old[1])) { rows.clear(); newHash[ch] = old; return }
+            if (!again && old != null && old[0] == h && (old[1] >= to - 12 * 3600_000L || maxStart < old[1])) { rows.clear(); newHash[ch] = old; oldIdx[ch]?.let { newIdx[ch] = it }; return }
             val list = rows.map { r ->
                 if (r.bytes == null) EpgProgramme(ch, r.start, r.stop, r.title, r.desc)
                 else {
@@ -477,6 +534,7 @@ object EpgImporter {
         return coroutineScope {
             srcs.mapIndexed { idx, s ->
                 async(kotlinx.coroutines.Dispatchers.IO) {   // network: side by side on every box
+                    com.zapptv.core.Bg.lowPriority()
                     val f = File(dir, "${s.key}.xml")
                     val m = synchronized(meta) { meta.optJSONObject(s.key) }
                     val now = System.currentTimeMillis()

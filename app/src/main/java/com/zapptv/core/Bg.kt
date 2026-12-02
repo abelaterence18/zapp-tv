@@ -30,14 +30,21 @@ object Bg {
             // long enough for the app to get its turn on the database between two saved batches
             com.zapptv.sync.UiState.HOME -> if (Prefs.liteMode) 220L else 140L
             com.zapptv.sync.UiState.MENU -> if (Prefs.liteMode) 160L else 100L
-            else -> 0L
+            // watching full screen: short pauses too, so LEFT / BACK open the channel list at once
+            com.zapptv.sync.UiState.FULL -> if (Prefs.liteMode) 100L else 60L
+            else -> 0L   // Zapp closed / box idle (timed updates): full speed
         }
+    }
+
+    /** network threads of the background updater run at low priority too (downloads decrypt a lot of data) */
+    fun lowPriority() {
+        if (com.zapptv.sync.SyncProc.isUpdater) try { Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND) } catch (_: Throwable) {}
     }
 
     /** rows saved per step: small steps while you use the app, big ones when it is hidden / full-screen */
     val batchRows: Int get() {
         val ctx = try { com.zapptv.data.Repo.appCtx } catch (_: Throwable) { return 3000 }
-        return when (com.zapptv.sync.UiState.read(ctx)) { com.zapptv.sync.UiState.HOME, com.zapptv.sync.UiState.MENU -> 2500; else -> 8000 }
+        return when (com.zapptv.sync.UiState.read(ctx)) { com.zapptv.sync.UiState.HOME, com.zapptv.sync.UiState.MENU, com.zapptv.sync.UiState.FULL -> 2500; else -> 8000 }
     }
     val io = executor.asCoroutineDispatcher()
     /** Room writes (single serial lane is enough) */

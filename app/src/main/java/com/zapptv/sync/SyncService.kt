@@ -33,6 +33,8 @@ class SyncService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        // the updater never competes with the picture or the menus for the processor
+        try { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND) } catch (_: Throwable) {}
         // keeps the shared progress file current while anything runs
         scope.launch {
             while (isActive) { SyncState.write(applicationContext); delay(300) }

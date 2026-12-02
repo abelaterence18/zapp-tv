@@ -86,8 +86,11 @@ abstract class AppDb : RoomDatabase() {
                 .addCallback(object : RoomDatabase.Callback() {
                     override fun onOpen(db: SupportSQLiteDatabase) {
                         try { db.query("PRAGMA busy_timeout = 30000").use { it.moveToFirst() } } catch (_: Throwable) {}
-                        // write-ahead log: a commit no longer waits for the slow flash memory of TV boxes to confirm twice
-                        try { db.query("PRAGMA synchronous = NORMAL").use { it.moveToFirst() } } catch (_: Throwable) {}
+                        // Your own data (history, favourites, progress) is written to storage at once, so it survives the box
+                        // being switched off at the plug. Only the background updater (lists that can always be downloaded
+                        // again) uses the faster mode.
+                        val sync = if (com.zapptv.sync.SyncProc.isUpdater) "NORMAL" else "FULL"
+                        try { db.query("PRAGMA synchronous = $sync").use { it.moveToFirst() } } catch (_: Throwable) {}
                         try { db.query("PRAGMA temp_store = MEMORY").use { it.moveToFirst() } } catch (_: Throwable) {}
                     }
                 })

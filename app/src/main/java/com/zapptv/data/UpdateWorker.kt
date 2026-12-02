@@ -23,6 +23,12 @@ class UpdateWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx
         if (slot != null) try { Scheduler.bookNext(applicationContext, if (slot == "a") "b" else "a") } catch (_: Exception) {}
         val list = Repo.db.playlists().all()
         if (list.isEmpty()) return Result.success()
+        // catch-up after the internet came back: only if the set-time update was really missed
+        if (inputData.getBoolean("catchup", false)) {
+            if (!Scheduler.isDue()) return Result.success()
+            com.zapptv.sync.Updates.run(applicationContext, com.zapptv.sync.UpdatePlan.ALL, Prefs.updateEpgToo, follow = true)
+            return Result.success()
+        }
         val now = System.currentTimeMillis()
         // updated very recently (by hand or at start-up): skip this round
         val recent = if (slot != null) TimeUnit.MINUTES.toMillis(45) else Scheduler.intervalMs() - TimeUnit.HOURS.toMillis(1)
@@ -147,6 +153,13 @@ object Scheduler {
         val h = Prefs.updateHours.toLong().coerceAtLeast(1)
         val req = PeriodicWorkRequestBuilder<UpdateWorker>(h, TimeUnit.HOURS).setInitialDelay(h, TimeUnit.HOURS).setConstraints(constraints()).build()
         WorkManager.getInstance(ctx).enqueueUniquePeriodicWork(PERIODIC, ExistingPeriodicWorkPolicy.CANCEL_AND_REENQUEUE, req)
+    }
+
+    /** runs the missed update as soon as the box is online again */
+    fun catchUpWhenOnline(ctx: Context) {
+        val req = OneTimeWorkRequestBuilder<UpdateWorker>().setConstraints(constraints())
+            .setInputData(androidx.work.workDataOf("catchup" to true)).build()
+        WorkManager.getInstance(ctx).enqueueUniqueWork("zapp_catchup", ExistingWorkPolicy.KEEP, req)
     }
 
     fun runNow(ctx: Context) {

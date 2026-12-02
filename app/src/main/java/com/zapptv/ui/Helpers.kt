@@ -68,6 +68,8 @@ object TrackUi {
                 b.setTrackTypeDisabled(type, false).setOverrideForType(TrackSelectionOverride(g.mediaTrackGroup, i))
             }
             p.trackSelectionParameters = b.build()
+            // Live TV remembers your choice while you zap (it starts off again after a restart)
+            if (type == C.TRACK_TYPE_TEXT && PlayerHub.playingLive) PlayerHub.liveSubsOn = w != 0
         }
     }
 }

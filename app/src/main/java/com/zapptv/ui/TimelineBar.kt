@@ -64,7 +64,7 @@ class TimelineBar @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? =
 
     private fun move(delta: Long) {
         val n = now()
-        cursor = (cursor + delta).coerceIn(maxOf(earliest, n - 7 * 86400_000L), n)
+        cursor = (cursor + delta).coerceIn(minOf(n, maxOf(earliest, n - 7 * 86400_000L)), n)
         invalidate(); onMove?.invoke()
     }
 
@@ -95,7 +95,8 @@ class TimelineBar @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? =
         val back = (n - cursor) / 60_000L
         val label = if (atLive) "LIVE  •  ◀ to rewind" else "−${if (back >= 60) "${back / 60}h ${back % 60}m" else "$back min"}  •  ${Fmt.time(cursor)}  •  OK to play"
         val tw = text.measureText(label)
-        val lx = (kx - tw / 2).coerceIn(left, right - tw)
+        // a label wider than the bar (or a bar not laid out yet) simply starts at the left edge
+        val lx = if (right - tw <= left) left else (kx - tw / 2).coerceIn(left, right - tw)
         val ty = cy - 20 * d
         chip.color = if (atLive) 0xFFE53935.toInt() else accent
         r.set(lx - 10 * d, ty - 17 * d, lx + tw + 10 * d, ty + 6 * d)
