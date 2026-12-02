@@ -183,7 +183,11 @@ class LiveActivity : BaseActivity() {
         }
         chView.adapter = chAdapter
         // the list's channels belong to this folder once its first page has arrived
-        chAdapter.addOnPagesUpdatedListener { listCat = submittedCat; prefetchLogos() }
+        chAdapter.addOnPagesUpdatedListener {
+            listCat = submittedCat
+            // once per folder (not on every page while scrolling)
+            if (prefetchedCat != submittedCat) { prefetchedCat = submittedCat; prefetchLogos() }
+        }
         chView.setHasFixedSize(true)
         chView.setItemViewCacheSize(24)
         chView.itemAnimator = null
@@ -571,6 +575,7 @@ class LiveActivity : BaseActivity() {
     // ---- menus that never wait: logos of a folder's channels are fetched in the background, one at a time,
     // before you scroll to them (fewer and gentler on low-end boxes)
     private val prefetched = HashSet<String>()
+    private var prefetchedCat: String? = null
     private var prefetchJob: Job? = null
     private fun prefetchLogos() {
         if (prefetchJob?.isActive == true) return
