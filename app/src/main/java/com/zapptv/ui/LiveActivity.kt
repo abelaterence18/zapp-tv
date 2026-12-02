@@ -381,11 +381,19 @@ class LiveActivity : BaseActivity() {
     // The menu stays invisible while the list lays itself out and scrolls to your channel, then fades in
     // already in place – so it never visibly slides up or down when LEFT / BACK opens it.
     private var revealPending = false
-    private val revealFallback = Runnable { revealPanels() }
+    private var hiddenAt = 0L
+    // normally the menu appears the moment your channel is selected; if that takes longer (a busy database during an
+    // update) it waits a little more rather than showing a highlight in the wrong place, and never longer than 1.5 s
+    private val revealFallback = Runnable {
+        if (focusJob?.isActive == true && System.currentTimeMillis() - hiddenAt < 1500) root.postDelayed(revealFallbackRef, 100)
+        else revealPanels()
+    }
+    private val revealFallbackRef: Runnable get() = revealFallback
 
     private fun hidePanelsUntilFocused() {
         panels.animate().cancel(); panels.translationX = 0f; panels.translationY = 0f
         panels.alpha = 0f
+        hiddenAt = System.currentTimeMillis()
         revealPending = true
         root.removeCallbacks(revealFallback)
         root.postDelayed(revealFallback, 450)
@@ -541,10 +549,12 @@ class LiveActivity : BaseActivity() {
         }
         if (focusList) {
             focusJob?.cancel()
+            val want = playing?.streamId
             focusJob = lifecycleScope.launch {
                 val pos = positionOf(playing, id)
-                if (pos >= 0) pendingFocusId = playing?.streamId
-                focusChannelAt(if (pos >= 0) pos else 0, cat = id)
+                if (pos >= 0) pendingFocusId = want
+                // the playing channel is found in the list itself even where the database can't say (Favourites, Recent)
+                focusChannelAt(pos, cat = id, wantId = want)
             }
         }
     }
@@ -562,38 +572,90 @@ class LiveActivity : BaseActivity() {
 
     /** keepStill: only for RIGHT from a folder – the list stays where it is if the row is on screen; otherwise the row is centred. */
     /** cat: the folder the row belongs to – the highlight waits until the list really shows that folder */
-    private fun focusChannelAt(pos: Int, keepStill: Boolean = false, cat: String = browseCat) {
-        (chView.layoutManager as CenterLayoutManager).snapUntil = System.currentTimeMillis() + 400
+    /** wantId: the channel to land on – its real place in the list wins over [pos] (which may be out of date or unknown) */
+    private fun focusChannelAt(pos: Int, keepStill: Boolean = false, cat: String = browseCat, wantId: String? = null) {
+        val lm = chView.layoutManager as CenterLayoutManager
+        lm.snapUntil = System.currentTimeMillis() + 400
         // already on screen: move the highlight in one step (no scroll-then-focus twitch)
-        if (listCat == cat) chView.findViewHolderForAdapterPosition(pos)?.itemView?.let { v ->
-            if (keepStill && v.top >= 0 && v.bottom <= chView.height) { (chView.layoutManager as CenterLayoutManager).holdUntil = System.currentTimeMillis() + 300; v.requestFocus(); chView.postDelayed({ revealPanels() }, 40); return }
+        if (keepStill && listCat == cat && pos >= 0) chView.findViewHolderForAdapterPosition(pos)?.itemView?.let { v ->
+            if (v.top >= 0 && v.bottom <= chView.height) { lm.holdUntil = System.currentTimeMillis() + 300; v.requestFocus(); chView.postDelayed({ revealPanels() }, 40); return }
         }
         focusJob?.cancel()
+        val token = ++focusToken
         focusJob = lifecycleScope.launch {
-            // the list can take longer to load (e.g. while an update writes to the database): wait for the row itself
-            // instead of falling back to the top of the list
-            val until = System.currentTimeMillis() + 3000
-            // the list must show this folder (not the previous one) and be long enough to hold the row
-            while ((listCat != cat || chAdapter.itemCount <= pos) && System.currentTimeMillis() < until) delay(25)
-            val target = if (chAdapter.itemCount > pos) pos else 0
-            // keep the channel in the middle of the list (measured row height, not a guess)
-            val rowH = chView.getChildAt(0)?.height?.takeIf { it > 0 } ?: dp(56)
-            (chView.layoutManager as LinearLayoutManager).scrollToPositionWithOffset(target, alignedTop(chView.height - chView.paddingTop - chView.paddingBottom, rowH))
-            // far down the folder (e.g. the last channel) the row first shows as an empty placeholder while its part of the
-            // list loads: wait for the real channel, then place it again (loading can shift the list) and select it
-            while (chAdapter.peek(target) == null && System.currentTimeMillis() < until) delay(25)
-            (chView.layoutManager as LinearLayoutManager).scrollToPositionWithOffset(target, alignedTop(chView.height - chView.paddingTop - chView.paddingBottom, rowH))
-            var row: android.view.View? = null
-            while (System.currentTimeMillis() < until) {
-                delay(30)
-                row = chView.findViewHolderForAdapterPosition(target)?.itemView
-                if (row != null) break
+            try {
+                // the list can take longer to load (e.g. while an update writes to the database): wait for the row itself.
+                // It never falls back to the top of the list when your channel is known.
+                val until = System.currentTimeMillis() + 6000
+                fun now() = System.currentTimeMillis()
+                fun inList(): Int = if (wantId == null || listCat != cat) -1 else
+                    try { chAdapter.snapshot().indexOfFirst { it?.streamId == wantId } } catch (_: Exception) { -1 }
+                // the list must show this folder (not the previous one)
+                while (listCat != cat && now() < until) delay(25)
+                var target = inList().takeIf { it >= 0 } ?: pos
+                // and be long enough to hold the row
+                if (target >= 0) while (chAdapter.itemCount <= target && now() < until) delay(25)
+                target = when {
+                    chAdapter.itemCount == 0 -> 0
+                    target < 0 -> 0                                         // your channel is not in this folder
+                    else -> target.coerceAtMost(chAdapter.itemCount - 1)    // list shrank meanwhile: the nearest row, never the top
+                }
+                // keep the channel in the middle of the list (measured row height, not a guess)
+                val rowH = chView.getChildAt(0)?.height?.takeIf { it > 0 } ?: dp(56)
+                val mid = { alignedTop(chView.height - chView.paddingTop - chView.paddingBottom, rowH) }
+                lm.scrollToPositionWithOffset(target, mid())
+                // far down the folder (e.g. the last channel) the row first shows as an empty placeholder while its part of the
+                // list loads: wait for the real channel, then place it again (loading can shift the list) and select it
+                while (chAdapter.itemCount > target && chAdapter.peek(target) == null && now() < until) delay(25)
+                // now that this part of the list is loaded, the list itself says exactly where your channel is
+                inList().let { if (it >= 0 && it != target) { target = it; while (chAdapter.peek(target) == null && now() < until) delay(25) } }
+                lm.scrollToPositionWithOffset(target, mid())
+                var row: View? = null
+                while (now() < until) {
+                    delay(30)
+                    row = chView.findViewHolderForAdapterPosition(target)?.itemView
+                    if (row != null) break
+                }
+                // last resort: the row nearest to it (never the top of the list)
+                if (row == null) row = (0 until chView.childCount).map { chView.getChildAt(it) }
+                    .minByOrNull { kotlin.math.abs(chView.getChildAdapterPosition(it) - target) }
+                row?.requestFocus()
+                // while the menu is still invisible, let the layout settle and line the row up exactly, then show it
+                repeat(2) { delay(16); recenterFocused(chView) }
+                revealPanels()
+            } finally {
+                if (token == focusToken) lockFolders(false)
             }
-            (row ?: chView.getChildAt(0))?.requestFocus()
-            // while the menu is still invisible, let the layout settle and line the row up exactly, then show it
-            repeat(2) { delay(16); recenterFocused(chView) }
-            revealPanels()
         }
+    }
+    private var focusToken = 0
+
+    /** While the list moves to your channel the folder column cannot take the highlight (Android would otherwise hand
+     *  it the first folder on screen the moment the menu appears). */
+    private val unlockFolders = Runnable { lockFolders(false) }
+    private var foldersLocked = false
+    private var catsFocusable = true
+    private fun lockFolders(on: Boolean) {
+        root.removeCallbacks(unlockFolders)
+        if (on == foldersLocked) { if (on) root.postDelayed(unlockFolders, 7000); return }
+        foldersLocked = on
+        if (on) {
+            // the list itself must not take the highlight either (a RecyclerView is focusable on its own)
+            catsFocusable = catsView.isFocusable
+            catsView.isFocusable = false
+            catsView.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
+            root.postDelayed(unlockFolders, 7000)   // safety net
+        } else {
+            catsView.descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
+            catsView.isFocusable = catsFocusable
+        }
+    }
+
+    /** where your channel is in the list on screen right now (no database lookup: instant) */
+    private fun loadedPos(cat: String): Int {
+        val id = playing?.streamId ?: return -1
+        if (listCat != cat || submittedCat != cat) return -1
+        return try { chAdapter.snapshot().indexOfFirst { it?.streamId == id } } catch (_: Exception) { -1 }
     }
     private var focusJob: Job? = null
 
@@ -635,12 +697,20 @@ class LiveActivity : BaseActivity() {
     }
 
     private fun focusPlaying() {
+        // the folder column is closed to the highlight until your channel has it
+        lockFolders(true)
+        if (catsView.hasFocus()) chView.requestFocus()
         if (browseCat != playCat) { selectCategory(playCat, focusList = true); return }
+        val want = playing?.streamId
+        // the list already holds your channel: go straight to it
+        val quick = loadedPos(browseCat)
+        if (quick >= 0) { focusChannelAt(quick, wantId = want); return }
         // the whole lookup counts as "moving to your channel" (folders can never take over meanwhile)
         focusJob?.cancel()
+        val cat = browseCat
         focusJob = lifecycleScope.launch {
-            val pos = positionOf(playing, browseCat)
-            focusChannelAt(if (pos >= 0) pos else 0)
+            val pos = positionOf(playing, cat)
+            focusChannelAt(pos, cat = cat, wantId = want)
         }
     }
 
@@ -901,7 +971,13 @@ class LiveActivity : BaseActivity() {
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (event.action == KeyEvent.ACTION_DOWN && (event.keyCode == KeyEvent.KEYCODE_DPAD_UP || event.keyCode == KeyEvent.KEYCODE_DPAD_DOWN ||
-                event.keyCode == KeyEvent.KEYCODE_DPAD_LEFT || event.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT)) lastArrowAt = System.currentTimeMillis()
+                event.keyCode == KeyEvent.KEYCODE_DPAD_LEFT || event.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT)) {
+            lastArrowAt = System.currentTimeMillis()
+            pendingFocusId = null
+            // you are already moving inside the list: your move wins, the automatic one stops
+            if (chView.hasFocus() && focusJob?.isActive == true) { focusJob?.cancel(); revealPanels() }
+            if (focusJob?.isActive != true) lockFolders(false)
+        }
         // hold BACK for 1.5 s while browsing folders: jump straight back to the folder and channel you are watching
         if (event.keyCode == KeyEvent.KEYCODE_BACK && (mode == BROWSE || mode == OVERLAY) && !searching) {
             if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount > 0) {
@@ -1375,6 +1451,8 @@ class LiveActivity : BaseActivity() {
 
     /** Moves to the folder you are in – always shown in the middle of the folder list, without a visible jump. */
     private fun focusCurrentFolder() {
+        // you asked for the folders: any automatic move to a channel stops and the folder column is open again
+        focusJob?.cancel(); pendingFocusId = null; lockFolders(false)
         val wasHidden = catsView.visibility != View.VISIBLE
         if (wasHidden) {
             // full screen: the folder column slides in from the left and pushes the channel list along smoothly
