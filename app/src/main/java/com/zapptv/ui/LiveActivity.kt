@@ -635,12 +635,12 @@ class LiveActivity : BaseActivity() {
     }
 
     private fun focusPlaying() {
-        lifecycleScope.launch {
-            if (browseCat != playCat) selectCategory(playCat, focusList = true)
-            else {
-                val pos = positionOf(playing, browseCat)
-                focusChannelAt(if (pos >= 0) pos else 0)
-            }
+        if (browseCat != playCat) { selectCategory(playCat, focusList = true); return }
+        // the whole lookup counts as "moving to your channel" (folders can never take over meanwhile)
+        focusJob?.cancel()
+        focusJob = lifecycleScope.launch {
+            val pos = positionOf(playing, browseCat)
+            focusChannelAt(if (pos >= 0) pos else 0)
         }
     }
 
@@ -896,7 +896,12 @@ class LiveActivity : BaseActivity() {
     private var backLongDone = false
     private var startedOnce = false
 
+    /** time of the last arrow key you pressed: only your own moves on the folder list switch folders */
+    private var lastArrowAt = 0L
+
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.action == KeyEvent.ACTION_DOWN && (event.keyCode == KeyEvent.KEYCODE_DPAD_UP || event.keyCode == KeyEvent.KEYCODE_DPAD_DOWN ||
+                event.keyCode == KeyEvent.KEYCODE_DPAD_LEFT || event.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT)) lastArrowAt = System.currentTimeMillis()
         // hold BACK for 1.5 s while browsing folders: jump straight back to the folder and channel you are watching
         if (event.keyCode == KeyEvent.KEYCODE_BACK && (mode == BROWSE || mode == OVERLAY) && !searching) {
             if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount > 0) {
@@ -1513,7 +1518,9 @@ class LiveActivity : BaseActivity() {
             h.itemView.setOnClickListener { catSelectJob?.cancel(); selectCategory(c.catId, focusList = true) }
             h.itemView.setOnFocusChangeListener { _, has ->
                 if (!has) { catSelectJob?.cancel(); return@setOnFocusChangeListener }
-                if (mode != FULL && c.catId != browseCat && !isLocked(c) && System.currentTimeMillis() > suppressCatFocusUntil && focusJob?.isActive != true) {
+                // only when YOU moved onto this folder with the arrows (focus arriving by itself never switches folders)
+                val now = System.currentTimeMillis()
+                if (mode != FULL && c.catId != browseCat && !isLocked(c) && now > suppressCatFocusUntil && focusJob?.isActive != true && now - lastArrowAt < 600) {
                     catSelectJob?.cancel()
                     findViewById<TextView>(R.id.catTitle).text = c.name
                     catSelectJob = lifecycleScope.launch { delay(110); selectCategory(c.catId, focusList = false) }
