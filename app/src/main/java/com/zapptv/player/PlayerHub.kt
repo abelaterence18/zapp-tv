@@ -406,7 +406,7 @@ object PlayerHub {
         samplePicture(v) { black ->
             pixelBusy = false
             when (black) {
-                true -> if (++blackSamples >= 3 && blackFixes < 3) {
+                true -> if (++blackSamples >= blackLimit && blackFixes < 3) {
                     // 3 seconds of sound with a black picture: open the stream again on this screen (then on a new player)
                     blackFixes++; blackSamples = 0
                     reopen(fresh = blackFixes >= 2)
@@ -489,7 +489,13 @@ object PlayerHub {
         }
     }
 
-    fun playLive(url: String, title: String) {
+    /** logo of the live channel playing (shown on the Home card while the picture comes back) */
+    @Volatile var currentLogo = ""
+    /** black looks in a row before the stream is re-opened (2 while the Home card is covered: quicker, and hidden) */
+    @Volatile var blackLimit = 3
+
+    fun playLive(url: String, title: String, logo: String = currentLogo) {
+        currentLogo = logo
         // already playing this stream (e.g. home preview -> full screen): keep it, no re-buffering
         val p = exo
         if (p != null && isLive && current?.mediaId == url && p.playbackState != Player.STATE_IDLE && p.playbackState != Player.STATE_ENDED) {

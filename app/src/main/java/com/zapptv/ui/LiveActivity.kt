@@ -250,7 +250,16 @@ class LiveActivity : BaseActivity() {
         if (!startedOnce && Prefs.safeVideoSwitch && intent.getStringExtra("streamId") != null && PlayerHub.current != null) PlayerHub.attachFresh(playerView)
         else PlayerHub.attach(playerView)
         startedOnce = true
-        if (PlayerHub.current == null) playing?.let { stopTimeshiftUi(); PlayerHub.playLive(Repo.liveUrl(pl, it), it.name) }
+        if (PlayerHub.current == null) playing?.let { stopTimeshiftUi(); PlayerHub.playLive(Repo.liveUrl(pl, it), it.name, it.logo) }
+    }
+
+    private fun mostlyBlack(b: android.graphics.Bitmap): Boolean {
+        var bright = 0
+        for (y in 0 until 9) for (x in 0 until 16) {
+            val c = b.getPixel(x * b.width / 16 + b.width / 32, y * b.height / 9 + b.height / 18)
+            if (((c shr 16) and 0xFF) > 28 || ((c shr 8) and 0xFF) > 28 || (c and 0xFF) > 28) bright++
+        }
+        return bright < 6
     }
 
     override fun onPause() {
@@ -261,7 +270,9 @@ class LiveActivity : BaseActivity() {
             if (sv != null && sv.holder.surface.isValid && sv.width > 0) {
                 val bmp = android.graphics.Bitmap.createBitmap(480, 270, android.graphics.Bitmap.Config.ARGB_8888)
                 android.view.PixelCopy.request(sv, bmp, { r ->
-                    if (r == android.view.PixelCopy.SUCCESS) { PlayerHub.homeCover = bmp; PlayerHub.homeCoverAt = System.currentTimeMillis(); PlayerHub.onHomeCover?.invoke() }
+                    // some boxes draw full-screen video in a layer a screenshot cannot see (the copy comes out black):
+                    // such a copy is never used
+                    if (r == android.view.PixelCopy.SUCCESS && !mostlyBlack(bmp)) { PlayerHub.homeCover = bmp; PlayerHub.homeCoverAt = System.currentTimeMillis(); PlayerHub.onHomeCover?.invoke() }
                 }, android.os.Handler(android.os.Looper.getMainLooper()))
             }
         } catch (_: Throwable) {}
@@ -639,7 +650,7 @@ class LiveActivity : BaseActivity() {
         playing = ch
         zapTarget = null
         playCat = context
-        PlayerHub.playLive(Repo.liveUrl(pl, ch), ch.name)
+        PlayerHub.playLive(Repo.liveUrl(pl, ch), ch.name, ch.logo)
         Prefs.lastChannel = ch.streamId
         Prefs.lastCat = context
         chAdapter.notifyItemRangeChanged(0, chAdapter.itemCount, "playing")
@@ -1298,7 +1309,7 @@ class LiveActivity : BaseActivity() {
     private fun goLive() {
         val ch = playing ?: return
         stopTimeshiftUi()
-        PlayerHub.playLive(Repo.liveUrl(pl, ch), ch.name)
+        PlayerHub.playLive(Repo.liveUrl(pl, ch), ch.name, ch.logo)
         showInfo(ch)
     }
 

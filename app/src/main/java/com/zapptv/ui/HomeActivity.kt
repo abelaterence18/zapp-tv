@@ -206,23 +206,40 @@ class HomeActivity : BaseActivity() {
         val cover = findViewById<android.widget.ImageView>(R.id.homeCover)
         val since = System.currentTimeMillis()
         fun hide() {
-            PlayerHub.onPictureVisible = null; PlayerHub.onHomeCover = null
-            if (cover.visibility == View.VISIBLE) cover.animate().alpha(0f).setDuration(180).withEndAction { cover.visibility = View.GONE; cover.setImageDrawable(null) }.start()
+            PlayerHub.onPictureVisible = null; PlayerHub.onHomeCover = null; PlayerHub.blackLimit = 3
+            if (cover.visibility == View.VISIBLE) cover.animate().alpha(0f).setDuration(200).withEndAction { cover.visibility = View.GONE; cover.setImageDrawable(null) }.start()
             PlayerHub.homeCover = null
         }
-        fun show(b: android.graphics.Bitmap) {
+        fun showBitmap(b: android.graphics.Bitmap) {
             cover.animate().cancel()
+            cover.background = null; cover.setPadding(0, 0, 0, 0); cover.scaleType = android.widget.ImageView.ScaleType.CENTER_CROP
             cover.setImageBitmap(b); cover.alpha = 1f; cover.visibility = View.VISIBLE
-            // low-end mode cannot look at its picture: the first frame on screen is taken as the sign instead
-            if (lite) PlayerHub.player().addListener(object : androidx.media3.common.Player.Listener {
-                override fun onRenderedFirstFrame() { PlayerHub.player().removeListener(this); cover.postDelayed({ hide() }, 120) }
-            })
-            cover.postDelayed({ hide() }, 3500)   // never longer than this (covers a reconnect, never looks frozen)
         }
+        fun showLogo() {
+            // no usable picture of the channel: its logo on the card's dark background (never a black card)
+            cover.animate().cancel()
+            cover.setBackgroundResource(R.drawable.hero_inner)
+            val pad = dp(48); cover.setPadding(pad, pad, pad, pad)
+            cover.scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
+            cover.load(PlayerHub.currentLogo.ifEmpty { null }) { crossfade(false); error(R.drawable.live_play_big) }
+            cover.alpha = 1f; cover.visibility = View.VISIBLE
+        }
+        PlayerHub.blackLimit = 2
         PlayerHub.onPictureVisible = { cover.post { hide() } }
         val b = PlayerHub.homeCover
-        if (b != null && since - PlayerHub.homeCoverAt < 4000) show(b)
-        else PlayerHub.onHomeCover = { val nb = PlayerHub.homeCover; if (nb != null && System.currentTimeMillis() - since < 1500) cover.post { show(nb) } }
+        if (b != null && since - PlayerHub.homeCoverAt < 4000) showBitmap(b)
+        else {
+            // only if the live picture is not there within a third of a second (normally it is: no logo flash)
+            cover.postDelayed({ if (PlayerHub.onPictureVisible != null && cover.visibility != View.VISIBLE) showLogo() }, 350)
+            // a picture taken a moment later (the copy is made while Live TV closes) replaces the logo
+            PlayerHub.onHomeCover = { val nb = PlayerHub.homeCover; if (nb != null && System.currentTimeMillis() - since < 1500) cover.post { showBitmap(nb) } }
+        }
+        // low-end mode cannot look at its picture: the first frame on screen is taken as the sign instead
+        if (lite) PlayerHub.player().addListener(object : androidx.media3.common.Player.Listener {
+            override fun onRenderedFirstFrame() { PlayerHub.player().removeListener(this); cover.postDelayed({ hide() }, 150) }
+        })
+        // never longer than this: long enough to cover a reconnect, short enough never to look frozen
+        cover.postDelayed({ hide() }, 4000)
     }
 
     override fun onStart() {
@@ -278,7 +295,7 @@ class HomeActivity : BaseActivity() {
                 PlayerHub.claim(this@HomeActivity)
                 PlayerHub.player().volume = 1f
                 PlayerHub.attach(pv)
-                PlayerHub.playLive(Repo.liveUrl(p, ch), ch.name)
+                PlayerHub.playLive(Repo.liveUrl(p, ch), ch.name, ch.logo)
             } else icon.show(false)
             while (true) {
                 val now = com.zapptv.epg.EpgRepo.upcoming(ch.epgId).firstOrNull { it.start <= System.currentTimeMillis() }
