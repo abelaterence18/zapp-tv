@@ -173,6 +173,8 @@ class LiveActivity : BaseActivity() {
         }
         catsView.setItemViewCacheSize(20); catsView.setHasFixedSize(true)
         chView.layoutManager = CenterLayoutManager(this)
+        // a row whose channel finishes loading is repainted in place (no swap that would drop the selection)
+        (chView.itemAnimator as? androidx.recyclerview.widget.SimpleItemAnimator)?.supportsChangeAnimations = false
         // the list changes height when the menu's header appears / the mode changes: the selected channel (and the
         // folder) are put back in the middle at once, so they never end up low on the screen
         chView.addOnLayoutChangeListener { _, _, t, _, b, _, ot, _, ob -> if (b - t != ob - ot && ob - ot > 0) chView.post { recenterFocused(chView) } }
@@ -545,6 +547,10 @@ class LiveActivity : BaseActivity() {
             val target = if (chAdapter.itemCount > pos) pos else 0
             // keep the channel in the middle of the list (measured row height, not a guess)
             val rowH = chView.getChildAt(0)?.height?.takeIf { it > 0 } ?: dp(56)
+            (chView.layoutManager as LinearLayoutManager).scrollToPositionWithOffset(target, alignedTop(chView.height - chView.paddingTop - chView.paddingBottom, rowH))
+            // far down the folder (e.g. the last channel) the row first shows as an empty placeholder while its part of the
+            // list loads: wait for the real channel, then place it again (loading can shift the list) and select it
+            while (chAdapter.peek(target) == null && System.currentTimeMillis() < until) delay(25)
             (chView.layoutManager as LinearLayoutManager).scrollToPositionWithOffset(target, alignedTop(chView.height - chView.paddingTop - chView.paddingBottom, rowH))
             var row: android.view.View? = null
             while (System.currentTimeMillis() < until) {
