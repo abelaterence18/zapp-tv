@@ -217,7 +217,7 @@ class HomeActivity : BaseActivity() {
             if (lite) PlayerHub.player().addListener(object : androidx.media3.common.Player.Listener {
                 override fun onRenderedFirstFrame() { PlayerHub.player().removeListener(this); cover.postDelayed({ hide() }, 120) }
             })
-            cover.postDelayed({ hide() }, 6000)   // never longer than this
+            cover.postDelayed({ hide() }, 3500)   // never longer than this (covers a reconnect, never looks frozen)
         }
         PlayerHub.onPictureVisible = { cover.post { hide() } }
         val b = PlayerHub.homeCover
