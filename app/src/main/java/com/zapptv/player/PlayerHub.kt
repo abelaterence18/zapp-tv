@@ -471,7 +471,7 @@ object PlayerHub {
                                 val r = c.renderedOutputBufferCount.toLong()
                                 if (r != lastRendered) { lastRendered = r; renderedAt = now }
                                 // also before the frame rate is known (right after a zap / coming back from Home): a little longer then
-                                else if (renderedAt > 0 && now - renderedAt > (if (measuredFps >= 10) 3500 else 6000) && !retryPending) { renderedAt = now; freshNext = true; retry("Picture froze") }
+                                else if (renderedAt > 0 && now - renderedAt > (if (measuredFps >= 10) 3500 else 10_000) && !retryPending) { renderedAt = now; freshNext = true; retry("Picture froze") }
                             }
                         } else renderedAt = now
                         // frames still reaching the screen (e.g. after moving to another screen's video view) = picture is fine
