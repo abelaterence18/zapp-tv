@@ -249,7 +249,10 @@ class LiveActivity : BaseActivity() {
         PlayerHub.claim(this)
         PlayerHub.player().volume = 1f
         // first start from Home: fresh start on this screen (some boxes freeze the picture when it is handed over)
-        if (!startedOnce && Prefs.safeVideoSwitch && intent.getStringExtra("streamId") != null && PlayerHub.current != null) PlayerHub.attachFresh(playerView)
+        // coming from Home with a heavy picture (4K / 50-60 fps) or one the box was struggling with there: it starts again on
+        // a brand-new decoder here (a decoder that fell behind on Home would otherwise freeze and need a reconnect)
+        val heavy = PlayerHub.current != null && (PlayerHub.heavyVideo || PlayerHub.struggling())
+        if (!startedOnce && (Prefs.safeVideoSwitch || heavy) && intent.getStringExtra("streamId") != null && PlayerHub.current != null) PlayerHub.attachFresh(playerView, fresh = heavy)
         else PlayerHub.attach(playerView)
         startedOnce = true
         if (PlayerHub.current == null) playing?.let { stopTimeshiftUi(); PlayerHub.playLive(Repo.liveUrl(pl, it), it.name, it.logo) }

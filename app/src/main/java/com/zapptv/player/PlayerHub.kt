@@ -183,12 +183,39 @@ object PlayerHub {
 
     /** Live TV opened from Home: the running stream is opened again on the full-screen picture.
      *  The last Home frame covers the moment, so it looks seamless – and no box can keep a frozen picture. */
-    fun attachFresh(view: androidx.media3.ui.PlayerView) {
-        attach(view)
-        if (isLive && current != null) handler.postDelayed({ if (attached?.get() === view) { blackFixes = 0; reopen() } }, 60)
+    /** fresh: a brand-new decoder too (a heavy picture, or one the box was struggling with, is never carried over) */
+    fun attachFresh(view: androidx.media3.ui.PlayerView, fresh: Boolean = false) {
+        attach(view, reopenIfSafe = false)
+        if (isLive && current != null) handler.postDelayed({ if (attached?.get() === view) { blackFixes = 0; reopen(fresh = fresh) } }, 60)
     }
 
-    fun attach(view: androidx.media3.ui.PlayerView) {
+    /** A picture this heavy (4K, or Full HD at 50/60 fps) is too much for most boxes to draw through a small
+     *  TextureView card (Home) next to the app's own drawing: it stutters there and the decoder falls behind. */
+    val heavyVideo: Boolean get() {
+        val f = try { exo?.videoFormat } catch (_: Throwable) { null } ?: return false
+        val fps = if (f.frameRate > 0) f.frameRate.toInt() else measuredFps
+        return f.height > 1100 || f.width > 2000 || (f.height >= 1000 && fps > 32)
+    }
+
+    // frames the box had to drop since the picture moved to its current screen
+    private var dropMark = -1L
+    private var rendMark = 0L
+    private fun markDrops() {
+        val c = try { exo?.videoDecoderCounters?.also { it.ensureUpdated() } } catch (_: Throwable) { null }
+        dropMark = c?.droppedBufferCount?.toLong() ?: -1L
+        rendMark = c?.renderedOutputBufferCount?.toLong() ?: 0L
+    }
+    /** the box has not been keeping up with this picture on the current screen (stutter): at least 1 frame in 6 dropped */
+    fun struggling(): Boolean {
+        val c = try { exo?.videoDecoderCounters?.also { it.ensureUpdated() } } catch (_: Throwable) { null } ?: return false
+        if (dropMark < 0) { markDrops(); return false }
+        val d = c.droppedBufferCount - dropMark
+        val r = c.renderedOutputBufferCount - rendMark
+        if (d < 0 || r < 0) { markDrops(); return false }   // counters started over (new decoder)
+        return d >= 15 && d * 5 >= r
+    }
+
+    fun attach(view: androidx.media3.ui.PlayerView, reopenIfSafe: Boolean = true) {
         val p = player()
         val moved = view.player !== p
         if (moved) view.player = p
@@ -196,9 +223,10 @@ object PlayerHub {
         attached = java.lang.ref.WeakReference(view)
         expectFrame(newStream = false)   // same stream: keep its known frame rate for the frozen-picture check
         armPixelCheck()
+        markDrops()
         // boxes with fragile video drivers (Safe Video Switching): a live stream that moves to another screen
         // is opened again on that screen – otherwise the first picture can stay frozen while the sound plays
-        if (Prefs.safeVideoSwitch && isLive && current != null && (moved || prev !== view)) {
+        if (reopenIfSafe && Prefs.safeVideoSwitch && isLive && current != null && (moved || prev !== view)) {
             handler.postDelayed({ if (attached?.get() === view) { blackFixes = 0; reopen() } }, 150)
         }
     }
@@ -302,12 +330,15 @@ object PlayerHub {
     }
 
     private var retryPending = false
+    private var freshNext = false
     private val retryRunnable = Runnable {
         retryPending = false
         if (exo == null) return@Runnable
         val item = current ?: return@Runnable
         // a short hiccup re-uses the player; a real outage comes back on a new one (no black picture with sound)
-        if (isLive && attempts >= 2) freshLive() else reconnectView()
+        // a frozen picture means the decoder itself is stuck: it never gets a second chance, a new one takes over at once
+        if (isLive && (attempts >= 2 || freshNext)) freshLive() else reconnectView()
+        freshNext = false
         val p = exo ?: return@Runnable
         if (isLive) p.setMediaItem(item) else p.setMediaItem(item, lastPos)
         p.prepare()
@@ -432,7 +463,7 @@ object PlayerHub {
                     }
                     Player.STATE_READY -> {
                         if (p.isPlaying) sampleFps(p, now)
-                        // frozen picture with sound still going: no new video frame for 6 s -> reconnect
+                        // frozen picture with sound still going: no new video frame for 3.5 s -> a new decoder takes over
                         if (p.isPlaying && hasVideo(p)) {
                             val c = p.videoDecoderCounters
                             if (c != null) {
@@ -440,7 +471,7 @@ object PlayerHub {
                                 val r = c.renderedOutputBufferCount.toLong()
                                 if (r != lastRendered) { lastRendered = r; renderedAt = now }
                                 // also before the frame rate is known (right after a zap / coming back from Home): a little longer then
-                                else if (renderedAt > 0 && now - renderedAt > (if (measuredFps >= 10) 6000 else 10_000) && !retryPending) { renderedAt = now; retry("Picture froze") }
+                                else if (renderedAt > 0 && now - renderedAt > (if (measuredFps >= 10) 3500 else 6000) && !retryPending) { renderedAt = now; freshNext = true; retry("Picture froze") }
                             }
                         } else renderedAt = now
                         // frames still reaching the screen (e.g. after moving to another screen's video view) = picture is fine

@@ -34,7 +34,25 @@ class HomeActivity : BaseActivity() {
     companion object { @Volatile private var startupChecked = false }
     override val uiState: String get() = com.zapptv.sync.UiState.HOME
     private val lite = Prefs.liteMode   // fixed for this screen; a change applies after restarting Zapp
-    private val homePv get() = if (lite) R.id.homePlayerLite else R.id.homePlayer
+    // heavy pictures (4K, 50/60 fps) or a box that stutters on the card: the box draws the video itself (as in low-end mode)
+    private var surfacePreview = false
+    private val homePv get() = if (lite || surfacePreview) R.id.homePlayerLite else R.id.homePlayer
+    private fun showPreviewView() {
+        val s = lite || surfacePreview
+        findViewById<View>(R.id.homePlayer).visibility = if (s) View.GONE else View.VISIBLE
+        findViewById<View>(R.id.homePlayerLite).visibility = if (s) View.VISIBLE else View.GONE
+    }
+    /** watches the card's picture: the moment it is heavy or stutters, it moves to the box's own video layer (fluid) */
+    private val previewGuard = object : Runnable {
+        override fun run() {
+            if (!lite && !surfacePreview && PlayerHub.current != null && (PlayerHub.heavyVideo || PlayerHub.struggling())) {
+                findViewById<androidx.media3.ui.PlayerView>(R.id.homePlayer).player = null
+                surfacePreview = true; showPreviewView()
+                PlayerHub.attach(findViewById(R.id.homePlayerLite))
+            }
+            if (!surfacePreview && !lite) status.postDelayed(this, 1500)
+        }
+    }
     private lateinit var plName: TextView
     private lateinit var plInfo: TextView
     private lateinit var status: TextView
@@ -235,7 +253,7 @@ class HomeActivity : BaseActivity() {
             PlayerHub.onHomeCover = { val nb = PlayerHub.homeCover; if (nb != null && System.currentTimeMillis() - since < 1500) cover.post { showBitmap(nb) } }
         }
         // low-end mode cannot look at its picture: the first frame on screen is taken as the sign instead
-        if (lite) PlayerHub.player().addListener(object : androidx.media3.common.Player.Listener {
+        if (lite || surfacePreview) PlayerHub.player().addListener(object : androidx.media3.common.Player.Listener {
             override fun onRenderedFirstFrame() { PlayerHub.player().removeListener(this); cover.postDelayed({ hide() }, 150) }
         })
         // never longer than this: long enough to cover a reconnect, short enough never to look frozen
@@ -246,6 +264,9 @@ class HomeActivity : BaseActivity() {
         super.onStart()
         if (pendingAutoLive) return       // the app is reopening straight on the last channel
         launchingLive = false
+        // a heavy picture (4K, 50/60 fps) is shown through the box's own video layer, everything else on the rounded card
+        surfacePreview = !lite && PlayerHub.current != null && PlayerHub.heavyVideo
+        showPreviewView()
         // take over the player right away so the channel coming back from Live TV keeps playing without a gap
         if (Prefs.homePreview && Prefs.lastChannel.isNotEmpty()) {
             PlayerHub.claim(this)
@@ -257,12 +278,17 @@ class HomeActivity : BaseActivity() {
             }
         }
         startPreview()
+        status.removeCallbacks(previewGuard)
+        if (!lite && !surfacePreview) status.postDelayed(previewGuard, 1500)
     }
 
     override fun onStop() {
         super.onStop()
+        status.removeCallbacks(previewGuard)
         previewJob?.cancel()
         findViewById<androidx.media3.ui.PlayerView>(homePv).player = null
+        findViewById<androidx.media3.ui.PlayerView>(R.id.homePlayer).player = null
+        findViewById<androidx.media3.ui.PlayerView>(R.id.homePlayerLite).player = null
         if (!launchingLive) PlayerHub.stopIfOwner(this)
         pendingAutoLive = false
     }
@@ -313,7 +339,7 @@ class HomeActivity : BaseActivity() {
         if (Prefs.lastChannel.isNotEmpty()) i.putExtra("streamId", Prefs.lastChannel).putExtra("playCat", Prefs.lastCat).putExtra("full", true)
         // hand the current picture over so the switch to full screen is seamless
         PlayerHub.handoffFrame = try {
-            val tv = if (lite) null else findViewById<androidx.media3.ui.PlayerView>(R.id.homePlayer).videoSurfaceView as? android.view.TextureView
+            val tv = if (lite || surfacePreview) null else findViewById<androidx.media3.ui.PlayerView>(R.id.homePlayer).videoSurfaceView as? android.view.TextureView
             // the TextureView holds the whole video frame (the card only crops it), so it matches the full-screen picture exactly
             if (tv != null && tv.isAvailable && PlayerHub.current != null && tv.width > 0) tv.getBitmap(1280, (1280L * tv.height / tv.width).toInt()) else null
         } catch (_: Throwable) { null }
