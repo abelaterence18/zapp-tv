@@ -89,11 +89,18 @@ object PlayerHub {
             .setMediaCodecSelector(selector)
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
 
+        // Automatic: the buffer follows your real internet speed (measured on playlist / guide downloads):
+        // a fast line starts channels quicker, a slower one gets a deeper cushion against stutter
+        val mbps = com.zapptv.core.NetSpeed.bps / 1_000_000
         val (minB, maxB, playB, rebufB) = when (Prefs.bufferProfile) {
             0 -> listOf(6_000, 25_000, 500, 1_500)      // fastest zapping
             2 -> listOf(30_000, 90_000, 2_500, 5_000)   // most stable (weak connections)
-            else -> if (Prefs.liteMode) listOf(30_000, 80_000, 900, 3_000)   // slower boxes / Wi-Fi: deeper cushion
-                    else listOf(20_000, 60_000, 600, 2_500)   // balanced: quick start, deep cushion afterwards
+            else -> when {
+                mbps in 1..7 -> listOf(30_000, 90_000, 1_500, 4_000)                            // slow line: safety first
+                mbps >= 25 -> if (Prefs.liteMode) listOf(25_000, 70_000, 600, 2_500) else listOf(15_000, 50_000, 450, 2_000)  // fast line
+                Prefs.liteMode -> listOf(30_000, 80_000, 900, 3_000)                            // slower boxes: deeper cushion
+                else -> listOf(20_000, 60_000, 600, 2_500)                                       // quick start, deep cushion afterwards
+            }
         }
         val lc = DefaultLoadControl.Builder()
             .setBufferDurationsMs(minB, maxB, playB, rebufB)
@@ -111,8 +118,10 @@ object PlayerHub {
         ts.setParameters(pb)
         trackSelector = ts
 
-        // streams get their own short timeouts: a frozen connection is dropped and re-opened within seconds
+        // streams get their own short timeouts: a frozen connection is dropped and re-opened within seconds;
+        // the servers they come from are noted, so a connection to them can be kept ready for the next zap
         val streamClient = Net.client.newBuilder()
+            .addNetworkInterceptor { chain -> Net.noteStreamHost(chain.request().url); chain.proceed(chain.request()) }
             .connectTimeout(7, java.util.concurrent.TimeUnit.SECONDS)
             .readTimeout(9, java.util.concurrent.TimeUnit.SECONDS)
             .retryOnConnectionFailure(true)
@@ -126,6 +135,7 @@ object PlayerHub {
             .setLoadErrorHandlingPolicy(androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy(6))
 
         val p = ExoPlayer.Builder(app, renderers)
+            .setBandwidthMeter(bandwidth())
             .setLoadControl(lc)
             .setTrackSelector(ts)
             .setMediaSourceFactory(msf)
@@ -133,6 +143,18 @@ object PlayerHub {
         p.setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
         p.addListener(listener)
         return p
+    }
+
+    /**
+     * One speed estimate for every player, starting from your measured internet speed: streams that come in several
+     * qualities (HLS) start at the right one straight away instead of beginning blurry and sharpening after seconds.
+     */
+    private var meter: androidx.media3.exoplayer.upstream.DefaultBandwidthMeter? = null
+    private fun bandwidth(): androidx.media3.exoplayer.upstream.DefaultBandwidthMeter = meter ?: run {
+        val b = androidx.media3.exoplayer.upstream.DefaultBandwidthMeter.Builder(app)
+        val known = com.zapptv.core.NetSpeed.bps
+        if (known > 1_000_000) b.setInitialBitrateEstimate(known * 7 / 10)   // a little headroom
+        b.build().also { meter = it }
     }
 
     /** Call after changing player settings. */

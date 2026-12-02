@@ -183,7 +183,7 @@ class LiveActivity : BaseActivity() {
         }
         chView.adapter = chAdapter
         // the list's channels belong to this folder once its first page has arrived
-        chAdapter.addOnPagesUpdatedListener { listCat = submittedCat }
+        chAdapter.addOnPagesUpdatedListener { listCat = submittedCat; prefetchLogos() }
         chView.setHasFixedSize(true)
         chView.setItemViewCacheSize(24)
         chView.itemAnimator = null
@@ -239,6 +239,7 @@ class LiveActivity : BaseActivity() {
 
     override fun onStart() {
         super.onStart()
+        warmConnections()
         PlayerHub.claim(this)
         PlayerHub.player().volume = 1f
         // first start from Home: fresh start on this screen (some boxes freeze the picture when it is handed over)
@@ -282,6 +283,7 @@ class LiveActivity : BaseActivity() {
 
     // ------------------------------------------------------------------ modes & layout
     private fun setMode(m: Int) {
+        if (m != FULL) warmConnections()   // you are about to change channel: the connection is ready
         com.zapptv.sync.UiState.set(this, if (m == FULL) com.zapptv.sync.UiState.FULL else com.zapptv.sync.UiState.MENU)
         val numbersChange = (mode == BROWSE) != (m == BROWSE)
         mode = m
@@ -565,6 +567,34 @@ class LiveActivity : BaseActivity() {
         }
     }
     private var focusJob: Job? = null
+
+    // ---- menus that never wait: logos of a folder's channels are fetched in the background, one at a time,
+    // before you scroll to them (fewer and gentler on low-end boxes)
+    private val prefetched = HashSet<String>()
+    private var prefetchJob: Job? = null
+    private fun prefetchLogos() {
+        if (prefetchJob?.isActive == true) return
+        val todo = chAdapter.snapshot().items.asSequence().map { it.logo }
+            .filter { it.isNotEmpty() && prefetched.add(it) }.take(if (Prefs.liteMode) 60 else 200).toList()
+        if (todo.isEmpty()) return
+        prefetchJob = lifecycleScope.launch {
+            delay(700)   // after the list is on screen
+            val loader = coil.Coil.imageLoader(this@LiveActivity)
+            for (u in todo) {
+                try {
+                    loader.execute(coil.request.ImageRequest.Builder(this@LiveActivity).data(u).size(116 * 2, 76 * 2)
+                        .scale(coil.size.Scale.FIT).precision(coil.size.Precision.INEXACT).build())
+                } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e }
+                delay(if (Prefs.liteMode) 40 else 8)
+            }
+        }
+    }
+
+    /** keeps a connection to your provider ready, so the next channel change skips connecting */
+    private fun warmConnections() {
+        val u = PlayerHub.current?.mediaId
+        Thread { try { com.zapptv.core.Net.warmStreams(u) } catch (_: Throwable) {} }.start()
+    }
 
     /** puts the selected row of a list in its middle slot (the same place every time), without animation */
     private fun recenterFocused(list: RecyclerView) {

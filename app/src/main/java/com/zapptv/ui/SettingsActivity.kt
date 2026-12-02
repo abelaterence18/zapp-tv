@@ -317,8 +317,11 @@ class SettingsActivity : BaseActivity() {
         )
 
         3 -> listOf(
-            SItem("Buffer", { listOf("Fast Zapping", "Balanced", "Stable")[Prefs.bufferProfile] }, { "Fast zapping starts channels quickest. Stable suits slow or unstable internet." }) {
-                Dialogs.choose(this, "Buffer", listOf("Fast zapping (small buffer)", "Balanced (recommended)", "Stable (slow / unstable internet)"), Prefs.bufferProfile) { Prefs.bufferProfile = it; PlayerHub.rebuild(); refresh() }
+            SItem("Buffer", { listOf("Fast Zapping", "Automatic", "Stable")[Prefs.bufferProfile] }, {
+                val m = com.zapptv.core.NetSpeed.bps / 1_000_000
+                "Automatic follows your internet speed" + (if (m > 0) " (measured: about $m Mbit/s)" else "") + " – quick channel starts on a fast line, a deeper cushion on a slower one."
+            }) {
+                Dialogs.choose(this, "Buffer", listOf("Fast zapping (small buffer)", "Automatic (recommended)", "Stable (slow / unstable internet)"), Prefs.bufferProfile) { Prefs.bufferProfile = it; PlayerHub.rebuild(); refresh() }
             },
             SItem("Video Decoder", { if (Prefs.softwareDecoder) "Software" else "Hardware" }, { "Hardware is fastest. Software only if a channel shows no picture." }) {
                 Dialogs.choose(this, "Video decoder", listOf("Hardware (fastest, recommended)", "Software (compatibility)"), if (Prefs.softwareDecoder) 1 else 0) { Prefs.softwareDecoder = it == 1; PlayerHub.rebuild(); refresh() }
