@@ -184,7 +184,9 @@ class LiveActivity : BaseActivity() {
         chView.adapter = chAdapter
         // the list's channels belong to this folder once its first page has arrived
         chAdapter.addOnPagesUpdatedListener {
+            val arrived = listCat != submittedCat
             listCat = submittedCat
+            if (arrived) onFolderArrived()
             // once per folder (not on every page while scrolling)
             if (prefetchedCat != submittedCat) { prefetchedCat = submittedCat; prefetchLogos() }
         }
@@ -533,14 +535,22 @@ class LiveActivity : BaseActivity() {
         if (oldIdx >= 0) catAdapter.notifyItemChanged(oldIdx, "act")
         cats.indexOfFirst { it.catId == id }.let { if (it >= 0) catAdapter.notifyItemChanged(it, "act") }
         if (!catsView.hasFocus()) showFolderInList(id)
-        findViewById<TextView>(R.id.catTitle).text = catName(id).ifEmpty { "Live TV" }
-        findViewById<TextView>(R.id.catCount).text = c?.cnt?.takeIf { it > 0 }?.let { "%,d".format(it) } ?: ""
+        setHeader(id)
         pagingJob?.cancel()
         listCat = null; submittedCat = id; submittedAt = System.currentTimeMillis()
+        arrivalPos = -1
+        // the previous folder's channels never pass for this one's: if the new list takes a moment, the old one fades out
+        root.removeCallbacks(dimList); root.removeCallbacks(undimList)
+        root.postDelayed(dimList, 140); root.postDelayed(undimList, 2500)
         val pid = pl.id
         val dao = Repo.db.live()
+        val watching = if (id == playCat) playing else null
         pagingJob = lifecycleScope.launch {
-            Pager(PagingConfig(pageSize = 60, prefetchDistance = 40, enablePlaceholders = true, initialLoadSize = 120)) {
+            // the folder you are watching opens at your channel: its part of the list is loaded first, already in place
+            val at = if (watching != null && (id == CAT_ALL || id == watching.categoryId)) knownPos(id).takeIf { it >= 0 } ?: positionOf(watching, id) else -1
+            arrivalPos = at
+            Pager(PagingConfig(pageSize = 60, prefetchDistance = 40, enablePlaceholders = true, initialLoadSize = 120),
+                initialKey = if (at > 0) maxOf(0, at - 50) else null) {
                 when (id) {
                     CAT_ALL -> dao.pageAll(pid)
                     CAT_FAV -> dao.pageFav(pid)
@@ -559,6 +569,33 @@ class LiveActivity : BaseActivity() {
                 focusChannelAt(pos, cat = id, wantId = want)
             }
         }
+    }
+
+    /** the header always names the folder whose channels the list shows (or is about to show) */
+    private fun setHeader(id: String) {
+        findViewById<TextView>(R.id.catTitle).text = catName(id).ifEmpty { "Live TV" }
+        findViewById<TextView>(R.id.catCount).text = cats.firstOrNull { it.catId == id }?.cnt?.takeIf { it > 0 }?.let { "%,d".format(it) } ?: ""
+    }
+
+    private var arrivalPos = -1
+    private val dimList = Runnable { if (listCat != submittedCat) chView.alpha = 0.3f }
+    private val undimList = Runnable { chView.alpha = 1f }
+
+    /** a folder's channels have just arrived: show them in the right place at once */
+    private fun onFolderArrived() {
+        root.removeCallbacks(dimList); root.removeCallbacks(undimList)
+        chView.alpha = 1f
+        if (focusJob?.isActive == true || chView.hasFocus()) return     // moving to a channel: that places the list itself
+        val cat = submittedCat ?: return
+        val lm = chView.layoutManager as CenterLayoutManager
+        // your channel, if this is the folder you are watching (found in the list itself first), otherwise the top
+        val id = if (cat == playCat) playing?.streamId else null
+        val inList = if (id == null) -1 else try { chAdapter.snapshot().indexOfFirst { it?.streamId == id } } catch (_: Exception) { -1 }
+        val at = if (inList >= 0) inList else arrivalPos
+        if (id != null && at in 0 until chAdapter.itemCount) {
+            val rowH = chView.getChildAt(0)?.height?.takeIf { it > 0 } ?: dp(56)
+            lm.scrollToPositionWithOffset(at, alignedTop(chView.height - chView.paddingTop - chView.paddingBottom, rowH))
+        } else lm.scrollToPositionWithOffset(0, 0)
     }
 
     private suspend fun positionOf(c0: LiveChannel?, cat: String): Int {
@@ -1669,12 +1706,17 @@ class LiveActivity : BaseActivity() {
             h.itemView.setOnClickListener { catSelectJob?.cancel(); selectCategory(c.catId, focusList = true) }
             h.itemView.setOnFocusChangeListener { _, has ->
                 if (!has) { catSelectJob?.cancel(); return@setOnFocusChangeListener }
-                // only when YOU moved onto this folder with the arrows (focus arriving by itself never switches folders)
+                // only when YOU moved onto this folder with the arrows (focus arriving by itself never switches folders),
+                // and then every time – also straight after opening the menu
                 val now = System.currentTimeMillis()
-                if (mode != FULL && c.catId != browseCat && !isLocked(c) && now > suppressCatFocusUntil && focusJob?.isActive != true && now - lastArrowAt < 600) {
+                val yours = now - lastArrowAt < 600
+                if (mode != FULL && yours && c.catId != browseCat && !isLocked(c)) {
                     catSelectJob?.cancel()
                     findViewById<TextView>(R.id.catTitle).text = c.name
                     catSelectJob = lifecycleScope.launch { delay(110); selectCategory(c.catId, focusList = false) }
+                } else if (c.catId == browseCat) {
+                    // back on the folder that is showing before the other one loaded: the header names it again
+                    catSelectJob?.cancel(); setHeader(browseCat)
                 }
             }
             h.itemView.setOnKeyListener { _, k, e ->
