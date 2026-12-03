@@ -586,7 +586,7 @@ class LiveActivity : BaseActivity() {
     }
 
     private var arrivalPos = -1
-    private val dimList = Runnable { if (listCat != submittedCat) chView.alpha = 0.3f }
+    private val dimList = Runnable { if (listCat != submittedCat) chView.alpha = 0.55f }
     private val undimList = Runnable { chView.alpha = 1f }
 
     /** a folder's channels have just arrived: show them in the right place at once */

@@ -641,26 +641,46 @@ def main():
     header = f"{win_from}\t{win_to}"
     full_plain = OUT / "full.txt.gz"
     write_payload(full_plain, f"ZAPPGUIDE\t1\t{version}\t{int(time.time())}\t{header}", mapping, names, progs, None)
-    prev_file = STATE / "prev.pkl"
-    prev = pickle.loads(prev_file.read_bytes()) if prev_file.exists() else None
-    delta_plain = None
-    if prev and prev.get("feed") == feed_id and prev.get("version") == last.get("version"):
-        delta_plain = OUT / "delta.txt.gz"
-        write_payload(delta_plain, f"ZAPPDELTA\t1\t{version}\t{prev['version']}\t{int(time.time())}\t{header}", mapping, names, progs, prev["progs"], win_from)
-        if delta_plain.stat().st_size > full_plain.stat().st_size * 0.8:
-            delta_plain = None   # hardly smaller: the full file is used
-    files = {}
-    for kind, plain in (("full", full_plain), ("delta", delta_plain)):
-        if not plain:
-            continue
-        name = f"{kind}-{version}.zge"
-        encrypt_file(plain, OUT / name, aes, feed_id, name)
-        # self-check: the file really opens with the key
-        assert decrypt_file(OUT / name, aes, feed_id, name) == plain.read_bytes()
-        files[kind] = {"f": name, "sha256": hashlib.sha256((OUT / name).read_bytes()).hexdigest(), "size": (OUT / name).stat().st_size}
-        if kind == "delta":
-            files[kind]["base"] = prev["version"]
-        log(f"{kind}: {files[kind]['size'] / 1e6:.1f} MB")
+    # changes files from each of the last versions a box may still have (a box that skipped a few versions still
+    # gets only the changes, never the whole guide again)
+    hist_file = STATE / "hist.pkl"
+    hist = []
+    if hist_file.exists():
+        try:
+            hist = [h for h in pickle.loads(hist_file.read_bytes()) if h.get("feed") == feed_id]
+        except Exception:
+            hist = []
+    prev_file = STATE / "prev.pkl"   # older state format: the last version's programmes
+    if not hist and prev_file.exists():
+        try:
+            prev = pickle.loads(prev_file.read_bytes())
+            if prev.get("feed") == feed_id:
+                hist = [fingerprint(prev["version"], feed_id, prev["progs"])]
+        except Exception:
+            pass
+    cur = fingerprint(version, feed_id, progs)
+    cur_starts = {k: {p[0] for p in lst} for k, lst in progs.items()}
+    files = {"full": None}
+    deltas = []
+    for name_kind, plain in (("full", full_plain),):
+        nm = f"full-{version}.zge"
+        encrypt_file(plain, OUT / nm, aes, feed_id, nm)
+        assert decrypt_file(OUT / nm, aes, feed_id, nm) == plain.read_bytes()   # self-check: it really opens with the key
+        files["full"] = {"f": nm, "sha256": hashlib.sha256((OUT / nm).read_bytes()).hexdigest(), "size": (OUT / nm).stat().st_size}
+        log(f"full: {files['full']['size'] / 1e6:.1f} MB")
+    for h in reversed(hist[-HISTORY:]):          # newest first
+        base = h["version"]
+        plain = OUT / f"delta-{base}.txt.gz"
+        write_delta(plain, f"ZAPPDELTA\t1\t{version}\t{base}\t{int(time.time())}\t{header}", mapping, names, progs, cur, cur_starts, h, win_from)
+        if plain.stat().st_size > full_plain.stat().st_size * 0.8:
+            continue   # hardly smaller than the full file: that box takes the full one
+        nm = f"delta-{version}-from-{base}.zge"
+        encrypt_file(plain, OUT / nm, aes, feed_id, nm)
+        assert decrypt_file(OUT / nm, aes, feed_id, nm) == plain.read_bytes()
+        deltas.append({"f": nm, "sha256": hashlib.sha256((OUT / nm).read_bytes()).hexdigest(), "size": (OUT / nm).stat().st_size, "base": base})
+    if deltas:
+        files["delta"] = deltas[0]   # the newest one, for apps that only know one changes file
+        log("changes files: " + ", ".join(f"from {d['base']} {d['size'] / 1e6:.1f} MB" for d in deltas))
 
     report.update({
         "version": version, "created": int(time.time()), "playlist_channels": len(chans), "covered": covered,
@@ -677,17 +697,55 @@ def main():
     encrypt_file(rep_plain, OUT / "report.zge", aes, feed_id, "report.zge")
 
     manifest = {"v": 1, "version": version, "created": int(time.time()), "host": hashlib.sha256(host.encode()).hexdigest()[:16],
-                "full": files["full"], "delta": files.get("delta"), "coverage": round(100.0 * covered / len(chans), 1),
+                "full": files["full"], "delta": files.get("delta"), "deltas": deltas, "coverage": round(100.0 * covered / len(chans), 1),
                 "channels": len(chans), "covered": covered}
-    publish(feed_id, manifest, [OUT / f["f"] for f in files.values()] + [OUT / "report.zge"])
+    publish(feed_id, manifest, [OUT / files["full"]["f"]] + [OUT / d["f"] for d in deltas] + [OUT / "report.zge"])
 
     # 8. remember for next time (only after a successful publish)
-    prev_file.write_bytes(pickle.dumps({"feed": feed_id, "version": version, "progs": progs}, protocol=5))
+    hist_file.write_bytes(pickle.dumps((hist + [cur])[-HISTORY:], protocol=5))
+    prev_file.unlink(missing_ok=True)
     (STATE / "last.json").write_text(json.dumps({"sig": sig_now, "version": version, "feed": feed_id, "covered": covered}))
     summary(f"Version **{version}** published · guide for **{covered:,} of {len(chans):,}** channels "
             f"({manifest['coverage']}%) · {total_progs:,} programmes · full {files['full']['size'] / 1e6:.1f} MB"
             + (f" · changes {files['delta']['size'] / 1e6:.1f} MB" if files.get("delta") else "") + f" · {int(time.time() - T0)} s")
     log("done")
+
+
+HISTORY = 8   # changes files are made from each of the last 8 versions
+
+
+def h64(*parts):
+    return int.from_bytes(hashlib.blake2b("\x1f".join(map(str, parts)).encode(), digest_size=8).digest(), "big")
+
+
+def fingerprint(version, feed, progs):
+    """what a version held, compactly: each channel's programme starts + one hash per programme"""
+    from array import array
+    full = array("Q", sorted(h64(k, a, b, t, d) for k, lst in progs.items() for a, b, t, d in lst))
+    starts = {k: array("q", sorted(p[0] for p in lst)) for k, lst in progs.items()}
+    return {"version": version, "feed": feed, "full": full, "starts": starts}
+
+
+def write_delta(path, head, mapping, names, progs, cur, cur_starts, base, win_from):
+    have = set(base["full"])
+    with gzip.open(path, "wt", encoding="utf-8", compresslevel=6, newline="\n") as o:
+        o.write(head + "\n")
+        for sid, (key, name) in mapping.items():
+            o.write(f"M\t{sid}\t{key}\t{clean_text(name)}\n")
+        for key in progs:
+            o.write(f"C\t{key}\t{clean_text(names.get(key, ''))}\n")
+        for key, lst in progs.items():
+            for a, b, t, d in lst:
+                if h64(key, a, b, t, d) not in have:
+                    o.write(f"P\t{key}\t{a}\t{b}\t{t}\t{d}\n")
+        for key, starts in base["starts"].items():
+            now_starts = cur_starts.get(key)
+            if now_starts is None:
+                o.write(f"X\t{key}\n")
+                continue
+            for a in starts:
+                if a >= win_from and a not in now_starts:
+                    o.write(f"D\t{key}\t{a}\n")
 
 
 def write_payload(path, head, mapping, names, progs, prev, win_from=0):
@@ -749,6 +807,8 @@ def publish(feed_id, manifest, files):
     for k in ("full", "delta"):   # the previous version stays, so a download already running always finishes
         if old.get(k):
             keep.add(old[k]["f"])
+    for d in old.get("deltas") or []:
+        keep.add(d["f"])
     for f in fd.iterdir():
         if f.name not in keep:
             f.unlink()

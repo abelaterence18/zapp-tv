@@ -100,6 +100,18 @@ object CloudGuide {
     // ------------------------------------------------------------------ update
     class CloudError(msg: String) : Exception(msg)
 
+    /** removes up to 20,000 programmes of the normal (non-cloud) guide; returns how many went */
+    private suspend fun deleteNonCloudStep(db: com.zapptv.data.AppDb): Int {
+        val a = db.epg().deleteNonCloudLow(20_000)
+        return if (a > 0) a else db.epg().deleteNonCloudHigh(20_000)
+    }
+
+    /** while you use Zapp (menus, Live TV) the guide is saved in smaller steps with pauses, so channel lists and folders
+     *  stay instant; with Zapp in the background it goes at full speed */
+    private fun uiActive(): Boolean = try { com.zapptv.sync.UiState.read(Repo.appCtx) != com.zapptv.sync.UiState.BG } catch (_: Throwable) { false }
+    private fun bigStep() = if (uiActive()) 3000 else 20_000
+    private fun shortPause() = if (uiActive()) maxOf(com.zapptv.core.Bg.breather, 40L) else 0L
+
     /** how long each step of the last update took (Error Report), e.g. "download 4 s, save 38 s, links 3 s" */
     @Volatile var lastSteps = ""
 
@@ -132,8 +144,10 @@ object CloudGuide {
             val hasData = db.epg().hasProgrammes()
             var mode = "same"; var bytes = 0L
             if (force || version != have || !hasData) {
-                val delta = man.optJSONObject("delta")
-                val useDelta = !force && hasData && delta != null && delta.optString("base") == have && have.isNotEmpty()
+                // the changes file made from exactly the version this box has (the cloud keeps them for the last 8 versions)
+                var delta = man.optJSONObject("delta")?.takeIf { it.optString("base") == have }
+                man.optJSONArray("deltas")?.let { arr -> for (i in 0 until arr.length()) arr.optJSONObject(i)?.let { if (it.optString("base") == have) delta = it } }
+                val useDelta = !force && hasData && delta != null && have.isNotEmpty()
                 val spec = if (useDelta) delta!! else man.getJSONObject("full")
                 mode = if (useDelta) "changes" else "full"
                 val name = spec.getString("f")
@@ -277,7 +291,7 @@ object CloudGuide {
             val t = System.currentTimeMillis()
             var gone = 0
             while (true) {
-                val n = db.epg().deleteNonCloud(20_000)
+                val n = deleteNonCloudStep(db)
                 gone += n
                 if (n < 20_000) break
                 kotlinx.coroutines.delay(minOf(com.zapptv.core.Bg.breather, 30L))
@@ -300,7 +314,7 @@ object CloudGuide {
         val mapTmp = File(mapFile(ctx).path + ".tmp")
         val stats = EpgImporter.Stats()
         // big steps with very short pauses: the guide is saved in about a minute instead of several
-        val writer = EpgImporter.Writer(stats, oldIdx, newIdx, batch = 20_000, pause = 10)
+        val writer = EpgImporter.Writer(stats, oldIdx, newIdx, batch = bigStep(), pause = shortPause())
         val reader = BufferedReader(InputStreamReader(GZIPInputStream(Decrypt(counting, aes, feed, name), 64 * 1024), Charsets.UTF_8), 256 * 1024)
         reader.use { r ->
             val head = (r.readLine() ?: throw CloudError("Cloud Guide file is empty")).split('\t')
@@ -315,13 +329,13 @@ object CloudGuide {
                 rows = ArrayList(256); curMin = Long.MAX_VALUE; cur = null
             }
             suspend fun flushDelta(force: Boolean) {
-                if (!force && ups.size + dels.values.sumOf { it.size } < 20_000) return
+                if (!force && ups.size + dels.values.sumOf { it.size } < bigStep()) return
                 db.withTransaction {
                     for ((c, l) in dels) for (part in l.chunked(400)) db.epg().deleteStarts(c, part)
                     if (ups.isNotEmpty()) db.epg().insertProgrammes(ups)
                 }
                 ups.clear(); dels.clear()
-                kotlinx.coroutines.delay(minOf(com.zapptv.core.Bg.breather, 10L))
+                kotlinx.coroutines.delay(shortPause())
             }
             mapTmp.bufferedWriter().use { mw ->
                 var n = 0
@@ -361,9 +375,9 @@ object CloudGuide {
             // the cloud guide turned out to cover everything: the old guide still stored is removed now (one time only)
             var gone = 0
             while (true) {
-                val n = db.epg().deleteNonCloud(20_000); gone += n
+                val n = deleteNonCloudStep(db); gone += n
                 if (n < 20_000) break
-                kotlinx.coroutines.delay(minOf(com.zapptv.core.Bg.breather, 10L))
+                kotlinx.coroutines.delay(shortPause())
             }
             if (gone > 0) File(ctx.filesDir, "epgcache").listFiles()?.forEach { if (it.name == "progidx.bin" || it.name == "chanhash.bin") it.delete() }
         }
