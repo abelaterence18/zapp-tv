@@ -336,14 +336,24 @@ class SettingsActivity : BaseActivity() {
             SItem("User Agent", { Prefs.userAgent }, { "Only change if your provider asks you to." }) { Dialogs.input(this, "HTTP user agent", Prefs.userAgent) { if (it.isNotBlank()) { Prefs.userAgent = it.trim(); PlayerHub.rebuild(); refresh() } } }
         )
 
-        4 -> listOf(
-            SItem("Zapp Cloud Guide", { if (com.zapptv.epg.CloudGuide.enabled) "On" else "Off" },
-                { if (com.zapptv.epg.CloudGuide.enabled) com.zapptv.epg.CloudGuide.statusLine(this) else "The whole guide, prepared in the cloud: updates in seconds. Needs your group's key." },
-                lit = { com.zapptv.epg.CloudGuide.enabled }) { cloudGuideDialog() },
-            SItem("Update TV Guide Now", { val s = EpgImporter.state.value; if (s.running) "Updating…" else "" }, {
+        4 -> buildList {
+            val mode = Prefs.epgMode
+            add(SItem("TV Guide Source", { GUIDE_MODES[Prefs.epgMode] }, {
+                when (Prefs.epgMode) {
+                    Prefs.GUIDE_CLOUD -> com.zapptv.epg.CloudGuide.statusLine(this@SettingsActivity)
+                    Prefs.GUIDE_OWN -> "Your own guide links and free country guides, in your order of priority."
+                    else -> "The guide that comes with your playlist login (default)."
+                }
+            }) { guideModeDialog() })
+            if (mode == Prefs.GUIDE_CLOUD) add(SItem("Cloud Guide Key", { if (com.zapptv.epg.CloudGuide.validKey(Prefs.cloudKey)) "Set" else "Not Set" },
+                { "The key your group uses. Export Everything passes it to your other boxes." }) { enterCloudKey(false) })
+            add(SItem("Update TV Guide Now", { val s = EpgImporter.state.value; if (s.running) "Updating…" else "" }, {
                 val s = EpgImporter.state.value
-                if (s.error.isNotEmpty()) "Last run: ${s.stage} – ${s.error.take(120)}" else "Only guides that changed are read again – a repeat update takes seconds."
-            }) { RefreshUi.run(this, playlist = false, guide = true) },
+                if (s.error.isNotEmpty()) "Last run: ${s.stage} – ${s.error.take(120)}"
+                else if (mode == Prefs.GUIDE_CLOUD) "Gets the newest guide from the cloud – usually just the changes, in seconds."
+                else "Only guides that changed are read again – a repeat update takes seconds."
+            }) { RefreshUi.run(this@SettingsActivity, playlist = false, guide = true) })
+            if (mode == Prefs.GUIDE_OWN) addAll(listOf(
             SItem("Guide Sources & Priority", {
                 val on = EpgSources.list().filter { it.enabled }
                 if (on.isEmpty()) "None" else "${on.size} Source${if (on.size == 1) "" else "s"}"
@@ -358,21 +368,24 @@ class SettingsActivity : BaseActivity() {
                 val l = EpgSources.list()
                 val have = l.filter { it.type == EpgSources.PRESET }.map { it.value }.toSet()
                 val all = EpgPresets.ALL
-                Dialogs.multi(this, "Free guides by country", all.map { it.name }, BooleanArray(all.size) { all[it].code in have }) { sel ->
+                Dialogs.multi(this@SettingsActivity, "Free guides by country", all.map { it.name }, BooleanArray(all.size) { all[it].code in have }) { sel ->
                     val keep = l.filter { it.type != EpgSources.PRESET || all.indexOfFirst { p -> p.code == it.value }.let { i -> i >= 0 && sel[i] } }.toMutableList()
                     all.forEachIndexed { i, p -> if (sel[i] && p.code !in have) keep.add(EpgSources.Entry(EpgSources.PRESET, p.code)) }
                     EpgSources.save(keep); refresh(); askEpgUpdate()
                 }
-            },
-            SItem("Days to Load", { "${Prefs.epgDays} Days" }, { "How many days ahead the guide shows. Fewer days update faster." }) { val v = (1..7).toList(); Dialogs.choose(this, "Days of guide to keep", v.map { "$it days" }, v.indexOf(Prefs.epgDays)) { Prefs.epgDays = v[it]; refresh(); askEpgUpdate() } },
-            SItem("Time Shift", { val m = Prefs.epgOffsetMin; if (m == 0) "None" else "${if (m > 0) "+" else ""}${m / 60} h" }, { "Moves all guide times if they are off by some hours." }) {
-                val v = (-12..12).toList()
-                Dialogs.choose(this, "Shift all guide times by", v.map { if (it == 0) "None" else "${if (it > 0) "+" else ""}$it h" }, v.indexOf(Prefs.epgOffsetMin / 60)) { Prefs.epgOffsetMin = v[it] * 60; refresh(); askEpgUpdate() }
-            },
-            SItem("Re-Link Channels", help = { "Matches channels to the guide again. Your manual links are kept." }) {
-                lifecycleScope.launch { EpgImporter.rematch(); toast("Channels re-linked"); showSection(4) }
             }
-        )
+            ))
+            if (mode != Prefs.GUIDE_CLOUD) {
+                add(SItem("Days to Load", { "${Prefs.epgDays} Days" }, { "How many days ahead the guide shows. Fewer days update faster." }) { val v = (1..7).toList(); Dialogs.choose(this@SettingsActivity, "Days of guide to keep", v.map { "$it days" }, v.indexOf(Prefs.epgDays)) { Prefs.epgDays = v[it]; refresh(); askEpgUpdate() } })
+                add(SItem("Time Shift", { val m = Prefs.epgOffsetMin; if (m == 0) "None" else "${if (m > 0) "+" else ""}${m / 60} h" }, { "Moves all guide times if they are off by some hours." }) {
+                val v = (-12..12).toList()
+                Dialogs.choose(this@SettingsActivity, "Shift all guide times by", v.map { if (it == 0) "None" else "${if (it > 0) "+" else ""}$it h" }, v.indexOf(Prefs.epgOffsetMin / 60)) { Prefs.epgOffsetMin = v[it] * 60; refresh(); askEpgUpdate() }
+            })
+                add(SItem("Re-Link Channels", help = { "Matches channels to the guide again. Your manual links are kept." }) {
+                lifecycleScope.launch { EpgImporter.rematch(); toast("Channels re-linked"); showSection(4) }
+            })
+            }
+        }
 
         5 -> listOf(
             toggle("Automatic Subtitles", "Downloads subtitles when a movie or episode has none in your language.", { Prefs.subsAuto }, { Prefs.subsAuto = it }),
@@ -458,21 +471,36 @@ class SettingsActivity : BaseActivity() {
 
     private fun hhmm(m: Int) = String.format("%02d:%02d", m / 60, m % 60)
 
-    private fun cloudGuideDialog() {
-        fun enterKey() {
-            Dialogs.input(this, "Zapp Cloud Guide key", Prefs.cloudKey, hint = "ZAPP-XXXXX-XXXXX-XXXXX-XXXXX") { k ->
-                if (!com.zapptv.epg.CloudGuide.validKey(k)) { toast("That key is not complete – it has 4 groups of 5 after ZAPP"); return@input }
-                Prefs.cloudKey = k.trim().uppercase()
-                refresh()
-                Dialogs.confirm(this, "Zapp Cloud Guide on", "Get the guide now? It takes seconds.", "Update") {
-                    RefreshUi.run(this, playlist = false, guide = true)
-                }
-            }
+    private val GUIDE_MODES = listOf("My Provider", "My Own Links", "Zapp Cloud Guide")
+
+    /** the three guide sources: the server's own guide (default), your own links, or the Zapp Cloud Guide */
+    private fun guideModeDialog() {
+        val items = listOf("My provider – the guide that comes with your playlist (default)",
+            "My own links – guide links and free country guides you add", "Zapp Cloud Guide – ready-made in the cloud, updates in seconds")
+        Dialogs.choose(this, "TV Guide source", items, Prefs.epgMode) { m ->
+            if (m == Prefs.epgMode) return@choose
+            if (m == Prefs.GUIDE_CLOUD && !com.zapptv.epg.CloudGuide.validKey(Prefs.cloudKey)) { enterCloudKey(true); return@choose }
+            setGuideMode(m)
         }
-        if (!com.zapptv.epg.CloudGuide.enabled) { enterKey(); return }
-        Dialogs.choose(this, "Zapp Cloud Guide", listOf("Change key", "Turn off (use my own guide sources)")) { i ->
-            if (i == 0) enterKey()
-            else { Prefs.cloudKey = ""; com.zapptv.core.Prefs.setSig(0, "cloudpids", ""); refresh(); askEpgUpdate() }
+    }
+
+    private fun setGuideMode(m: Int) {
+        Prefs.epgMode = m
+        if (m != Prefs.GUIDE_CLOUD) com.zapptv.core.Prefs.setSig(0, "cloudpids", "")
+        // own links: the list you made is used; nothing set up yet → straight to adding one
+        showSection(4)
+        if (m == Prefs.GUIDE_OWN && EpgSources.list().none { it.enabled && it.type != EpgSources.PROVIDER }) { addGuideLink(); return }
+        Dialogs.confirm(this, "TV Guide source changed", "Get the guide from the new source now?", "Update") {
+            RefreshUi.run(this, playlist = false, guide = true)
+        }
+    }
+
+    /** switchTo: entering the key also switches the guide source to the Cloud Guide */
+    private fun enterCloudKey(switchTo: Boolean) {
+        Dialogs.input(this, "Zapp Cloud Guide key", Prefs.cloudKey, hint = "ZAPP-XXXXX-XXXXX-XXXXX-XXXXX") { k ->
+            if (!com.zapptv.epg.CloudGuide.validKey(k)) { toast("That key is not complete – it has 4 groups of 5 after ZAPP"); return@input }
+            Prefs.cloudKey = k.trim().uppercase()
+            if (switchTo || Prefs.epgMode == Prefs.GUIDE_CLOUD) setGuideMode(Prefs.GUIDE_CLOUD) else refresh()
         }
     }
 

@@ -80,6 +80,14 @@ object EpgSources {
     suspend fun resolve(): List<Source> {
         val out = ArrayList<Source>()
         var prio = 0
+        // "My provider": only the guide that comes with each playlist's login
+        if (Prefs.epgMode == Prefs.GUIDE_PROVIDER) {
+            for (p in Repo.db.playlists().all()) {
+                val u = Repo.providerEpgUrl(p)
+                if (u.isNotEmpty()) out.add(Source("pv${p.id}", u, "", "Provider (${p.name})", prio++))
+            }
+            return out.distinctBy { it.url }
+        }
         for (e in list()) {
             if (!e.enabled) continue
             when (e.type) {

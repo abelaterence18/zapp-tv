@@ -36,7 +36,7 @@ object CloudGuide {
     /** "zapp-abcde…" / "ZAPP ABCDE …" -> "ZAPPABCDE…" (O→0, I/L→1: what people mistype on a remote) */
     fun normKey(k: String): String = k.uppercase().filter { it in 'A'..'Z' || it in '0'..'9' }.replace('O', '0').replace('I', '1').replace('L', '1')
     fun validKey(k: String) = normKey(k).length in 20..40
-    val enabled: Boolean get() = validKey(Prefs.cloudKey)
+    val enabled: Boolean get() = Prefs.epgMode == Prefs.GUIDE_CLOUD && validKey(Prefs.cloudKey)
 
     private fun sha256(b: ByteArray): ByteArray = MessageDigest.getInstance("SHA-256").digest(b)
     private fun hex(b: ByteArray) = b.joinToString("") { String.format("%02x", it) }

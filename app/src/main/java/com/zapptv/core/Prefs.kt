@@ -79,6 +79,20 @@ object Prefs {
     var epgDays: Int get() = i("epgDays", 3); set(v) = sp.edit().putInt("epgDays", v).apply()
     /** Zapp Cloud Guide key ("ZAPP-XXXXX-…"); empty = off. Travels with "Export Everything". */
     var cloudKey: String get() = s("cloudKey", ""); set(v) = sp.edit().putString("cloudKey", v).apply()
+    /** Where the TV Guide comes from: 0 = my provider (the server's own guide, default), 1 = my own links / countries,
+     *  2 = Zapp Cloud Guide. Older versions had no choice: worked out once from what was set up. */
+    const val GUIDE_PROVIDER = 0; const val GUIDE_OWN = 1; const val GUIDE_CLOUD = 2
+    var epgMode: Int
+        get() {
+            val v = i("epgMode", -1)
+            if (v >= 0) return v
+            return when {
+                com.zapptv.epg.CloudGuide.validKey(cloudKey) -> GUIDE_CLOUD
+                com.zapptv.epg.EpgSources.list().any { it.enabled && it.type != com.zapptv.epg.EpgSources.PROVIDER } -> GUIDE_OWN
+                else -> GUIDE_PROVIDER
+            }
+        }
+        set(v) = sp.edit().putInt("epgMode", v).apply()
 
     // subtitles
     var subsAuto: Boolean get() = b("subsAuto", true); set(v) = sp.edit().putBoolean("subsAuto", v).apply()
