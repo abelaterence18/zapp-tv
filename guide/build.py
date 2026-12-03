@@ -256,6 +256,31 @@ def globetv_files(countries):
     return out
 
 
+ES_PREFIX = {"GB": "UK", "ARB": "AE"}   # ISO code -> epgshare01 file prefix when they differ
+
+
+def epgshare_files(countries):
+    """file names on epgshare01 for these countries, read from its live file list (falls back to the known names)"""
+    names = []
+    try:
+        html = requests.get("https://epgshare01.online/epgshare01/", headers=UA, timeout=30).text
+        names = sorted(set(re.findall(r"epg_ripper_([A-Z0-9_]+)\.xml\.gz", html)))
+    except Exception as e:
+        log(f"epgshare01 list failed: {safe_err(e)}")
+    out = []
+    for cc in countries:
+        if names:
+            pre = ES_PREFIX.get(cc, cc)
+            hit = [n for n in names if re.fullmatch(pre + r"\d+", n)]
+            out += [(cc, n) for n in hit[:3]]
+        else:
+            out += [(cc, n) for n in ES_FILES.get(cc, [])]
+    # worldwide sport guides (beIN, DAZN, ...) when they exist
+    sport = [n for n in names if re.match(r"(BEIN|DAZN|SPORT|ESPN|SKYSPORT)", n)] if names else ["BEIN1"]
+    out += [("", n) for n in sport[:4]]
+    return out
+
+
 def build_sources(countries):
     srcs = []
     w, e = os.environ.get("EPG_WORLD", "").strip(), os.environ.get("EPG_EU", "").strip()
@@ -266,11 +291,8 @@ def build_sources(countries):
     if e:
         srcs.append(Source("paidE", "Paid guide (EU)", e, paid=True))
     free = []
-    for cc in countries:
-        for f in ES_FILES.get(cc, []):
-            free.append(Source(f"es:{f}", f"epgshare01 {f}", ES.format(f), cc if len(cc) == 2 else ""))
-    for f in ("DAZN1", "BEIN1"):
-        free.append(Source(f"es:{f}", f"epgshare01 {f}", ES.format(f)))
+    for cc, f in epgshare_files(countries):
+        free.append(Source(f"es:{f}", f"epgshare01 {f}", ES.format(f), cc if len(cc) == 2 else ""))
     for cc, path, url in globetv_files(countries):
         free.append(Source(f"gt:{path}", f"globetvapp {path}", url, cc if len(cc) == 2 else ""))
     seen = set()
@@ -509,6 +531,8 @@ def main():
         raise SystemExit("the playlist returned almost no channels – nothing published")
     pl_sig = hashlib.sha1(json.dumps([(c["sid"], c["name"], c["tvg"], c["cat"]) for c in chans]).encode()).hexdigest()
     countries, ccount = detect_countries(chans)
+    if test and not countries:
+        countries = ["GB"]
     log(f"countries with {COUNTRY_MIN}+ channels: {', '.join(countries[:30])}")
 
     # 2. sources
@@ -605,6 +629,12 @@ def main():
     log(f"guide for {covered:,} of {len(chans):,} channels ({100.0 * covered / len(chans):.1f}%) – "
         f"by id {how_count['id']:,}, name {how_count['name']:,}, fuzzy {how_count['fuzzy']:,}, events {how_count['event']:,}")
     total_progs = sum(len(v) for v in progs.values())
+    # a sudden collapse (a guide or the playlist failing) is never published: everyone keeps the last good guide
+    if last.get("covered") and covered < 0.6 * last["covered"] and last.get("feed") == feed_id:
+        msg = f"only {covered:,} channels have a guide now (last version: {last['covered']:,}) – not published, the last good guide stays"
+        log(msg)
+        summary("Not published: " + msg)
+        raise SystemExit(1)
 
     # 7. files: full + changes since the last version
     version = now.strftime("%Y%m%d%H%M")
@@ -653,7 +683,7 @@ def main():
 
     # 8. remember for next time (only after a successful publish)
     prev_file.write_bytes(pickle.dumps({"feed": feed_id, "version": version, "progs": progs}, protocol=5))
-    (STATE / "last.json").write_text(json.dumps({"sig": sig_now, "version": version, "feed": feed_id}))
+    (STATE / "last.json").write_text(json.dumps({"sig": sig_now, "version": version, "feed": feed_id, "covered": covered}))
     summary(f"Version **{version}** published · guide for **{covered:,} of {len(chans):,}** channels "
             f"({manifest['coverage']}%) · {total_progs:,} programmes · full {files['full']['size'] / 1e6:.1f} MB"
             + (f" · changes {files['delta']['size'] / 1e6:.1f} MB" if files.get("delta") else "") + f" · {int(time.time() - T0)} s")
