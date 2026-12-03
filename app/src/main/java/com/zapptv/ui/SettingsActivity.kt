@@ -35,7 +35,7 @@ class SettingsActivity : BaseActivity() {
      */
     private class SItem(val title: String, val value: () -> String = { "" }, val help: () -> String = { "" }, val toggle: (() -> Boolean)? = null,
                         /** value rows that mean "switched on" are highlighted exactly like an ON switch */
-                        val lit: (() -> Boolean)? = null, val action: () -> Unit)
+                        val lit: (() -> Boolean)? = null, val good: Boolean = false, val action: () -> Unit)
     private fun toggle(title: String, help: String, get: () -> Boolean, set: (Boolean) -> Unit, after: (() -> Unit)? = null) =
         SItem(title, { "" }, { help }, get) { set(!get()); refresh(); after?.invoke() }
 
@@ -154,7 +154,7 @@ class SettingsActivity : BaseActivity() {
             if (sameSection) {
                 // same section with rows added / removed (e.g. a second update time): repaint in place and stay on the
                 // row you changed – never jump to another section
-                holdSectionUntil = System.currentTimeMillis() + 800
+                if (!secView.hasFocus()) holdSectionUntil = System.currentTimeMillis() + 800
                 val common = minOf(oldSize, newItems.size)
                 itemAdapter.notifyItemRangeChanged(0, common)
                 if (newItems.size > oldSize) itemAdapter.notifyItemRangeInserted(oldSize, newItems.size - oldSize)
@@ -176,6 +176,12 @@ class SettingsActivity : BaseActivity() {
                 if (itemsView.hasFocus()) itemsView.post { itemsView.getChildAt(0)?.requestFocus() }
             }
             shownSection = i
+            // you moved on while this section was being built: show the one you are on now
+            secView.focusedChild?.let { f ->
+                val id = order.getOrNull(secView.getChildAdapterPosition(f))
+                if (id != null && id != i && id == section) showSection(id)
+                else if (id != null && id != i && System.currentTimeMillis() > holdSectionUntil) showSection(id)
+            }
         }
     }
 
@@ -347,8 +353,14 @@ class SettingsActivity : BaseActivity() {
                     else -> "The guide that comes with your playlist login (default)."
                 }
             }) { guideModeDialog() })
-            if (mode == Prefs.GUIDE_CLOUD) add(SItem("Cloud Guide Key", { if (com.zapptv.epg.CloudGuide.validKey(Prefs.cloudKey)) "Set" else "Not Set" },
-                { "The key your group uses. Export Everything passes it to your other boxes." }) { enterCloudKey(false) })
+            if (mode == Prefs.GUIDE_CLOUD) add(SItem("Cloud Guide Key", {
+                    when {
+                        !com.zapptv.epg.CloudGuide.validKey(Prefs.cloudKey) -> "Not Set"
+                        com.zapptv.epg.CloudGuide.hasRecent(this@SettingsActivity) -> "Active"
+                        else -> "Set"
+                    }
+                }, { "The key your group uses. Export Everything passes it to your other boxes." },
+                lit = { com.zapptv.epg.CloudGuide.validKey(Prefs.cloudKey) && com.zapptv.epg.CloudGuide.hasRecent(this@SettingsActivity) }, good = true) { enterCloudKey(false) })
             add(SItem("Update TV Guide Now", { val s = EpgImporter.state.value; if (s.running) "Updating…" else "" }, {
                 val s = EpgImporter.state.value
                 if (s.error.isNotEmpty()) "Last run: ${s.stage} – ${s.error.take(120)}"
@@ -477,11 +489,16 @@ class SettingsActivity : BaseActivity() {
 
     /** the three guide sources: the server's own guide (default), your own links, or the Zapp Cloud Guide */
     private fun guideModeDialog() {
-        val items = listOf("My provider – the guide that comes with your playlist (default)",
-            "My own links – guide links and free country guides you add", "Zapp Cloud Guide – ready-made in the cloud, updates in seconds")
-        Dialogs.choose(this, "TV Guide source", items, Prefs.epgMode) { m ->
-            if (m == Prefs.epgMode) return@choose
-            if (m == Prefs.GUIDE_CLOUD && !com.zapptv.epg.CloudGuide.validKey(Prefs.cloudKey)) { enterCloudKey(true); return@choose }
+        val cur = Prefs.epgMode
+        fun row(i: Int, title: String, sub: String) =
+            Dialogs.Row(title, sub, badge = if (i == cur) "Active" else "", badgeStyle = Dialogs.BADGE_PRIMARY)
+        val rows = listOf(
+            row(Prefs.GUIDE_PROVIDER, "My Provider", "The guide that comes with your playlist"),
+            row(Prefs.GUIDE_OWN, "My Own Links", "Guide links and country guides you add"),
+            row(Prefs.GUIDE_CLOUD, "Zapp Cloud Guide", "Ready-made in the cloud · updates in seconds"))
+        Dialogs.rich(this, "TV Guide Source", rows, focus = cur) { m ->
+            if (m == Prefs.epgMode) return@rich
+            if (m == Prefs.GUIDE_CLOUD && !com.zapptv.epg.CloudGuide.validKey(Prefs.cloudKey)) { enterCloudKey(true); return@rich }
             setGuideMode(m)
         }
     }
@@ -616,7 +633,8 @@ class SettingsActivity : BaseActivity() {
         private fun paint(row: View, it: SItem) {
             val v = row.findViewById<TextView>(R.id.count)
             val focused = row.hasFocus() || row.isFocused
-            val accent = attrColor(R.attr.zAccent)
+            // "good" rows (a key that works) show green when on; everything else uses the theme colour
+            val accent = if (it.good) 0xFF1FA463.toInt() else attrColor(R.attr.zAccent)
             val t = it.toggle
             val lit = it.lit
             if (t != null || lit != null) {
