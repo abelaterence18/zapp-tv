@@ -62,6 +62,36 @@ _add("AF", "afr", "africa")
 _add("LAT", "latino", "latin", "lat")
 _add("EXYU", "exyu", "ex yu", "yu")
 _add("CY", "cy", "cyp", "cyprus")
+_add("TH", "th", "tha", "thailand", "thai")
+_add("PH", "ph", "phl", "philippines", "philipines", "pinoy")
+_add("ID", "indonesia", "indo")
+_add("JP", "jp", "jpn", "japan")
+_add("IL", "il", "isr", "israel", "hebrew")
+_add("VN", "vn", "vie", "vietnam")
+_add("KR", "kr", "kor", "korea")
+_add("CN", "cn", "chn", "china", "chinese")
+_add("HK", "hk", "hong kong")
+_add("TW", "tw", "taiwan")
+_add("MY", "my", "malaysia")
+_add("SG", "sg", "singapore")
+_add("BD", "bd", "bangladesh", "bangla")
+_add("LK", "lk", "sri lanka")
+_add("NG", "ng", "nigeria")
+_add("KE", "ke", "kenya")
+_add("GH", "gh", "ghana")
+_add("EG", "eg", "egypt")
+_add("MK", "mk", "macedonia")
+_add("ME", "montenegro")
+_add("LT", "lt", "lithuania")
+_add("LV", "lv", "latvia")
+_add("EE", "ee", "estonia")
+_add("IS", "iceland")
+_add("LU", "lu", "luxembourg")
+_add("CL", "cl", "chile")
+_add("CO", "co", "colombia")
+_add("PE", "pe", "peru")
+_add("VE", "ve", "venezuela")
+_add("DO", "dominican")
 
 QUALITY = {
     "hd", "fhd", "uhd", "sd", "hq", "lq", "4k", "8k", "hevc", "h265", "h264", "x265", "1080p", "1080", "720p", "720",
@@ -108,12 +138,21 @@ def split_country(raw, hint=""):
             if rest.strip():
                 return c, rest
     sp = lead.find(" ")
-    if 2 <= sp <= 3:
+    # "UK Sky Sports": only when the rest is written in normal case (in an all-capitals name "AL JAZEERA" is no country)
+    if 2 <= sp <= 3 and any(ch.islower() for ch in lead[sp + 1:]):
         code = lead[:sp]
         if code.isupper():
             c = country_of(code)
             if c:
                 return c, lead[sp + 1:]
+    # a short label that is not a country ("RK:", "PRIME:", "AT&T:", "TUBI |"): the provider's own tag – dropped,
+    # and the country is then taken from the rest of the name or the folder
+    if 1 <= sep <= 12:
+        tag = lead[:sep].strip()
+        rest = lead[sep + 1:].lstrip("".join(SEP_CHARS) + " |])")
+        if tag and rest.strip() and re.fullmatch(r"[A-Z0-9&+.\- ]{1,12}", tag) and len(rest.strip()) >= 2:
+            c2, r2 = split_country(rest, hint)
+            return c2, r2
     m = _SUFFIX.search(s)
     if m:
         c = country_of(m.group(1))
