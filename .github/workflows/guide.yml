@@ -1,0 +1,74 @@
+name: Cloud Guide
+
+# Builds the Zapp Cloud Guide a few times a day (times in UTC: 05:35, 11:35, 17:35, 23:35 Malta in winter).
+# A run where neither the playlist nor any guide changed ends in about a minute without publishing.
+on:
+  schedule:
+    - cron: '35 4,10,16,22 * * *'
+  workflow_dispatch:
+    inputs:
+      force:
+        description: 'Rebuild even if nothing changed (also downloads the paid guides again)'
+        type: boolean
+        default: false
+  push:
+    branches: [main]
+    paths: ['guide/**', '.github/workflows/guide.yml']
+
+permissions:
+  contents: write
+
+concurrency:
+  group: cloud-guide
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install
+        run: pip install --quiet lxml cryptography requests
+
+      - name: Restore last state (downloaded guides, last version)
+        uses: actions/cache/restore@v4
+        with:
+          path: guide-state
+          key: guide-state-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: guide-state-
+
+      - name: Build and publish
+        env:
+          PLAYLIST_URL: ${{ secrets.PLAYLIST_URL }}
+          EPG_WORLD: ${{ secrets.EPG_WORLD }}
+          EPG_EU: ${{ secrets.EPG_EU }}
+          GUIDE_KEY: ${{ secrets.GUIDE_KEY }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          FORCE: ${{ github.event.inputs.force || (github.event_name == 'push' && 'true') || 'false' }}
+          GUIDE_STATE: guide-state
+        run: python guide/build.py
+
+      - name: Save state
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: guide-state
+          key: guide-state-${{ github.run_id }}-${{ github.run_attempt }}
+
+      # GitHub pauses scheduled jobs in a repository without commits for 60 days: a tiny commit every 40 days prevents it
+      - name: Keep the schedule alive
+        if: github.event_name == 'schedule'
+        run: |
+          f=guide/.keepalive
+          last=$(git log -1 --format=%ct -- "$f" 2>/dev/null || echo 0)
+          if [ $(( $(date +%s) - ${last:-0} )) -gt $(( 40 * 86400 )) ]; then
+            date -u +%FT%TZ > "$f"
+            git config user.name zapp-guide; git config user.email zapp-guide@users.noreply.github.com
+            git add "$f"; git commit -q -m "keep the guide schedule alive"; git push -q || true
+          fi

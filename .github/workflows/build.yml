@@ -3,6 +3,8 @@ name: Build APK
 on:
   push:
     branches: [main]
+    # the Cloud Guide builder lives in the same repository: changing it never makes a new app version
+    paths-ignore: ['guide/**', '.github/workflows/guide.yml']
   workflow_dispatch:
 
 permissions:
