@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <item name="zapLogo" type="id" />
+    <item name="zapName" type="id" />
+    <item name="zapState" type="id" />
+</resources>

@@ -244,6 +244,9 @@ object PlayerHub {
         if (v != null) v.player = p
     }
 
+    /** Live TV: a new channel's first picture is on screen (also after a reconnect / new decoder) */
+    @Volatile var onFrame: (() -> Unit)? = null
+
     /** the stream showed a picture before: a return with sound only is not accepted */
     private var hadVideo = false
     private var noVideoSince = 0L
@@ -288,7 +291,7 @@ object PlayerHub {
     private fun hasVideo(p: ExoPlayer) = try { p.currentTracks.isTypeSelected(C.TRACK_TYPE_VIDEO) } catch (_: Exception) { false }
 
     private val listener = object : Player.Listener {
-        override fun onRenderedFirstFrame() { frameSeen = true }
+        override fun onRenderedFirstFrame() { frameSeen = true; onFrame?.invoke() }
 
         override fun onPlaybackStateChanged(state: Int) {
             when (state) {

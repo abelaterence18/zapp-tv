@@ -244,6 +244,8 @@ class LiveActivity : BaseActivity() {
     }
 
     override fun onStart() {
+        // the first real picture of the channel removes its card at once
+        PlayerHub.onFrame = { root.post { hideZapCard() } }
         super.onStart()
         warmConnections()
         PlayerHub.claim(this)
@@ -284,6 +286,7 @@ class LiveActivity : BaseActivity() {
     }
 
     override fun onStop() {
+        PlayerHub.onFrame = null
         com.zapptv.player.FrameRate.reset(this)
         super.onStop()
         PlayerHub.stopIfOwner(this)
@@ -473,9 +476,59 @@ class LiveActivity : BaseActivity() {
         }
     }
 
+    // ------------------------------------------------------------------ zap card
+    // Switching to a channel that does not start must never leave the previous channel's picture on screen: after
+    // 1.2 s without a picture the new channel's card (logo, name, "Connecting…") covers the video, and if the channel
+    // fails it says so (the full offline page follows in full screen). The first real picture removes it.
+    private var zapCard: View? = null
+    private var zapWaiting = false
+    private val showZapCard = Runnable { if (zapWaiting) zapCardView().show(true) }
+
+    private fun zapCardView(): View {
+        zapCard?.let { return it }
+        val box = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.VERTICAL; gravity = android.view.Gravity.CENTER
+            setBackgroundColor(0xF2070B14.toInt()); visibility = View.GONE; isClickable = false; isFocusable = false
+        }
+        val logo = android.widget.ImageView(this).apply { id = R.id.zapLogo; scaleType = android.widget.ImageView.ScaleType.FIT_CENTER }
+        box.addView(logo, android.widget.LinearLayout.LayoutParams(dp(120), dp(72)))
+        val name = TextView(this).apply { id = R.id.zapName; setTextColor(0xFFFFFFFF.toInt()); textSize = 18f; setTypeface(null, android.graphics.Typeface.BOLD); gravity = android.view.Gravity.CENTER; maxLines = 2 }
+        box.addView(name, android.widget.LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(12) })
+        val st = TextView(this).apply { id = R.id.zapState; setTextColor(0xB3FFFFFF.toInt()); textSize = 14f; gravity = android.view.Gravity.CENTER }
+        box.addView(st, android.widget.LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(6) })
+        // inside the player's own overlay layer: it follows the picture everywhere (full screen and the small preview)
+        playerView.overlayFrameLayout?.addView(box, android.widget.FrameLayout.LayoutParams(-1, -1))
+        zapCard = box
+        return box
+    }
+
+    private fun armZapCard(ch: LiveChannel) {
+        zapWaiting = true
+        val v = zapCardView()
+        v.findViewById<android.widget.ImageView>(R.id.zapLogo).load(ch.logo.ifEmpty { null }) { crossfade(false); error(R.drawable.ic_tv) }
+        v.findViewById<TextView>(R.id.zapName).text = ch.name
+        v.findViewById<TextView>(R.id.zapState).text = "Connecting…"
+        v.findViewById<TextView>(R.id.zapState).setTextColor(0xB3FFFFFF.toInt())
+        root.removeCallbacks(showZapCard)
+        root.postDelayed(showZapCard, 1200)
+    }
+
+    private fun hideZapCard() {
+        zapWaiting = false
+        root.removeCallbacks(showZapCard)
+        zapCard?.show(false)
+    }
+
     private fun renderStatus(s: PStatus) {
         if (s.state == PStatus.ENDED) { if (tsStart > 0) goLive(); return }
-        val offline = (s.state == PStatus.ERROR || (s.state == PStatus.RECONNECTING && s.attempt >= 3)) && (mode == FULL || mode == OVERLAY) && playing != null
+        // a radio channel (sound only) never brings a picture: playing is enough
+        if (s.state == PStatus.PLAYING && zapWaiting && !PlayerHub.player().currentTracks.isTypeSelected(androidx.media3.common.C.TRACK_TYPE_VIDEO)) hideZapCard()
+        // a channel that never showed a picture since you switched to it and fails: say so at once
+        if (zapWaiting && (s.state == PStatus.ERROR || s.state == PStatus.RECONNECTING)) {
+            zapCardView().show(true)
+            zapCard?.findViewById<TextView>(R.id.zapState)?.apply { text = "Channel not available right now · trying again"; setTextColor(0xFFFF8A80.toInt()) }
+        }
+        val offline = (s.state == PStatus.ERROR || (s.state == PStatus.RECONNECTING && (s.attempt >= 3 || (zapWaiting && s.attempt >= 2)))) && (mode == FULL || mode == OVERLAY) && playing != null
         setOffline(offline, s)
         if (offline) { statusBox.show(false); return }
         when (s.state) {
@@ -825,6 +878,8 @@ class LiveActivity : BaseActivity() {
     // ------------------------------------------------------------------ playback & zapping
     private fun play(ch: LiveChannel, context: String) {
         stopTimeshiftUi()
+        // a different channel: the last picture stays only for a moment (a normal zap), then the channel's own card
+        if (playing?.streamId != ch.streamId) armZapCard(ch)
         playing = ch
         zapTarget = null
         playCat = context
