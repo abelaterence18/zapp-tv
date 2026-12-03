@@ -77,6 +77,8 @@ object Prefs {
     var epgNeededHash: String get() = s("epgNeedHash", ""); set(v) = sp.edit().putString("epgNeedHash", v).apply()
     var epgLastUpdated: Long get() = l("epgLast", 0); set(v) = sp.edit().putLong("epgLast", v).apply()
     var epgDays: Int get() = i("epgDays", 3); set(v) = sp.edit().putInt("epgDays", v).apply()
+    /** Zapp Cloud Guide key ("ZAPP-XXXXX-…"); empty = off. Travels with "Export Everything". */
+    var cloudKey: String get() = s("cloudKey", ""); set(v) = sp.edit().putString("cloudKey", v).apply()
 
     // subtitles
     var subsAuto: Boolean get() = b("subsAuto", true); set(v) = sp.edit().putBoolean("subsAuto", v).apply()

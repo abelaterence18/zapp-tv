@@ -167,6 +167,7 @@ object EpgMatcher {
 
     /** After a playlist refresh, or when settings change: match using the programmes already stored. */
     suspend fun matchPlaylist(pid: Long) {
+        if (CloudGuide.enabled && pid in CloudGuide.pids()) { CloudGuide.applyMapping(Repo.appCtx, pid); return }
         if (Repo.db.epg().channelCount() == 0) return
         candidates.clear()
         // the pick already prefers guides that have programmes, so no second pass is needed here
@@ -183,6 +184,8 @@ object EpgMatcher {
     }
 
     private suspend fun match(pid: Long, lazyIdx: LazyIdx, withProgs: Set<String>, guideIds: GuideIds, onRows: ((Int) -> Unit)? = null): Set<String> {
+        // a playlist covered by the Zapp Cloud Guide is already linked by it (re-applied here after a playlist refresh)
+        if (CloudGuide.enabled && pid in CloudGuide.pids()) { CloudGuide.applyMapping(Repo.appCtx, pid); return emptySet() }
         val db = Repo.db
         val overrides = db.user().overrides(pid).associate { it.streamId to it.epgId }
         val catNames = db.categories().list(pid, Kind.LIVE).associate { it.catId to it.name }

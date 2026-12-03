@@ -337,6 +337,9 @@ class SettingsActivity : BaseActivity() {
         )
 
         4 -> listOf(
+            SItem("Zapp Cloud Guide", { if (com.zapptv.epg.CloudGuide.enabled) "On" else "Off" },
+                { if (com.zapptv.epg.CloudGuide.enabled) com.zapptv.epg.CloudGuide.statusLine(this) else "The whole guide, prepared in the cloud: updates in seconds. Needs your group's key." },
+                lit = { com.zapptv.epg.CloudGuide.enabled }) { cloudGuideDialog() },
             SItem("Update TV Guide Now", { val s = EpgImporter.state.value; if (s.running) "Updating…" else "" }, {
                 val s = EpgImporter.state.value
                 if (s.error.isNotEmpty()) "Last run: ${s.stage} – ${s.error.take(120)}" else "Only guides that changed are read again – a repeat update takes seconds."
@@ -440,7 +443,8 @@ class SettingsActivity : BaseActivity() {
                 val u = java.io.File(filesDir, "last_update.txt").takeIf { it.exists() }?.readText().orEmpty()
                 val crash = if (f.exists()) f.readText().take(3000) else "No errors recorded."
                 val b = androidx.appcompat.app.AlertDialog.Builder(this).setTitle(if (f.exists()) "Last error" else "Diagnostics")
-                    .setMessage(crash + if (u.isNotEmpty()) "\n\n— Last update —\n$u" else "")
+                    .setMessage(crash + (if (u.isNotEmpty()) "\n\n— Last update —\n$u" else "") +
+                        "\n\n— Zapp Cloud Guide —\n" + com.zapptv.epg.CloudGuide.statusLine(this))
                     .setPositiveButton("Close", null)
                 if (f.exists()) b.setNegativeButton("Clear") { _, _ -> f.delete(); refresh() }
                 b.show()
@@ -453,6 +457,24 @@ class SettingsActivity : BaseActivity() {
     }
 
     private fun hhmm(m: Int) = String.format("%02d:%02d", m / 60, m % 60)
+
+    private fun cloudGuideDialog() {
+        fun enterKey() {
+            Dialogs.input(this, "Zapp Cloud Guide key", Prefs.cloudKey, hint = "ZAPP-XXXXX-XXXXX-XXXXX-XXXXX") { k ->
+                if (!com.zapptv.epg.CloudGuide.validKey(k)) { toast("That key is not complete – it has 4 groups of 5 after ZAPP"); return@input }
+                Prefs.cloudKey = k.trim().uppercase()
+                refresh()
+                Dialogs.confirm(this, "Zapp Cloud Guide on", "Get the guide now? It takes seconds.", "Update") {
+                    RefreshUi.run(this, playlist = false, guide = true)
+                }
+            }
+        }
+        if (!com.zapptv.epg.CloudGuide.enabled) { enterKey(); return }
+        Dialogs.choose(this, "Zapp Cloud Guide", listOf("Change key", "Turn off (use my own guide sources)")) { i ->
+            if (i == 0) enterKey()
+            else { Prefs.cloudKey = ""; com.zapptv.core.Prefs.setSig(0, "cloudpids", ""); refresh(); askEpgUpdate() }
+        }
+    }
 
     private fun askEpgUpdate() {
         Dialogs.confirm(this, "Update TV Guide now?", "Download the guide with the new settings.", "Update") {

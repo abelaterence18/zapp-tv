@@ -51,7 +51,7 @@ object EpgImporter {
     @Volatile private var readBytes = 0L
     /** 0..1 over the whole guide update (download, channels, programmes, finish); only ever grows */
     @Volatile var overall = 0f
-    private fun bump(v: Float) { if (v > overall) overall = v.coerceAtMost(1f) }
+    internal fun bump(v: Float) { if (v > overall) overall = v.coerceAtMost(1f) }
 
     private class Counting(i: InputStream, val onRead: (Int) -> Unit) : java.io.FilterInputStream(i) {
         override fun read(): Int = super.read().also { if (it >= 0) onRead(1) }
@@ -84,11 +84,55 @@ object EpgImporter {
         Prefs.resumeEpg = true
         runningSince = System.currentTimeMillis()
         try {
-            val r = importAllInner(ctx, force)
+            val r = importWithCloud(ctx, force)
             overall = 1f
             Prefs.resumeEpg = false   // not reached when the updater is stopped mid-way: the next start continues
             r
         } finally { runningSince = 0L }
+    }
+
+    /** true while the Zapp Cloud Guide covers every playlist: the normal guide sources are not downloaded at all */
+    private suspend fun cloudCoversAll(ctx: Context): Boolean {
+        if (!CloudGuide.enabled || !CloudGuide.hasRecent(ctx)) return false
+        val c = CloudGuide.pids()
+        return c.isNotEmpty() && Repo.db.playlists().all().all { it.id in c }
+    }
+
+    /**
+     * Zapp Cloud Guide first (seconds); the normal update only for playlists it does not cover, or when the cloud guide
+     * cannot be used and the one saved is more than 36 hours old (so a short outage never costs a slow update).
+     */
+    private suspend fun importWithCloud(ctx: Context, force: Boolean): Result<Int> {
+        if (!CloudGuide.enabled) return importAllInner(ctx, force)
+        val t0 = System.currentTimeMillis()
+        var covered: Set<Long> = emptySet()
+        try {
+            lock.withLock {
+                covered = CloudGuide.update(ctx, force) { f, msg -> bump(0.9f * f); _state.value = EpgState(true, msg) }
+            }
+            EpgRepo.clearCache()
+            Prefs.epgLastUpdated = System.currentTimeMillis()
+            val st = CloudGuide.status(ctx)
+            report = "Cloud Guide ${st?.mode ?: ""} ${st?.version ?: ""} • ${secs(System.currentTimeMillis() - t0)}" +
+                (if ((st?.bytes ?: 0) > 0) " • ${"%.1f".format(st!!.bytes / 1e6)} MB" else "")
+        } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            if (CloudGuide.hasRecent(ctx)) {
+                // the saved cloud guide is recent: it stays, nothing slow happens now
+                _state.value = EpgState(false, "TV Guide kept (Cloud Guide: ${e.message})", "", System.currentTimeMillis())
+                return Result.success(0)
+            }
+            Prefs.setSig(0, "cloudpids", "")
+            return importAllInner(ctx, force)
+        }
+        val all = Repo.db.playlists().all()
+        val rest = all.filter { it.id !in covered }
+        if (rest.isEmpty() || EpgSources.resolve().isEmpty()) {
+            _state.value = EpgState(false, "TV Guide is up to date (Cloud)", "", System.currentTimeMillis())
+            return Result.success(0)
+        }
+        // other playlists (another provider): their guide comes from your normal sources, the cloud playlists are left alone
+        return importAllInner(ctx, force)
     }
 
     private suspend fun importAllInner(ctx: Context, force: Boolean): Result<Int> = withContext(com.zapptv.core.Bg.io) {
@@ -219,7 +263,7 @@ object EpgImporter {
                 t = System.currentTimeMillis()
                 if (full || tidyDue) {
                     _state.value = EpgState(true, "Tidying up the guide…")
-                    val stale = db.epg().channelsWithProgrammes().filter { it !in needed }
+                    val stale = db.epg().channelsWithProgrammes().filter { it !in needed && !it.startsWith(CloudGuide.PREFIX) }
                     for (part in stale.chunked(300)) {
                         db.withTransaction { for (c in part) { db.epg().deleteChannel(c); newProgIdx.remove(c) } }
                         kotlinx.coroutines.delay(com.zapptv.core.Bg.breather)
@@ -266,6 +310,10 @@ object EpgImporter {
     @Volatile private var dlMs = 0L
     private var tDl = 0L; private var tChannels = 0L; private var tMatch = 0L; private var tProgs = 0L; private var tTidy = 0L
     fun secs(ms: Long): String { val s = (ms + 500) / 1000; return if (s >= 60) "${s / 60} min ${s % 60} s" else "$s s" }
+
+    internal fun loadProgIdxIn(dir: File) = loadProgIdx(dir)
+    internal fun saveProgIdxIn(dir: File, m: Map<String, LongArray>, keepFromSec: Long) = saveProgIdx(dir, m, keepFromSec)
+    internal suspend fun purgeHistory(t: Long) = purgeChunked(t)
 
     /** History older than 3 days goes, in 2-hour slices (each one quick, so the app can read in between). */
     private suspend fun purgeChunked(t: Long) {
@@ -377,7 +425,7 @@ object EpgImporter {
         return ((r.start / 1000) shl 32) or (h.toLong() and 0xffffffffL)
     }
 
-    private class Stats {
+    internal class Stats {
         val channels = java.util.concurrent.atomic.AtomicInteger(); val changed = java.util.concurrent.atomic.AtomicInteger()
         val rows = java.util.concurrent.atomic.AtomicInteger(); val written = java.util.concurrent.atomic.AtomicInteger()
     }
@@ -388,7 +436,7 @@ object EpgImporter {
      * schedule are removed. Programmes that simply ended (providers drop them from the file) cost nothing –
      * the stored history stays for catch-up. That is most of the "changes" of a normal update.
      */
-    private class Writer(val stats: Stats, val oldIdx: Map<String, LongArray>, val newIdx: MutableMap<String, LongArray>) {
+    internal class Writer(val stats: Stats, val oldIdx: Map<String, LongArray>, val newIdx: MutableMap<String, LongArray>) {
         private val m = Mutex()
         private val pend = ArrayList<Triple<String, Long, List<EpgProgramme>>>()
         private var n = 0
@@ -573,6 +621,7 @@ object EpgImporter {
 
     suspend fun prefetchLocal(ctx: Context) = withContext(com.zapptv.core.Bg.io) {
         try {
+            if (cloudCoversAll(ctx)) return@withContext
             val dir = File(ctx.filesDir, "epgcache").apply { mkdirs() }
             val srcs = EpgSources.resolve()
             if (srcs.isEmpty()) return@withContext

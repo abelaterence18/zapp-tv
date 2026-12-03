@@ -198,7 +198,8 @@ class HomeActivity : BaseActivity() {
 
     /** e.g. "Updated today at 04:02 • TV Guide today at 04:03 • Next update today at 17:00" */
     private fun statusIdle(): String {
-        val g = if (Prefs.epgLastUpdated > 0) "  •  TV Guide ${Fmt.whenAt(Prefs.epgLastUpdated)}" else ""
+        val cloud = com.zapptv.epg.CloudGuide.enabled && com.zapptv.epg.CloudGuide.hasRecent(this)
+        val g = if (Prefs.epgLastUpdated > 0) "  •  TV Guide ${Fmt.whenAt(Prefs.epgLastUpdated)}" + (if (cloud) " (Cloud)" else "") else ""
         val n = if (nextUpdateAt > System.currentTimeMillis()) "  •  Next update ${Fmt.whenAt(nextUpdateAt)}" else ""
         return "Updated $lastUpdatedText$g$n"
     }
