@@ -100,12 +100,16 @@ object CloudGuide {
     // ------------------------------------------------------------------ update
     class CloudError(msg: String) : Exception(msg)
 
+    /** how long each step of the last update took (Error Report), e.g. "download 4 s, save 38 s, links 3 s" */
+    @Volatile var lastSteps = ""
+
     /**
      * Brings the cloud guide up to date. Returns the playlists it covers.
      * Throws CloudError with a short, readable reason when the cloud guide cannot be used.
      */
     suspend fun update(ctx: Context, force: Boolean, onProgress: (Float, String) -> Unit): Set<Long> {
         val code = Prefs.cloudKey
+        val t0 = System.currentTimeMillis()
         val (aes, feed) = material(code)
         val st = loadState(ctx)
         val keyTag = hex(sha256(normKey(code).toByteArray())).take(12)
@@ -116,9 +120,12 @@ object CloudGuide {
             // which of your playlists this guide belongs to (the same server)
             val want = man.optString("host")
             val pls = Repo.db.playlists().all()
-            val mine = pls.filter { hostHash(hostOf(it)) == want }.map { it.id }.toSet()
-            if (mine.isEmpty()) throw CloudError("This key's guide is for a different playlist")
-            Prefs.setSig(0, "cloudpids", mine.joinToString(","))
+            val sameServer = pls.filter { hostHash(hostOf(it)) == want }.map { it.id }.toSet()
+            val known = Prefs.sig(0, "cloudpids").split(',').mapNotNull { it.toLongOrNull() }.toSet()
+            // the old guide is removed only when the cloud guide is known to cover every playlist
+            val wipeOld = pls.isNotEmpty() && pls.all { it.id in sameServer || it.id in known }
+            var mine: Set<Long>
+            lastSteps = ""
             val version = man.optString("version")
             val have = st.optString("version")
             val db = Repo.db
@@ -134,13 +141,17 @@ object CloudGuide {
                 onProgress(0.05f, if (useDelta) "Downloading the guide changes…" else "Downloading the guide…")
                 download(feed, name, spec.getLong("size"), spec.getString("sha256"), tmp) { f -> onProgress(0.05f + 0.25f * f, if (useDelta) "Downloading the guide changes…" else "Downloading the guide…") }
                 bytes = tmp.length()
+                val tDl = System.currentTimeMillis()
                 onProgress(0.3f, "Saving the guide…")
-                try { apply(ctx, tmp, aes, feed, name, useDelta, have, mine) { f -> onProgress(0.3f + 0.65f * f, "Saving the guide…") } }
+                try { mine = apply(ctx, tmp, aes, feed, name, useDelta, have, pls.map { it.id }.toSet(), sameServer, wipeOld) { f -> onProgress(0.3f + 0.65f * f, "Saving the guide…") } }
                 finally { tmp.delete() }
+                lastSteps = "download ${EpgImporter.secs(tDl - t0)}, " + lastSteps
             } else {
                 // same version: only the links (a playlist refresh may have added channels)
-                for (pid in mine) applyMapping(ctx, pid)
+                mine = linkAll(ctx, pls.map { it.id }.toSet(), sameServer)
             }
+            if (mine.isEmpty()) throw CloudError("This key's guide does not fit your playlist")
+            Prefs.setSig(0, "cloudpids", mine.joinToString(","))
             st.put("version", version); st.put("at", System.currentTimeMillis())
             st.put("coverage", man.optDouble("coverage", 0.0)); st.put("channels", man.optInt("channels")); st.put("covered", man.optInt("covered"))
             st.put("mode", mode); st.put("bytes", bytes); st.put("err", ""); st.put("errAt", 0)
@@ -240,8 +251,40 @@ object CloudGuide {
     private fun mapFile(ctx: Context) = File(dir(ctx), "mapping.txt")
 
     private suspend fun apply(ctx: Context, f: File, aes: ByteArray, feed: String, name: String, delta: Boolean, base: String,
-                              pids: Set<Long>, onFrac: (Float) -> Unit) {
+                              pids: Set<Long>, sameServer: Set<Long>, wipeOld: Boolean, onFrac: (Float) -> Unit): Set<Long> {
+        EpgImporter.fastWritesIn(true)
+        try { return applyInner(ctx, f, aes, feed, name, delta, base, pids, sameServer, wipeOld, onFrac) } finally { EpgImporter.fastWritesIn(false) }
+    }
+
+    /** the guide's channels link to your playlists; a playlist counts as covered when it is on the guide's server or at
+     *  least half of its channels were found */
+    private suspend fun linkAll(ctx: Context, pids: Set<Long>, sameServer: Set<Long>): Set<Long> {
+        val out = HashSet<Long>()
+        for (pid in pids) {
+            val (got, total) = applyMapping(ctx, pid)
+            if (pid in sameServer || (total > 0 && got * 2 >= total)) out.add(pid)
+        }
+        return out
+    }
+
+    private suspend fun applyInner(ctx: Context, f: File, aes: ByteArray, feed: String, name: String, delta: Boolean, base: String,
+                              pids: Set<Long>, sameServer: Set<Long>, wipeOld: Boolean, onFrac: (Float) -> Unit): Set<Long> {
         val db = Repo.db
+        val tStart = System.currentTimeMillis()
+        // first full guide on this box: the old guide is removed BEFORE saving (writing into a smaller table is much faster)
+        var tOld = 0L
+        if (!delta && wipeOld) {
+            val t = System.currentTimeMillis()
+            var gone = 0
+            while (true) {
+                val n = db.epg().deleteNonCloud(20_000)
+                gone += n
+                if (n < 20_000) break
+                kotlinx.coroutines.delay(minOf(com.zapptv.core.Bg.breather, 30L))
+            }
+            if (gone > 0) File(ctx.filesDir, "epgcache").listFiles()?.forEach { if (it.name == "progidx.bin" || it.name == "chanhash.bin") it.delete() }
+            tOld = System.currentTimeMillis() - t
+        }
         val now = System.currentTimeMillis()
         // everything in the file is saved (the cloud keeps it to a few days): "changes" files build on exactly that
         val to = Long.MAX_VALUE
@@ -271,13 +314,13 @@ object CloudGuide {
                 rows = ArrayList(256); curMin = Long.MAX_VALUE; cur = null
             }
             suspend fun flushDelta(force: Boolean) {
-                if (!force && ups.size + dels.values.sumOf { it.size } < com.zapptv.core.Bg.batchRows) return
+                if (!force && ups.size + dels.values.sumOf { it.size } < maxOf(com.zapptv.core.Bg.batchRows, 8000)) return
                 db.withTransaction {
                     for ((c, l) in dels) for (part in l.chunked(400)) db.epg().deleteStarts(c, part)
                     if (ups.isNotEmpty()) db.epg().insertProgrammes(ups)
                 }
                 ups.clear(); dels.clear()
-                kotlinx.coroutines.delay(com.zapptv.core.Bg.breather)
+                kotlinx.coroutines.delay(minOf(com.zapptv.core.Bg.breather, 30L))
             }
             mapTmp.bufferedWriter().use { mw ->
                 var n = 0
@@ -307,19 +350,18 @@ object CloudGuide {
             if (delta) flushDelta(true) else { flushChannel(); writer.commit() }
         }
         mapTmp.renameTo(mapFile(ctx))
+        val tSave = System.currentTimeMillis()
         onFrac(0.98f)
         // the channel links
-        for (pid in pids) applyMapping(ctx, pid)
+        val covered = linkAll(ctx, pids, sameServer)
+        val tLink = System.currentTimeMillis()
         // guide channels no longer in the cloud guide go (a full file lists all of them)
         if (!delta) {
-            val allCloud = db.playlists().all().all { it.id in pids }
-            val stale = db.epg().channelsWithProgrammes().filter { if (it.startsWith(PREFIX)) it !in keys else allCloud }
+            val stale = db.epg().channelsWithProgrammes().filter { it.startsWith(PREFIX) && it !in keys }
             for (part in stale.chunked(300)) {
                 db.withTransaction { for (c in part) db.epg().deleteChannel(c) }
                 kotlinx.coroutines.delay(com.zapptv.core.Bg.breather)
             }
-            // the normal guide's saved comparison data no longer matches what is stored: it starts clean if it is ever used again
-            if (allCloud && stale.any { !it.startsWith(PREFIX) }) File(ctx.filesDir, "epgcache").listFiles()?.forEach { if (it.name == "progidx.bin" || it.name == "chanhash.bin") it.delete() }
             EpgImporter.saveProgIdxIn(dirF, newIdx.filterKeys { it in keys }, (now - 30 * 3600_000L) / 1000)
         } else {
             // the comparison data is only kept for full files: changed channels compare with the database next time
@@ -327,12 +369,16 @@ object CloudGuide {
         }
         EpgImporter.purgeHistory(now - 72 * 3600_000L)
         Prefs.epgLastSources = "cloud"
+        val end = System.currentTimeMillis()
+        lastSteps = (if (tOld > 500) "old guide removed ${EpgImporter.secs(tOld)}, " else "") +
+            "save ${EpgImporter.secs(tSave - tStart - tOld)}, links ${EpgImporter.secs(tLink - tSave)}, tidy ${EpgImporter.secs(end - tLink)}"
+        return covered
     }
 
     /** links your channels to the cloud guide (by channel number, checked against the name; by name if the numbers differ) */
-    suspend fun applyMapping(ctx: Context, pid: Long) {
+    suspend fun applyMapping(ctx: Context, pid: Long): Pair<Int, Int> {
         val f = mapFile(ctx)
-        if (!f.exists()) return
+        if (!f.exists()) return 0 to 0
         val bySid = HashMap<String, Pair<String, String>>()
         val byName = HashMap<String, String?>()
         f.forEachLine { line ->
@@ -345,6 +391,7 @@ object CloudGuide {
         }
         val db = Repo.db
         var offset = 0
+        var linked = 0
         val changes = ArrayList<Pair<String, String>>()
         while (true) {
             val rows = db.live().lite(pid, 4000, offset)
@@ -356,13 +403,15 @@ object CloudGuide {
                     else -> byName[com.zapptv.core.Norm.searchKey(r.name)]
                 }
                 val want = if (key != null) PREFIX + key else ""
+                if (key != null) linked++
                 if (want != r.epgId) changes.add(r.streamId to want)
             }
             offset += rows.size
         }
-        for (part in changes.chunked(1000)) {
+        for (part in changes.chunked(4000)) {
             db.withTransaction { for ((s, e) in part) db.live().setEpg(pid, s, e) }
-            kotlinx.coroutines.delay(com.zapptv.core.Bg.breather)
+            kotlinx.coroutines.delay(minOf(com.zapptv.core.Bg.breather, 30L))
         }
+        return linked to offset
     }
 }

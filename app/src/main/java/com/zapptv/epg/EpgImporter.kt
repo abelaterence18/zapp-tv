@@ -114,7 +114,8 @@ object EpgImporter {
             Prefs.epgLastUpdated = System.currentTimeMillis()
             val st = CloudGuide.status(ctx)
             report = "Cloud Guide ${st?.mode ?: ""} ${st?.version ?: ""} • ${secs(System.currentTimeMillis() - t0)}" +
-                (if ((st?.bytes ?: 0) > 0) " • ${"%.1f".format(st!!.bytes / 1e6)} MB" else "")
+                (if ((st?.bytes ?: 0) > 0) " • ${"%.1f".format(st!!.bytes / 1e6)} MB" else "") +
+                (if (CloudGuide.lastSteps.isNotEmpty()) " (${CloudGuide.lastSteps})" else "")
         } catch (e: Exception) {
             if (e is kotlinx.coroutines.CancellationException) throw e
             if (CloudGuide.hasRecent(ctx)) {
@@ -558,6 +559,7 @@ object EpgImporter {
     }
 
     /** Fewer disk syncs while saving many programmes (checkpoint the write log rarely), normal again afterwards. */
+    internal fun fastWritesIn(on: Boolean) = fastWrites(on)
     private fun fastWrites(on: Boolean) {
         try {
             Repo.db.runInTransaction {

@@ -187,4 +187,6 @@ interface EpgDao {
     @Query("SELECT * FROM epg_programme WHERE start >= :from AND start <= :to AND stop > :minStop")
     suspend fun startingBetween(from: Long, to: Long, minStop: Long): List<EpgProgramme>
     @Query("SELECT DISTINCT channelId FROM epg_programme") suspend fun channelsWithProgrammes(): List<String>
+    /** the normal guide's programmes (everything that is not Zapp Cloud Guide), removed in slices */
+    @Query("DELETE FROM epg_programme WHERE rowid IN (SELECT rowid FROM epg_programme WHERE channelId NOT LIKE 'z|%' LIMIT :n)") suspend fun deleteNonCloud(n: Int): Int
 }
