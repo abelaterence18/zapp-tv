@@ -108,11 +108,11 @@ object PlayerHub {
                 else -> listOf(20_000, 60_000, 600, 2_500)                                       // quick start, deep cushion afterwards
             }
         }
-        val lc = DefaultLoadControl.Builder()
+        val lc = AdaptiveLoad(DefaultLoadControl.Builder()
             .setBufferDurationsMs(minB, maxB, playB, rebufB)
             .setPrioritizeTimeOverSizeThresholds(true)
             .setTargetBufferBytes(if (isLowRam()) 24 * 1024 * 1024 else 64 * 1024 * 1024)
-            .build()
+            .build()).also { load = it; it.rebufferMs = cushionMs }
 
         val ts = DefaultTrackSelector(app)
         val pb = ts.buildUponParameters()
@@ -296,10 +296,12 @@ object PlayerHub {
         override fun onPlaybackStateChanged(state: Int) {
             when (state) {
                 Player.STATE_READY -> {
-                    attempts = 0; bufferingSince = 0
+                    attempts = 0; bufferingSince = 0; wasReady = true
                     _status.value = PStatus(PStatus.PLAYING)
                 }
                 Player.STATE_BUFFERING -> {
+                    if (wasReady && isLive) noteStop()
+                    wasReady = false
                     if (bufferingSince == 0L) bufferingSince = System.currentTimeMillis()
                     if (attempts == 0) _status.value = PStatus(PStatus.LOADING)
                 }
@@ -437,10 +439,13 @@ object PlayerHub {
         samplePicture(v) { black ->
             pixelBusy = false
             when (black) {
-                true -> if (++blackSamples >= blackLimit && blackFixes < 3) {
-                    // 3 seconds of sound with a black picture: open the stream again on this screen (then on a new player)
-                    blackFixes++; blackSamples = 0
-                    reopen(fresh = blackFixes >= 2)
+                true -> if (++blackSamples >= blackLimit) {
+                    blackSamples = 0
+                    if (blackFixes < 3) {
+                        // 3 seconds of sound with a black picture: open the stream again on this screen (then on a new player)
+                        blackFixes++
+                        reopen(fresh = blackFixes >= 2)
+                    } else if (!retryPending) { freshNext = true; retry("No picture") }   // never left on a black screen
                     armPixelCheck()
                 }
                 false -> { blackSamples = 0; pixelCheckUntil = 0L; onPictureVisible?.invoke() }   // picture is there: done
@@ -449,6 +454,7 @@ object PlayerHub {
         }
     }
 
+    private var lastBuffered = 0L
     private val watchdog = object : Runnable {
         override fun run() {
             val p = exo
@@ -456,6 +462,10 @@ object PlayerHub {
                 val now = System.currentTimeMillis()
                 when (p.playbackState) {
                     Player.STATE_BUFFERING -> {
+                        // data still arriving (just slowly, or filling the deeper cushion): not a stall
+                        val bp = p.bufferedPosition
+                        if (bp < lastBuffered) lastBuffered = bp   // a reopened stream starts counting again
+                        if (bp > lastBuffered + 200) { lastBuffered = bp; if (bufferingSince > 0) bufferingSince = maxOf(bufferingSince, now - Prefs.stallTimeoutSec * 500L) }
                         if (bufferingSince > 0 && now - bufferingSince > Prefs.stallTimeoutSec * 1000L && !retryPending) {
                             bufferingSince = now
                             retry("Stream stalled")
@@ -481,7 +491,9 @@ object PlayerHub {
                         }
                         val video = hasVideo(p)
                         if (video) { hadVideo = true; noVideoSince = 0 }
-                        if (!frameSeen && frameWaitSince > 0 && now - frameWaitSince > 3500 && p.isPlaying && video && blackFixes < 3) {
+                        if (!frameSeen && frameWaitSince > 0 && now - frameWaitSince > 3500 && p.isPlaying && video && blackFixes >= 3 && !retryPending) {
+                            frameWaitSince = now; freshNext = true; retry("No picture")   // the quick fixes did not help: reconnect, and keep trying
+                        } else if (!frameSeen && frameWaitSince > 0 && now - frameWaitSince > 3500 && p.isPlaying && video && blackFixes < 3) {
                             // no picture yet: first re-open the stream, then start over on a brand-new player
                             blackFixes++; frameWaitSince = now
                             reopen(fresh = blackFixes >= 2)
@@ -490,6 +502,7 @@ object PlayerHub {
                         if (isLive && hadVideo && !video && p.isPlaying && !retryPending) {
                             if (noVideoSince == 0L) noVideoSince = now
                             else if (now - noVideoSince > 4000 && blackFixes < 4) { blackFixes++; noVideoSince = 0; frameWaitSince = now; reopen(fresh = true) }
+                            else if (now - noVideoSince > 4000 && !retryPending) { noVideoSince = 0; freshNext = true; retry("No picture") }
                         }
                         val pos = p.currentPosition
                         if (!isLive) lastPos = pos
@@ -534,6 +547,33 @@ object PlayerHub {
         }
     }
 
+    /**
+     * A channel that keeps stopping to buffer gets a deeper cushion before it plays on: after 2 stops within 90 s it
+     * waits for 5 s of stream, after more for 8 s – so it then plays smoothly instead of stopping every few seconds.
+     * Back to normal on the next channel. It also starts as soon as the buffer cannot grow any further.
+     */
+    private class AdaptiveLoad(private val inner: DefaultLoadControl) : androidx.media3.exoplayer.LoadControl by inner {
+        @Volatile var rebufferMs = 0
+        override fun shouldStartPlayback(parameters: androidx.media3.exoplayer.LoadControl.Parameters): Boolean {
+            val r = rebufferMs
+            if (parameters.rebuffering && r > 0)
+                return parameters.bufferedDurationUs >= r * 1000L || !inner.shouldContinueLoading(parameters)
+            return inner.shouldStartPlayback(parameters)
+        }
+    }
+    private var load: AdaptiveLoad? = null
+    private var cushionMs = 0
+    private val stops = ArrayDeque<Long>()
+    private var wasReady = false
+    private fun noteStop() {
+        val now = System.currentTimeMillis()
+        stops.addLast(now)
+        while (stops.isNotEmpty() && now - stops.first() > 90_000) stops.removeFirst()
+        val want = when { stops.size >= 4 -> 8000; stops.size >= 2 -> 5000; else -> cushionMs }
+        if (want > cushionMs) { cushionMs = want; load?.rebufferMs = want }
+    }
+    private fun resetCushion() { stops.clear(); cushionMs = 0; load?.rebufferMs = 0; wasReady = false }
+
     private fun ensureWatchdog() {
         if (!watching) { watching = true; handler.postDelayed(watchdog, 1000); handler.postDelayed(freezeGuard, 300) }
     }
@@ -561,6 +601,7 @@ object PlayerHub {
             currentTitle = title; return
         }
         val item = MediaItem.Builder().setUri(Uri.parse(url)).setMimeType(mimeFor(url)).setMediaId(url).build()
+        if (current?.mediaId != url) resetCushion()
         start(item, true, title, 0)
     }
 
