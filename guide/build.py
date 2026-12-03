@@ -410,10 +410,19 @@ def read_programmes(src, needed, win_from, win_to):
 
 
 # ------------------------------------------------------------------ matching (same order as Zapp: id -> exact name -> fuzzy)
+_CALL = re.compile(r"\b([KW][A-Z]{2,3})(?:[-. ]?(?:DT|TV|LD|CD|HD)?\d?)?\b")
+
+
+def callsign(text):
+    """US local station call sign ("WCIV", "KOMO") written in a name or guide id"""
+    m = re.search(r"\(([KW][A-Z]{2,3})[-. ]?\w{0,3}\)", text.upper())
+    return m.group(1) if m else None
+
+
 class Index:
     def __init__(self, src):
         self.src = src
-        self.by_raw, self.exact, self.any_key, self.tok = {}, {}, {}, {}
+        self.by_raw, self.exact, self.any_key, self.tok, self.calls = {}, {}, {}, {}, {}
         self.entries = []
         for cid, names in src.channels.items():
             self.by_raw.setdefault(cid.lower(), cid)
@@ -425,6 +434,9 @@ class Index:
                 if k:
                     self.exact.setdefault(country + "|" + k, cid)
                     self.any_key.setdefault(k, cid)
+            for txt in [cid] + names:
+                for m in _CALL.finditer(txt.upper()):
+                    self.calls.setdefault(m.group(1), cid)
             ts = set(toks)
             if ts:
                 i = len(self.entries)
@@ -451,6 +463,9 @@ class Index:
             hit = self.any_key.get(key)
             if hit:
                 return hit, "name"
+        cs = callsign(ch["name"])
+        if cs and country in ("", "US", "CA") and cs in self.calls:
+            return self.calls[cs], "name"
         return self.fuzzy(parsed), "fuzzy"
 
     def fuzzy(self, parsed):
