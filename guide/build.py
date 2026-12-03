@@ -199,16 +199,6 @@ ES_FILES = {
     "AL": ["AL1"], "PL": ["PL1"], "RO": ["RO1"], "HU": ["HU1"], "CZ": ["CZ1"], "SE": ["SE1"], "NO": ["NO1"], "DK": ["DK1"],
     "FI": ["FI1"], "BR": ["BR1"], "MX": ["MX1"], "IN": ["IN1"], "ZA": ["ZA1"], "ARB": ["BEIN1", "AE1"], "AE": ["AE1"],
 }
-GT_NAMES = {  # globetvapp/epg folder names
-    "GB": ["united kingdom", "uk"], "IE": ["ireland"], "IT": ["italy"], "ES": ["spain"], "DE": ["germany"], "FR": ["france"],
-    "PT": ["portugal"], "NL": ["netherlands"], "BE": ["belgium"], "CH": ["switzerland"], "AT": ["austria"],
-    "US": ["united states", "usa"], "CA": ["canada"], "AU": ["australia"], "TR": ["turkey"], "GR": ["greece"],
-    "AL": ["albania"], "PL": ["poland"], "RO": ["romania"], "HU": ["hungary"], "CZ": ["czech republic", "czechia"],
-    "SE": ["sweden"], "NO": ["norway"], "DK": ["denmark"], "FI": ["finland"], "BR": ["brazil"], "MX": ["mexico"],
-    "IN": ["india"], "ZA": ["south africa"], "MT": ["malta"], "CY": ["cyprus"], "RS": ["serbia"], "HR": ["croatia"],
-    "BG": ["bulgaria"], "SK": ["slovakia"], "SI": ["slovenia"], "AR": ["argentina"], "NZ": ["new zealand"],
-    "AE": ["united arab emirates", "uae"], "SA": ["saudi arabia"],
-}
 
 
 class Source:
@@ -232,35 +222,13 @@ def detect_countries(chans):
     return sorted([k for k, v in cnt.items() if v >= COUNTRY_MIN], key=lambda k: -cnt[k]), cnt
 
 
-def globetv_files(countries):
-    """files of the globetvapp/epg repository for these countries (listed live through GitHub)"""
-    out = []
-    try:
-        hdr = dict(UA)
-        tok = os.environ.get("GITHUB_TOKEN")
-        if tok:
-            hdr["Authorization"] = f"Bearer {tok}"
-        top = requests.get("https://api.github.com/repos/globetvapp/epg/contents", headers=hdr, timeout=30).json()
-        if not isinstance(top, list):
-            log(f"globetvapp: unexpected answer {str(top)[:120]}")
-            return out
-        folders = {d["name"].lower(): d["name"] for d in top if isinstance(d, dict) and d.get("type") == "dir"}
-        # folder names come written as "United Kingdom", "UnitedKingdom" or "united_kingdom": compare without spaces
-        folders.update({re.sub(r"[^a-z]", "", k): v for k, v in list(folders.items())})
-        log(f"globetvapp: {len(top)} folders")
-        for cc in countries:
-            for nm in GT_NAMES.get(cc, []):
-                nm = nm if nm in folders else re.sub(r"[^a-z]", "", nm)
-                if nm in folders:
-                    items = requests.get(f"https://api.github.com/repos/globetvapp/epg/contents/{folders[nm]}", headers=hdr, timeout=30).json()
-                    for it in items if isinstance(items, list) else []:
-                        n = it.get("name", "")
-                        if n.endswith((".xml", ".xml.gz")) and it.get("download_url"):
-                            out.append((cc, folders[nm] + "/" + n, it["download_url"]))
-                    break
-    except Exception as e:
-        log(f"globetvapp list failed: {safe_err(e)}")
-    return out
+EXTRA = {  # third free sources (daily, 7 days ahead), added for the countries the playlist has
+    "GB": [("talk:UK", "EPGTalk UK", "https://raw.githubusercontent.com/acidjesuz/EPGTalk/master/UK_guide.xml.gz"),
+           ("fv:UK", "Freeview UK", "https://raw.githubusercontent.com/dp247/Freeview-EPG/master/epg.xml")],
+    "US": [("talk:US", "EPGTalk US", "https://raw.githubusercontent.com/acidjesuz/EPGTalk/master/US_guide.xml.gz")],
+    "MX": [("talk:LAT", "EPGTalk Latino", "https://raw.githubusercontent.com/acidjesuz/EPGTalk/master/Latino_guide.xml.gz")],
+    "LAT": [("talk:LAT", "EPGTalk Latino", "https://raw.githubusercontent.com/acidjesuz/EPGTalk/master/Latino_guide.xml.gz")],
+}
 
 
 ES_PREFIX = {"GB": "UK", "ARB": "AE"}   # ISO code -> epgshare01 file prefix when they differ
@@ -300,8 +268,9 @@ def build_sources(countries):
     free = []
     for cc, f in epgshare_files(countries):
         free.append(Source(f"es:{f}", f"epgshare01 {f}", ES.format(f), cc if len(cc) == 2 else ""))
-    for cc, path, url in globetv_files(countries):
-        free.append(Source(f"gt:{path}", f"globetvapp {path}", url, cc if len(cc) == 2 else ""))
+    for cc in countries:
+        for sid, label, url in EXTRA.get(cc, []):
+            free.append(Source(sid, label, url, cc if len(cc) == 2 else ""))
     seen = set()
     for s in free:
         if s.url in seen:
