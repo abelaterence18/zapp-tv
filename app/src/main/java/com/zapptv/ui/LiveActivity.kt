@@ -245,7 +245,7 @@ class LiveActivity : BaseActivity() {
 
     override fun onStart() {
         // the first real picture of the channel removes its card at once
-        PlayerHub.onFrame = { root.post { hideZapCard() } }
+        PlayerHub.onFrame = { root.post { if (zapWaiting) { zapLastMove = System.currentTimeMillis(); zapCard?.show(false) } } }
         super.onStart()
         warmConnections()
         PlayerHub.claim(this)
@@ -481,17 +481,38 @@ class LiveActivity : BaseActivity() {
     // 1.2 s without a picture the new channel's card (logo, name, "Connecting…") covers the video, and if the channel
     // fails it says so (the full offline page follows in full screen). The first real picture removes it.
     private var zapCard: View? = null
+    /** true from a switch until the new channel has played steadily for 3 s (or turned out to be radio) */
     private var zapWaiting = false
-    private var zapFrames = -1L
-    // the card only ever covers a channel that shows no picture: frames still coming = it plays, the card goes
-    private val showZapCard = object : Runnable {
+    private var zapArmedAt = 0L
+    private var zapLastFrames = -1L
+    private var zapLastMove = 0L
+    private var zapStreak = 0
+    private var zapRetryAt = 0L
+    /**
+     * Watches a channel you switched to until its picture really runs. A few frames that then stop (a broken stream)
+     * do not count: the card comes back over the dead picture and the channel is reconnected every few seconds –
+     * for as long as you stay on it.
+     */
+    private val zapMonitor = object : Runnable {
         override fun run() {
             if (!zapWaiting) return
+            val now = System.currentTimeMillis()
             val f = PlayerHub.renderedFrames()
-            if (f >= 0 && zapFrames >= 0 && f > zapFrames + 2) { hideZapCard(); return }
-            zapFrames = f
-            zapCardView().show(true)
-            root.postDelayed(this, 500)   // keeps checking while it is shown
+            if (f >= 0 && zapLastFrames >= 0 && f > zapLastFrames) { zapStreak++; zapLastMove = now } else zapStreak = 0
+            zapLastFrames = f
+            val p = PlayerHub.player()
+            val radio = p.playbackState == androidx.media3.common.Player.STATE_READY && p.isPlaying &&
+                !p.currentTracks.isEmpty && !p.currentTracks.isTypeSelected(androidx.media3.common.C.TRACK_TYPE_VIDEO)
+            if (radio || zapStreak >= 6) { hideZapCard(); return }          // sound-only channel, or 3 s of steady picture
+            val still = now - zapLastMove
+            // the picture is moving right now: nothing covers it; no new picture for over a second: the card covers it
+            zapCardView().show(still > 1200)
+            if (still > 5000 && now - zapRetryAt > 6000 && now - zapArmedAt > 4000) {
+                zapRetryAt = now
+                zapCard?.findViewById<TextView>(R.id.zapState)?.apply { text = "No picture · trying again"; setTextColor(0xFFFFCC80.toInt()) }
+                PlayerHub.reconnectFresh()
+            }
+            root.postDelayed(this, 500)
         }
     }
 
@@ -520,23 +541,21 @@ class LiveActivity : BaseActivity() {
         v.findViewById<TextView>(R.id.zapName).text = ch.name
         v.findViewById<TextView>(R.id.zapState).text = "Connecting…"
         v.findViewById<TextView>(R.id.zapState).setTextColor(0xB3FFFFFF.toInt())
-        root.removeCallbacks(showZapCard)
-        zapFrames = -1L
-        // the counter of the decoder that is about to play: read once the switch has gone through
-        root.postDelayed({ if (zapWaiting) zapFrames = PlayerHub.renderedFrames() }, 300)
-        root.postDelayed(showZapCard, 1200)
+        root.removeCallbacks(zapMonitor)
+        val now = System.currentTimeMillis()
+        zapArmedAt = now; zapLastMove = now; zapStreak = 0; zapRetryAt = now; zapLastFrames = -1L
+        // the counter of the decoder that is about to play is read once the switch has gone through
+        root.postDelayed({ if (zapWaiting) { zapLastFrames = PlayerHub.renderedFrames(); root.postDelayed(zapMonitor, 500) } }, 300)
     }
 
     private fun hideZapCard() {
         zapWaiting = false
-        root.removeCallbacks(showZapCard)
+        root.removeCallbacks(zapMonitor)
         zapCard?.show(false)
     }
 
     private fun renderStatus(s: PStatus) {
         if (s.state == PStatus.ENDED) { if (tsStart > 0) goLive(); return }
-        // a radio channel (sound only) never brings a picture: playing is enough
-        if (s.state == PStatus.PLAYING && zapWaiting && !PlayerHub.player().currentTracks.isTypeSelected(androidx.media3.common.C.TRACK_TYPE_VIDEO)) hideZapCard()
         // a channel that never showed a picture since you switched to it and fails: say so at once
         if (zapWaiting && (s.state == PStatus.ERROR || s.state == PStatus.RECONNECTING)) {
             zapCardView().show(true)

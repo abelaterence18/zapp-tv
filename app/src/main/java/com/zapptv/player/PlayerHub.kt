@@ -370,6 +370,17 @@ object PlayerHub {
     }
 
     /** Retry the current stream immediately (OK on the offline screen). */
+    /** Live TV: a channel that never got a running picture is opened again on a brand-new player */
+    fun reconnectFresh() {
+        if (current == null) return
+        freshNext = true
+        attempts++
+        handler.removeCallbacks(retryRunnable)
+        _status.value = PStatus(PStatus.RECONNECTING, attempts, "No picture")
+        retryPending = true
+        handler.post(retryRunnable)
+    }
+
     fun retryNow() {
         if (current == null) return
         handler.removeCallbacks(retryRunnable)
