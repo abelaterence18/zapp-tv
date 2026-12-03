@@ -506,8 +506,36 @@ object PlayerHub {
         }
     }
 
+    /**
+     * Frozen picture with the sound still going, caught in about a second and fixed without a "Reconnecting":
+     *  1.2 s without a new frame → the picture is re-attached to the screen (fixes a stuck video surface)
+     *  2.4 s → the stream is opened again on a brand-new decoder (fixes a decoder that stalled or fell behind)
+     * Only for real video (frame rate known, 10+ fps): still-picture radio channels are never touched.
+     */
+    private var fgRendered = -1L
+    private var fgAt = 0L
+    private var fgStage = 0
+    private val freezeGuard = object : Runnable {
+        override fun run() {
+            val p = exo
+            val now = System.currentTimeMillis()
+            if (p != null && current != null && p.playWhenReady && p.playbackState == Player.STATE_READY && p.isPlaying &&
+                hasVideo(p) && measuredFps >= 10 && !retryPending) {
+                val r = try { p.videoDecoderCounters?.let { it.ensureUpdated(); it.renderedOutputBufferCount.toLong() } ?: -1L } catch (_: Throwable) { -1L }
+                if (r != fgRendered || r < 0) { fgRendered = r; fgAt = now; fgStage = 0 }
+                else if (fgStage == 0 && now - fgAt > 1200) { fgStage = 1; reconnectView() }
+                else if (fgStage == 1 && now - fgAt > 2400) {
+                    fgStage = 2; blackFixes = 0
+                    renderedAt = now           // the slower check waits for this fix first
+                    reopen(fresh = isLive)
+                }
+            } else { fgRendered = -1L; fgStage = 0 }
+            handler.postDelayed(this, 300)
+        }
+    }
+
     private fun ensureWatchdog() {
-        if (!watching) { watching = true; handler.postDelayed(watchdog, 1000) }
+        if (!watching) { watching = true; handler.postDelayed(watchdog, 1000); handler.postDelayed(freezeGuard, 300) }
     }
 
     fun mimeFor(url: String): String? {

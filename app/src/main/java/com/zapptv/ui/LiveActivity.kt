@@ -426,9 +426,14 @@ class LiveActivity : BaseActivity() {
             val loc = IntArray(2); val rootLoc = IntArray(2)
             hole.getLocationInWindow(loc); root.getLocationInWindow(rootLoc)
             val lp = playerView.layoutParams as FrameLayout.LayoutParams
+            val x = loc[0] - rootLoc[0]; val y = loc[1] - rootLoc[1]
+            val g = android.view.Gravity.TOP or android.view.Gravity.START
+            // unchanged place and size: the video surface is left alone (re-applying it on every list change, e.g. a
+            // folder switch, made some boxes freeze the picture while the sound went on)
+            if (lp.width == hole.width && lp.height == hole.height && lp.leftMargin == x && lp.topMargin == y && lp.gravity == g) return@post
             lp.width = hole.width; lp.height = hole.height
-            lp.leftMargin = loc[0] - rootLoc[0]; lp.topMargin = loc[1] - rootLoc[1]
-            lp.gravity = android.view.Gravity.TOP or android.view.Gravity.START
+            lp.leftMargin = x; lp.topMargin = y
+            lp.gravity = g
             playerView.layoutParams = lp
         }
     }
