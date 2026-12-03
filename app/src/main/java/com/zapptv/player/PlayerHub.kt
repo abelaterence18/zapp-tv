@@ -108,11 +108,8 @@ object PlayerHub {
                 else -> listOf(20_000, 60_000, 600, 2_500)                                       // quick start, deep cushion afterwards
             }
         }
-        val lc = AdaptiveLoad(DefaultLoadControl.Builder()
-            .setBufferDurationsMs(minB, maxB, playB, rebufB)
-            .setPrioritizeTimeOverSizeThresholds(true)
-            .setTargetBufferBytes(if (isLowRam()) 24 * 1024 * 1024 else 64 * 1024 * 1024)
-            .build()).also { load = it; it.rebufferMs = cushionMs }
+        val lc = AdaptiveLoad(minB, maxB, playB, rebufB, if (isLowRam()) 24 * 1024 * 1024 else 64 * 1024 * 1024)
+            .also { load = it; it.rebufferMs = cushionMs }
 
         val ts = DefaultTrackSelector(app)
         val pb = ts.buildUponParameters()
@@ -552,13 +549,17 @@ object PlayerHub {
      * waits for 5 s of stream, after more for 8 s – so it then plays smoothly instead of stopping every few seconds.
      * Back to normal on the next channel. It also starts as soon as the buffer cannot grow any further.
      */
-    private class AdaptiveLoad(private val inner: DefaultLoadControl) : androidx.media3.exoplayer.LoadControl by inner {
+    // the player's own buffer logic, with one change: the cushion after a stop can be raised (everything else inherited)
+    private class AdaptiveLoad(minB: Int, maxB: Int, playB: Int, rebufB: Int, bytes: Int) : DefaultLoadControl(
+        androidx.media3.exoplayer.upstream.DefaultAllocator(true, C.DEFAULT_BUFFER_SEGMENT_SIZE),
+        minB, maxB, playB, rebufB, bytes, true, DEFAULT_BACK_BUFFER_DURATION_MS, DEFAULT_RETAIN_BACK_BUFFER_FROM_KEYFRAME
+    ) {
         @Volatile var rebufferMs = 0
         override fun shouldStartPlayback(parameters: androidx.media3.exoplayer.LoadControl.Parameters): Boolean {
             val r = rebufferMs
             if (parameters.rebuffering && r > 0)
-                return parameters.bufferedDurationUs >= r * 1000L || !inner.shouldContinueLoading(parameters)
-            return inner.shouldStartPlayback(parameters)
+                return parameters.bufferedDurationUs >= r * 1000L || !shouldContinueLoading(parameters)
+            return super.shouldStartPlayback(parameters)
         }
     }
     private var load: AdaptiveLoad? = null
