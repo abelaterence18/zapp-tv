@@ -240,10 +240,17 @@ def globetv_files(countries):
         tok = os.environ.get("GITHUB_TOKEN")
         if tok:
             hdr["Authorization"] = f"Bearer {tok}"
-        top = requests.get("https://api.github.com/repos/globetvapp/epg/contents/", headers=hdr, timeout=30).json()
+        top = requests.get("https://api.github.com/repos/globetvapp/epg/contents", headers=hdr, timeout=30).json()
+        if not isinstance(top, list):
+            log(f"globetvapp: unexpected answer {str(top)[:120]}")
+            return out
         folders = {d["name"].lower(): d["name"] for d in top if isinstance(d, dict) and d.get("type") == "dir"}
+        # folder names come written as "United Kingdom", "UnitedKingdom" or "united_kingdom": compare without spaces
+        folders.update({re.sub(r"[^a-z]", "", k): v for k, v in list(folders.items())})
+        log(f"globetvapp: {len(top)} folders")
         for cc in countries:
             for nm in GT_NAMES.get(cc, []):
+                nm = nm if nm in folders else re.sub(r"[^a-z]", "", nm)
                 if nm in folders:
                     items = requests.get(f"https://api.github.com/repos/globetvapp/epg/contents/{folders[nm]}", headers=hdr, timeout=30).json()
                     for it in items if isinstance(items, list) else []:
