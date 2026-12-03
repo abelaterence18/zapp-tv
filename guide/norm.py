@@ -139,7 +139,7 @@ def split_country(raw, hint=""):
                 return c, rest
     sp = lead.find(" ")
     # "UK Sky Sports": only when the rest is written in normal case (in an all-capitals name "AL JAZEERA" is no country)
-    if 2 <= sp <= 3 and any(ch.islower() for ch in lead[sp + 1:]):
+    if 2 <= sp <= 3 and re.match(r"[A-Z][a-z]", lead[sp + 1:]):
         code = lead[:sp]
         if code.isupper():
             c = country_of(code)

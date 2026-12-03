@@ -250,9 +250,12 @@ def epgshare_files(countries):
             out += [(cc, n) for n in hit[:3]]
         else:
             out += [(cc, n) for n in ES_FILES.get(cc, [])]
-    # worldwide sport guides (beIN, DAZN, ...) when they exist
-    sport = [n for n in names if re.match(r"(BEIN|DAZN|SPORT|ESPN|SKYSPORT)", n)] if names else ["BEIN1"]
-    out += [("", n) for n in sport[:4]]
+    if names:
+        log(f"epgshare01 has {len(names)} files: {' '.join(names)}")
+    # worldwide sport guides (beIN, DAZN, ...) and the free streaming services (Pluto, Samsung, Roku, Tubi, Plex …)
+    # that many playlists carry as whole folders
+    extra = [n for n in names if re.match(r"(BEIN|DAZN|SPORT|ESPN|SKYSPORT|PLUTO|SAMSUNG|ROKU|TUBI|PLEX|DISTRO|STIRR|XUMO|RAKUTEN|FREEVEE|VIZIO|LGCHANNELS|LG_|US_LOCAL|USLOCAL|FAST)", n)] if names else ["BEIN1"]
+    out += [("", n) for n in extra[:16]]
     return out
 
 
