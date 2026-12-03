@@ -244,6 +244,9 @@ object PlayerHub {
         if (v != null) v.player = p
     }
 
+    /** pictures shown so far by the current decoder (goes up while a channel plays) */
+    fun renderedFrames(): Long = try { exo?.videoDecoderCounters?.let { it.ensureUpdated(); it.renderedOutputBufferCount.toLong() } ?: -1L } catch (_: Throwable) { -1L }
+
     /** Live TV: a new channel's first picture is on screen (also after a reconnect / new decoder) */
     @Volatile var onFrame: (() -> Unit)? = null
 

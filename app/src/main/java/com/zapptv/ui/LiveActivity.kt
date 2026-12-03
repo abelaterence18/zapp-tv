@@ -482,7 +482,18 @@ class LiveActivity : BaseActivity() {
     // fails it says so (the full offline page follows in full screen). The first real picture removes it.
     private var zapCard: View? = null
     private var zapWaiting = false
-    private val showZapCard = Runnable { if (zapWaiting) zapCardView().show(true) }
+    private var zapFrames = -1L
+    // the card only ever covers a channel that shows no picture: frames still coming = it plays, the card goes
+    private val showZapCard = object : Runnable {
+        override fun run() {
+            if (!zapWaiting) return
+            val f = PlayerHub.renderedFrames()
+            if (f >= 0 && zapFrames >= 0 && f > zapFrames + 2) { hideZapCard(); return }
+            zapFrames = f
+            zapCardView().show(true)
+            root.postDelayed(this, 500)   // keeps checking while it is shown
+        }
+    }
 
     private fun zapCardView(): View {
         zapCard?.let { return it }
@@ -510,6 +521,9 @@ class LiveActivity : BaseActivity() {
         v.findViewById<TextView>(R.id.zapState).text = "Connecting…"
         v.findViewById<TextView>(R.id.zapState).setTextColor(0xB3FFFFFF.toInt())
         root.removeCallbacks(showZapCard)
+        zapFrames = -1L
+        // the counter of the decoder that is about to play: read once the switch has gone through
+        root.postDelayed({ if (zapWaiting) zapFrames = PlayerHub.renderedFrames() }, 300)
         root.postDelayed(showZapCard, 1200)
     }
 
@@ -879,7 +893,8 @@ class LiveActivity : BaseActivity() {
     private fun play(ch: LiveChannel, context: String) {
         stopTimeshiftUi()
         // a different channel: the last picture stays only for a moment (a normal zap), then the channel's own card
-        if (playing?.streamId != ch.streamId) armZapCard(ch)
+        // (only when a different stream really starts: opening Live TV on the channel already playing is not a switch)
+        if (playing?.streamId != ch.streamId && PlayerHub.current?.mediaId != Repo.liveUrl(pl, ch)) armZapCard(ch)
         playing = ch
         zapTarget = null
         playCat = context
