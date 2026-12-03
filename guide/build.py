@@ -45,7 +45,7 @@ DESC_MAX = 400       # same cut as the app
 PAID_MIN_GAP_H = 5   # the paid links are downloaded at most every 5 hours...
 PAID_MAX_PER_DAY = 6  # ...and never more than 6 times a day each (the limit is 20)
 COUNTRY_MIN = 15     # free country guides are added for countries with at least this many channels
-MAX_FREE = 60        # at most this many free guide files (a run with 60 still takes about 2 minutes)
+MAX_FREE = 100       # at most this many free guide files (each takes 1–2 s)
 UA = {"User-Agent": "Mozilla/5.0 (ZappCloudGuide/1.0)"}
 
 T0 = time.time()
@@ -254,8 +254,8 @@ def epgshare_files(countries):
         log(f"epgshare01 has {len(names)} files: {' '.join(names)}")
     # worldwide sport guides (beIN, DAZN, ...) and the free streaming services (Pluto, Samsung, Roku, Tubi, Plex …)
     # that many playlists carry as whole folders
-    extra = [n for n in names if re.match(r"(BEIN|DAZN|SPORT|ESPN|SKYSPORT|PLUTO|SAMSUNG|ROKU|TUBI|PLEX|DISTRO|STIRR|XUMO|RAKUTEN|FREEVEE|VIZIO|LGCHANNELS|LG_|US_LOCAL|USLOCAL|FAST)", n)] if names else ["BEIN1"]
-    out += [("", n) for n in extra[:16]]
+    extra = [n for n in names if re.search(r"(BEIN|DAZN|SPORT|ESPN|PLUTO|SAMSUNG|ROKU|TUBI|PLEX|DISTRO|STIRR|XUMO|RAKUTEN|FREEVEE|VIZIO|LGCHANNELS|US_LOCAL|PEACOCK|AMCCHANNELS|ALJAZEERA|ASIANTELEVISION|FAST)", n)] if names else ["BEIN1"]
+    out += [("", n) for n in extra[:24]]
     return out
 
 
