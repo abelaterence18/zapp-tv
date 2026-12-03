@@ -437,14 +437,14 @@ object EpgImporter {
      * schedule are removed. Programmes that simply ended (providers drop them from the file) cost nothing –
      * the stored history stays for catch-up. That is most of the "changes" of a normal update.
      */
-    internal class Writer(val stats: Stats, val oldIdx: Map<String, LongArray>, val newIdx: MutableMap<String, LongArray>) {
+    internal class Writer(val stats: Stats, val oldIdx: Map<String, LongArray>, val newIdx: MutableMap<String, LongArray>, val batch: Int = 0, val pause: Long = -1) {
         private val m = Mutex()
         private val pend = ArrayList<Triple<String, Long, List<EpgProgramme>>>()
         private var n = 0
         /** from = first programme time in the file; Long.MAX_VALUE = only add (a channel listed twice in a file) */
         suspend fun put(ch: String, from: Long, rows: List<EpgProgramme>) = m.withLock {
             pend.add(Triple(ch, from, rows)); n += rows.size + 1
-            if (n >= com.zapptv.core.Bg.batchRows) commitLocked()
+            if (n >= (if (batch > 0) batch else com.zapptv.core.Bg.batchRows)) commitLocked()
         }
         suspend fun commit() = m.withLock { commitLocked() }
         private suspend fun commitLocked() {
@@ -487,7 +487,7 @@ object EpgImporter {
                 }
             }
             pend.clear(); n = 0
-            kotlinx.coroutines.delay(com.zapptv.core.Bg.breather)
+            kotlinx.coroutines.delay(if (pause >= 0) minOf(pause, com.zapptv.core.Bg.breather) else com.zapptv.core.Bg.breather)
         }
     }
 

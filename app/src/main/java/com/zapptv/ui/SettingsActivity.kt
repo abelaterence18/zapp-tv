@@ -145,6 +145,8 @@ class SettingsActivity : BaseActivity() {
                 epgStats = "${"%,d".format(mapped)} of ${"%,d".format(pl?.liveCount ?: 0)} channels have a guide  •  ${"%,d".format(db.epg().programmeCount())} programmes  •  updated ${Fmt.ago(Prefs.epgLastUpdated)}"
                 findViewById<TextView>(R.id.secDesc).text = sectionInfo(i)
             }
+            // a focus change can arrive while the list is laying itself out: the rows are swapped right after that
+            while (itemsView.isComputingLayout || secView.isComputingLayout) kotlinx.coroutines.delay(16)
             val newItems = build(i)
             val sameSection = i == shownSection
             val oldSize = items.size

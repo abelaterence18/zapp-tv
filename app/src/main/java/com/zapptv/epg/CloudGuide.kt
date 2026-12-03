@@ -299,7 +299,8 @@ object CloudGuide {
         val keys = HashSet<String>()
         val mapTmp = File(mapFile(ctx).path + ".tmp")
         val stats = EpgImporter.Stats()
-        val writer = EpgImporter.Writer(stats, oldIdx, newIdx)
+        // big steps with very short pauses: the guide is saved in about a minute instead of several
+        val writer = EpgImporter.Writer(stats, oldIdx, newIdx, batch = 20_000, pause = 10)
         val reader = BufferedReader(InputStreamReader(GZIPInputStream(Decrypt(counting, aes, feed, name), 64 * 1024), Charsets.UTF_8), 256 * 1024)
         reader.use { r ->
             val head = (r.readLine() ?: throw CloudError("Cloud Guide file is empty")).split('\t')
@@ -314,13 +315,13 @@ object CloudGuide {
                 rows = ArrayList(256); curMin = Long.MAX_VALUE; cur = null
             }
             suspend fun flushDelta(force: Boolean) {
-                if (!force && ups.size + dels.values.sumOf { it.size } < maxOf(com.zapptv.core.Bg.batchRows, 8000)) return
+                if (!force && ups.size + dels.values.sumOf { it.size } < 20_000) return
                 db.withTransaction {
                     for ((c, l) in dels) for (part in l.chunked(400)) db.epg().deleteStarts(c, part)
                     if (ups.isNotEmpty()) db.epg().insertProgrammes(ups)
                 }
                 ups.clear(); dels.clear()
-                kotlinx.coroutines.delay(minOf(com.zapptv.core.Bg.breather, 30L))
+                kotlinx.coroutines.delay(minOf(com.zapptv.core.Bg.breather, 10L))
             }
             mapTmp.bufferedWriter().use { mw ->
                 var n = 0
@@ -356,6 +357,16 @@ object CloudGuide {
         val covered = linkAll(ctx, pids, sameServer)
         val tLink = System.currentTimeMillis()
         // guide channels no longer in the cloud guide go (a full file lists all of them)
+        if (!delta && !wipeOld && covered.size == db.playlists().all().size) {
+            // the cloud guide turned out to cover everything: the old guide still stored is removed now (one time only)
+            var gone = 0
+            while (true) {
+                val n = db.epg().deleteNonCloud(20_000); gone += n
+                if (n < 20_000) break
+                kotlinx.coroutines.delay(minOf(com.zapptv.core.Bg.breather, 10L))
+            }
+            if (gone > 0) File(ctx.filesDir, "epgcache").listFiles()?.forEach { if (it.name == "progidx.bin" || it.name == "chanhash.bin") it.delete() }
+        }
         if (!delta) {
             val stale = db.epg().channelsWithProgrammes().filter { it.startsWith(PREFIX) && it !in keys }
             for (part in stale.chunked(300)) {
