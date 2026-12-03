@@ -45,7 +45,7 @@ DESC_MAX = 400       # same cut as the app
 PAID_MIN_GAP_H = 5   # the paid links are downloaded at most every 5 hours...
 PAID_MAX_PER_DAY = 6  # ...and never more than 6 times a day each (the limit is 20)
 COUNTRY_MIN = 15     # free country guides are added for countries with at least this many channels
-MAX_FREE = 24        # at most this many free guide files
+MAX_FREE = 60        # at most this many free guide files (a run with 60 still takes about 2 minutes)
 UA = {"User-Agent": "Mozilla/5.0 (ZappCloudGuide/1.0)"}
 
 T0 = time.time()
@@ -266,11 +266,17 @@ def build_sources(countries):
     if e:
         srcs.append(Source("paidE", "Paid guide (EU)", e, paid=True))
     free = []
-    for cc, f in epgshare_files(countries):
-        free.append(Source(f"es:{f}", f"epgshare01 {f}", ES.format(f), cc if len(cc) == 2 else ""))
+    es = epgshare_files(countries)
+    # each country's free guides together (epgshare01 + the third sources), countries with most channels first
     for cc in countries:
+        for c2, f in es:
+            if c2 == cc:
+                free.append(Source(f"es:{f}", f"epgshare01 {f}", ES.format(f), cc if len(cc) == 2 else ""))
         for sid, label, url in EXTRA.get(cc, []):
             free.append(Source(sid, label, url, cc if len(cc) == 2 else ""))
+    for c2, f in es:   # worldwide sport guides
+        if not c2:
+            free.append(Source(f"es:{f}", f"epgshare01 {f}", ES.format(f)))
     seen = set()
     for s in free:
         if s.url in seen:
