@@ -451,6 +451,7 @@ object EpgImporter {
             if (pend.isEmpty()) return
             val db = Repo.db
             db.withTransaction {
+                if (com.zapptv.core.Bg.boostWrites) com.zapptv.core.Bg.normalPriority()
                 for ((c, from, rows) in pend) {
                     if (from == Long.MAX_VALUE) {
                         // a channel listed twice in a file: only added; its index is rebuilt from the database next time

@@ -26,9 +26,25 @@ class RingDrawable(ctx: Context, private val accent: Int) : Drawable() {
     private var shown = 0f
     private var anim: ValueAnimator? = null
     var problem = false
-        set(v) { field = v; arc.color = if (v) 0xFFFFA726.toInt() else accent; invalidateSelf() }
+        set(v) { field = v; paintColors(); invalidateSelf() }
 
     fun reset() { anim?.cancel(); shown = 0f; problem = false; invalidateSelf() }
+
+    // on the highlighted (selected) button the ring turns white on a dark track, so it always stands out – the same
+    // look whichever button the highlight is on when you come back to Home
+    private var focused = false
+    override fun isStateful() = true
+    override fun onStateChange(state: IntArray): Boolean {
+        val f = state.contains(android.R.attr.state_focused) || state.contains(android.R.attr.state_selected)
+        if (f == focused) return false
+        focused = f
+        paintColors(); invalidateSelf()
+        return true
+    }
+    private fun paintColors() {
+        arc.color = when { problem -> 0xFFFFA726.toInt(); focused -> 0xFFFFFFFF.toInt(); else -> accent }
+        track.color = if (focused) 0x40000000 else 0x33FFFFFF
+    }
 
     /** glides to the new value (0..1) */
     fun to(v: Float) {

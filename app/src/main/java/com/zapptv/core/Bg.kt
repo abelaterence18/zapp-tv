@@ -37,6 +37,13 @@ object Bg {
     }
 
     /** network threads of the background updater run at low priority too (downloads decrypt a lot of data) */
+    /** the short, bounded job of saving the Cloud Guide runs at normal priority: at background priority Android gives
+     *  it only a sliver of the processor while you use Zapp, and a 30-second save stretched to 7 minutes */
+    fun normalPriority() {
+        try { Process.setThreadPriority(Process.THREAD_PRIORITY_DEFAULT) } catch (_: Throwable) {}
+    }
+    @Volatile var boostWrites = false
+
     fun lowPriority() {
         if (com.zapptv.sync.SyncProc.isUpdater) try { Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND) } catch (_: Throwable) {}
     }

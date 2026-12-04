@@ -109,7 +109,7 @@ object CloudGuide {
     /** while you use Zapp (menus, Live TV) the guide is saved in smaller steps with pauses, so channel lists and folders
      *  stay instant; with Zapp in the background it goes at full speed */
     private fun uiActive(): Boolean = try { com.zapptv.sync.UiState.read(Repo.appCtx) != com.zapptv.sync.UiState.BG } catch (_: Throwable) { false }
-    private fun bigStep() = if (uiActive()) 3000 else 20_000
+    private fun bigStep() = if (uiActive()) 6000 else 20_000
     private fun shortPause() = if (uiActive()) maxOf(com.zapptv.core.Bg.breather, 40L) else 0L
 
     /** how long each step of the last update took (Error Report), e.g. "download 4 s, save 38 s, links 3 s" */
@@ -267,7 +267,10 @@ object CloudGuide {
     private suspend fun apply(ctx: Context, f: File, aes: ByteArray, feed: String, name: String, delta: Boolean, base: String,
                               pids: Set<Long>, sameServer: Set<Long>, wipeOld: Boolean, onFrac: (Float) -> Unit): Set<Long> {
         EpgImporter.fastWritesIn(true)
-        try { return applyInner(ctx, f, aes, feed, name, delta, base, pids, sameServer, wipeOld, onFrac) } finally { EpgImporter.fastWritesIn(false) }
+        com.zapptv.core.Bg.boostWrites = true
+        com.zapptv.core.Bg.normalPriority()
+        try { return applyInner(ctx, f, aes, feed, name, delta, base, pids, sameServer, wipeOld, onFrac) }
+        finally { EpgImporter.fastWritesIn(false); com.zapptv.core.Bg.boostWrites = false; com.zapptv.core.Bg.lowPriority() }
     }
 
     /** the guide's channels link to your playlists; a playlist counts as covered when it is on the guide's server or at
@@ -331,6 +334,7 @@ object CloudGuide {
             suspend fun flushDelta(force: Boolean) {
                 if (!force && ups.size + dels.values.sumOf { it.size } < bigStep()) return
                 db.withTransaction {
+                    com.zapptv.core.Bg.normalPriority()
                     for ((c, l) in dels) for (part in l.chunked(400)) db.epg().deleteStarts(c, part)
                     if (ups.isNotEmpty()) db.epg().insertProgrammes(ups)
                 }
@@ -341,7 +345,7 @@ object CloudGuide {
                 var n = 0
                 while (true) {
                     val line = r.readLine() ?: break
-                    if (++n % 5000 == 0) { onFrac((readBytes.toFloat() / total).coerceAtMost(0.98f)); kotlinx.coroutines.yield() }
+                    if (++n % 5000 == 0) { onFrac((readBytes.toFloat() / total).coerceAtMost(0.98f)); kotlinx.coroutines.yield(); com.zapptv.core.Bg.normalPriority() }
                     val t = line.split('\t')
                     when (t[0]) {
                         "M" -> if (t.size >= 4) mw.write(line.substring(2) + "\n")

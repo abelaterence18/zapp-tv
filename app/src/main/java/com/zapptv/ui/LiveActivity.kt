@@ -1004,7 +1004,7 @@ class LiveActivity : BaseActivity() {
                 nowV.text = "${Fmt.time(now.start)} – ${Fmt.time(now.stop)}"
                 prog.show(true); prog.progress = EpgRepo.progress(now)
                 leftV.text = "${((now.stop - nowMs) / 60000).coerceAtLeast(0)} min"
-            } else { prog.show(false); nowV.text = if (ch.epgId.isEmpty()) "No TV Guide for this channel" else "No programme information" }
+            } else { prog.show(true); prog.progress = 0; nowV.text = if (ch.epgId.isEmpty()) "No TV Guide for this channel" else "No programme information" }
             l.firstOrNull { it.start > nowMs }?.let { nextV.text = "Next  ${Fmt.time(it.start)}   ${it.title}" }
         }
         scheduleHide()
@@ -1924,13 +1924,19 @@ class LiveActivity : BaseActivity() {
             h.on.show(ch.streamId == playing?.streamId)
             h.logo.load(ch.logo.ifEmpty { null }) { crossfade(false); size(116 * 2, 76 * 2); scale(coil.size.Scale.FIT); precision(coil.size.Precision.INEXACT); error(R.drawable.ic_tv) }
             val cached = EpgRepo.cachedNow(ch.epgId)
-            if (cached != null) { h.now.text = cached.title; h.prog.progress = EpgRepo.progress(cached); h.prog.show(true) }
+            // every row has the same shape: a channel without a guide shows a quiet line and an empty time bar
+            h.prog.show(true)
+            if (cached != null) { h.now.alpha = 1f; h.now.text = cached.title; h.prog.progress = EpgRepo.progress(cached) }
             else {
-                h.now.text = ""; h.prog.show(false)
+                h.prog.progress = 0
+                h.now.alpha = 0.55f
+                h.now.text = if (ch.epgId.isEmpty()) "No programme information" else ""
                 if (ch.epgId.isNotEmpty()) h.job = lifecycleScope.launch {
                     delay(90)   // rows that fly past while scrolling fast are not looked up: every frame stays light
                     val n = EpgRepo.upcoming(ch.epgId).firstOrNull { it.start <= System.currentTimeMillis() }
-                    if (h.itemView.getTag(R.id.name) === ch && n != null) { h.now.text = n.title; h.prog.progress = EpgRepo.progress(n); h.prog.show(true) }
+                    if (h.itemView.getTag(R.id.name) !== ch) return@launch
+                    if (n != null) { h.now.alpha = 1f; h.now.text = n.title; h.prog.progress = EpgRepo.progress(n) }
+                    else h.now.text = "No programme information"
                 }
             }
             if (ch.streamId == playing?.streamId) { playPos = pos; playPosCat = submittedCat }
