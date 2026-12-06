@@ -314,10 +314,10 @@ object EpgImporter {
 
     internal fun loadProgIdxIn(dir: File) = loadProgIdx(dir)
     internal fun saveProgIdxIn(dir: File, m: Map<String, LongArray>, keepFromSec: Long) = saveProgIdx(dir, m, keepFromSec)
-    internal suspend fun purgeHistory(t: Long) = purgeChunked(t)
+    internal suspend fun purgeHistory(t: Long, pause: Long = -1) = purgeChunked(t, pause)
 
     /** History older than 3 days goes, in 2-hour slices (each one quick, so the app can read in between). */
-    private suspend fun purgeChunked(t: Long) {
+    private suspend fun purgeChunked(t: Long, pause: Long = -1) {
         var a = Repo.db.epg().minStart() ?: return
         // anything far older (or with a broken date) goes in one step; the last week in small slices
         if (a < t - 7 * 86400_000L) { Repo.db.epg().deleteStartBetween(Long.MIN_VALUE, t - 7 * 86400_000L); a = t - 7 * 86400_000L }
@@ -325,7 +325,7 @@ object EpgImporter {
             val b = minOf(t, a + 2 * 3600_000L)
             Repo.db.epg().deleteStartBetween(a, b)
             a = b
-            kotlinx.coroutines.delay(com.zapptv.core.Bg.breather)
+            kotlinx.coroutines.delay(if (pause >= 0) minOf(pause, com.zapptv.core.Bg.breather) else com.zapptv.core.Bg.breather)
         }
     }
 
@@ -565,6 +565,8 @@ object EpgImporter {
         try {
             Repo.db.runInTransaction {
                 Repo.db.openHelper.writableDatabase.query("PRAGMA wal_autocheckpoint=" + if (on) 20000 else 1000).use { it.moveToFirst() }
+                // a bigger page cache while saving a guide: index pages stay in memory instead of being re-read from flash
+                Repo.db.openHelper.writableDatabase.query("PRAGMA cache_size=" + if (on) -24000 else -2000).use { it.moveToFirst() }
             }
             if (!on) Repo.db.openHelper.writableDatabase.query("PRAGMA wal_checkpoint(PASSIVE)").use { it.moveToFirst() }
         } catch (_: Throwable) {}

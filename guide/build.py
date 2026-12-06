@@ -672,8 +672,8 @@ def main():
         base = h["version"]
         plain = OUT / f"delta-{base}.txt.gz"
         write_delta(plain, f"ZAPPDELTA\t1\t{version}\t{base}\t{int(time.time())}\t{header}", mapping, names, progs, cur, cur_starts, h, win_from)
-        if plain.stat().st_size > full_plain.stat().st_size * 0.8:
-            continue   # hardly smaller than the full file: that box takes the full one
+        if plain.stat().st_size > full_plain.stat().st_size * 1.05:
+            continue   # bigger than the full file: that box takes the full one (changes are quicker to save, so up to that size they win)
         nm = f"delta-{version}-from-{base}.zge"
         encrypt_file(plain, OUT / nm, aes, feed_id, nm)
         assert decrypt_file(OUT / nm, aes, feed_id, nm) == plain.read_bytes()

@@ -331,14 +331,17 @@ object CloudGuide {
                 writer.put(c, if (curMin == Long.MAX_VALUE) now else curMin, rows)
                 rows = ArrayList(256); curMin = Long.MAX_VALUE; cur = null
             }
+            var pendingDels = 0
+            val step = bigStep()
             suspend fun flushDelta(force: Boolean) {
-                if (!force && ups.size + dels.values.sumOf { it.size } < bigStep()) return
+                // (a counter, not a sum over every channel's list on every line: that alone made a day's changes take minutes)
+                if (!force && ups.size + pendingDels < step) return
                 db.withTransaction {
                     com.zapptv.core.Bg.normalPriority()
                     for ((c, l) in dels) for (part in l.chunked(400)) db.epg().deleteStarts(c, part)
                     if (ups.isNotEmpty()) db.epg().insertProgrammes(ups)
                 }
-                ups.clear(); dels.clear()
+                ups.clear(); dels.clear(); pendingDels = 0
                 kotlinx.coroutines.delay(shortPause())
             }
             mapTmp.bufferedWriter().use { mw ->
@@ -361,7 +364,7 @@ object CloudGuide {
                                 rows.add(p); if (a < curMin) curMin = a
                             }
                         }
-                        "D" -> if (delta && t.size >= 3) { t[2].toLongOrNull()?.let { dels.getOrPut(PREFIX + t[1]) { ArrayList() }.add(it * 1000) }; flushDelta(false) }
+                        "D" -> if (delta && t.size >= 3) { t[2].toLongOrNull()?.let { dels.getOrPut(PREFIX + t[1]) { ArrayList() }.add(it * 1000); pendingDels++ }; flushDelta(false) }
                         "X" -> if (delta && t.size >= 2) { flushDelta(true); db.epg().deleteChannel(PREFIX + t[1]) }
                     }
                 }
@@ -396,7 +399,7 @@ object CloudGuide {
             // the comparison data is only kept for full files: changed channels compare with the database next time
             File(dirF, "progidx.bin").delete()
         }
-        EpgImporter.purgeHistory(now - 72 * 3600_000L)
+        EpgImporter.purgeHistory(now - 72 * 3600_000L, shortPause())
         Prefs.epgLastSources = "cloud"
         val end = System.currentTimeMillis()
         lastSteps = (if (tOld > 500) "old guide removed ${EpgImporter.secs(tOld)}, " else "") +

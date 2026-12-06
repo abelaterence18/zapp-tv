@@ -51,6 +51,7 @@ class SettingsActivity : BaseActivity() {
     private lateinit var secView: RecyclerView
     private val itemAdapter = ItemAdapter()
     private var epgStats = ""
+    private var epgStatsAt = 0L
     /** the row last pressed (focus returns there after its dialog) */
     private var lastRow = 0
     private var restoreRow = false
@@ -138,12 +139,17 @@ class SettingsActivity : BaseActivity() {
                     (if (next > 0) "   •   Next: " + Fmt.whenAt(next) else "")
                 findViewById<TextView>(R.id.secDesc).text = sectionInfo(i)
             }
-            if (i == 4) {
-                val db = Repo.db
-                val pl = Repo.active()
-                val mapped = pl?.let { db.live().mappedCount(it.id) } ?: 0
-                epgStats = "${"%,d".format(mapped)} of ${"%,d".format(pl?.liveCount ?: 0)} channels have a guide  •  ${"%,d".format(db.epg().programmeCount())} programmes  •  updated ${Fmt.ago(Prefs.epgLastUpdated)}"
-                findViewById<TextView>(R.id.secDesc).text = sectionInfo(i)
+            if (i == 4 && System.currentTimeMillis() - epgStatsAt > 60_000) {
+                // counting a guide of a million programmes takes a moment on a TV box: the rows never wait for it,
+                // the line under the title fills in when the count is ready (and is reused for a minute)
+                epgStatsAt = System.currentTimeMillis()
+                lifecycleScope.launch {
+                    val db = Repo.db
+                    val pl = Repo.active()
+                    val mapped = pl?.let { db.live().mappedCount(it.id) } ?: 0
+                    epgStats = "${"%,d".format(mapped)} of ${"%,d".format(pl?.liveCount ?: 0)} channels have a guide  •  ${"%,d".format(db.epg().programmeCount())} programmes  •  updated ${Fmt.ago(Prefs.epgLastUpdated)}"
+                    if (section == 4) findViewById<TextView>(R.id.secDesc).text = sectionInfo(4)
+                }
             }
             // a focus change can arrive while the list is laying itself out: the rows are swapped right after that
             while (itemsView.isComputingLayout || secView.isComputingLayout) kotlinx.coroutines.delay(16)
