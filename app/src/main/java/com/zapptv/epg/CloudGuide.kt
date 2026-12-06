@@ -2,6 +2,7 @@ package com.zapptv.epg
 
 import android.content.Context
 import androidx.room.withTransaction
+import kotlinx.coroutines.async
 import com.zapptv.core.Net
 import com.zapptv.core.Prefs
 import com.zapptv.data.EpgProgramme
@@ -269,8 +270,8 @@ object CloudGuide {
         EpgImporter.fastWritesIn(true)
         com.zapptv.core.Bg.boostWrites = true
         com.zapptv.core.Bg.normalPriority()
-        try { return applyInner(ctx, f, aes, feed, name, delta, base, pids, sameServer, wipeOld, onFrac) }
-        finally { EpgImporter.fastWritesIn(false); com.zapptv.core.Bg.boostWrites = false; com.zapptv.core.Bg.lowPriority() }
+        try { return kotlinx.coroutines.withContext(com.zapptv.core.Bg.cloudLane) { applyInner(ctx, f, aes, feed, name, delta, base, pids, sameServer, wipeOld, onFrac) } }
+        finally { EpgImporter.fastWritesIn(false); com.zapptv.core.Bg.boostWrites = false; com.zapptv.core.Bg.lowPriority(); com.zapptv.core.Bg.dbWritesLow() }
     }
 
     /** the guide's channels link to your playlists; a playlist counts as covered when it is on the guide's server or at
@@ -319,7 +320,8 @@ object CloudGuide {
         // big steps with very short pauses: the guide is saved in about a minute instead of several
         val writer = EpgImporter.Writer(stats, oldIdx, newIdx, batch = bigStep(), pause = shortPause())
         val reader = BufferedReader(InputStreamReader(GZIPInputStream(Decrypt(counting, aes, feed, name), 64 * 1024), Charsets.UTF_8), 256 * 1024)
-        reader.use { r ->
+        var tDb = 0L; var nRows = 0
+        kotlinx.coroutines.coroutineScope { reader.use { r ->
             val head = (r.readLine() ?: throw CloudError("Cloud Guide file is empty")).split('\t')
             if (delta) { if (head.getOrNull(0) != "ZAPPDELTA" || head.getOrNull(3) != base) throw CloudError("Cloud Guide changes do not fit – full guide next time") }
             else if (head.getOrNull(0) != "ZAPPGUIDE") throw CloudError("Cloud Guide file is not valid")
@@ -333,16 +335,27 @@ object CloudGuide {
             }
             var pendingDels = 0
             val step = bigStep()
+            // the file is read while the previous step is being saved (one step in flight, saved strictly in order)
+            var inflight: kotlinx.coroutines.Deferred<Unit>? = null
+            suspend fun awaitSaved() { inflight?.await(); inflight = null }
             suspend fun flushDelta(force: Boolean) {
                 // (a counter, not a sum over every channel's list on every line: that alone made a day's changes take minutes)
                 if (!force && ups.size + pendingDels < step) return
-                db.withTransaction {
-                    com.zapptv.core.Bg.normalPriority()
-                    for ((c, l) in dels) for (part in l.chunked(400)) db.epg().deleteStarts(c, part)
-                    if (ups.isNotEmpty()) db.epg().insertProgrammes(ups)
-                }
+                awaitSaved()
+                if (ups.isEmpty() && dels.isEmpty()) return
+                val u = ArrayList(ups); val d = HashMap(dels)
                 ups.clear(); dels.clear(); pendingDels = 0
-                kotlinx.coroutines.delay(shortPause())
+                nRows += u.size + d.values.sumOf { it.size }
+                inflight = async(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+                    val t0 = System.currentTimeMillis()
+                    db.withTransaction {
+                        com.zapptv.core.Bg.normalPriority()
+                        for ((c, l) in d) for (part in l.chunked(400)) db.epg().deleteStarts(c, part)
+                        if (u.isNotEmpty()) db.epg().insertProgrammes(u)
+                    }
+                    tDb += System.currentTimeMillis() - t0
+                    kotlinx.coroutines.delay(shortPause())
+                }
             }
             mapTmp.bufferedWriter().use { mw ->
                 var n = 0
@@ -365,12 +378,12 @@ object CloudGuide {
                             }
                         }
                         "D" -> if (delta && t.size >= 3) { t[2].toLongOrNull()?.let { dels.getOrPut(PREFIX + t[1]) { ArrayList() }.add(it * 1000); pendingDels++ }; flushDelta(false) }
-                        "X" -> if (delta && t.size >= 2) { flushDelta(true); db.epg().deleteChannel(PREFIX + t[1]) }
+                        "X" -> if (delta && t.size >= 2) { flushDelta(true); awaitSaved(); db.epg().deleteChannel(PREFIX + t[1]) }
                     }
                 }
             }
-            if (delta) flushDelta(true) else { flushChannel(); writer.commit() }
-        }
+            if (delta) { flushDelta(true); awaitSaved() } else { flushChannel(); writer.commit() }
+        } }
         mapTmp.renameTo(mapFile(ctx))
         val tSave = System.currentTimeMillis()
         onFrac(0.98f)
@@ -403,7 +416,8 @@ object CloudGuide {
         Prefs.epgLastSources = "cloud"
         val end = System.currentTimeMillis()
         lastSteps = (if (tOld > 500) "old guide removed ${EpgImporter.secs(tOld)}, " else "") +
-            "save ${EpgImporter.secs(tSave - tStart - tOld)}, links ${EpgImporter.secs(tLink - tSave)}, tidy ${EpgImporter.secs(end - tLink)}"
+            "save ${EpgImporter.secs(tSave - tStart - tOld)}" +
+            (if (delta && nRows > 0) " (${"%,d".format(nRows)} changes, writing ${EpgImporter.secs(tDb)})" else "") + ", links ${EpgImporter.secs(tLink - tSave)}, tidy ${EpgImporter.secs(end - tLink)}"
         return covered
     }
 

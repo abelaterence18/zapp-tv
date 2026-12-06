@@ -56,4 +56,13 @@ object Bg {
     val io = executor.asCoroutineDispatcher()
     /** Room writes (single serial lane is enough) */
     val dbWrites = Executors.newFixedThreadPool(1, factory("zapp-db"))
+    /** the Cloud Guide save: one thread at normal priority for its whole run (a pool thread switches back to
+     *  background priority after every saved step, and then gets only a sliver of the processor while Zapp is open) */
+    val cloudLane = Executors.newFixedThreadPool(1) { r ->
+        Thread({ try { Process.setThreadPriority(Process.THREAD_PRIORITY_DEFAULT) } catch (_: Throwable) {}; r.run() }, "zapp-cloud").apply { isDaemon = true }
+    }.asCoroutineDispatcher()
+    /** after the Cloud Guide save the database thread goes back to background priority (as before the save) */
+    fun dbWritesLow() {
+        if (com.zapptv.sync.SyncProc.isUpdater) dbWrites.execute { try { Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND + Process.THREAD_PRIORITY_LESS_FAVORABLE) } catch (_: Throwable) {} }
+    }
 }
