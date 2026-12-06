@@ -81,6 +81,9 @@ object AppUpdater {
         val pi = ctx.packageManager.packageInstaller
         val params = android.content.pm.PackageInstaller.SessionParams(android.content.pm.PackageInstaller.SessionParams.MODE_FULL_INSTALL)
         params.setAppPackageName(ctx.packageName)
+        // Android 12 and newer: Zapp updates itself without the system Install screen once it installed itself one time
+        // (the box asks as before when that is not allowed – the first update after installing from Downloader, older Android)
+        if (Build.VERSION.SDK_INT >= 31) params.setRequireUserAction(android.content.pm.PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
         val id = pi.createSession(params)
         pi.openSession(id).use { session ->
             session.openWrite("zapp.apk", 0, f.length()).use { out ->
@@ -113,7 +116,8 @@ class InstallReceiver : android.content.BroadcastReceiver() {
                 confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 try { ctx.startActivity(confirm) } catch (_: Exception) {}
             }
-            android.content.pm.PackageInstaller.STATUS_SUCCESS -> {}
+            // delivered to the new version right after it is installed: open Zapp again
+            android.content.pm.PackageInstaller.STATUS_SUCCESS -> UpdatedReceiver.reopen(ctx)
             else -> {
                 val msg = i.getStringExtra(android.content.pm.PackageInstaller.EXTRA_STATUS_MESSAGE).orEmpty()
                 if (pi != null) android.widget.Toast.makeText(ctx, "Update not installed${if (msg.isNotEmpty()) ": $msg" else ""}", android.widget.Toast.LENGTH_LONG).show()
@@ -126,8 +130,19 @@ class InstallReceiver : android.content.BroadcastReceiver() {
 class UpdatedReceiver : android.content.BroadcastReceiver() {
     override fun onReceive(ctx: Context, i: Intent) {
         if (i.action != Intent.ACTION_MY_PACKAGE_REPLACED) return
-        try {
-            ctx.startActivity(Intent(ctx, com.zapptv.ui.SplashActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
-        } catch (_: Exception) {}
+        reopen(ctx)
+    }
+
+    companion object {
+        @Volatile private var reopenedAt = 0L
+        /** both "installed" signals arrive: Zapp is opened once */
+        fun reopen(ctx: Context) {
+            val now = System.currentTimeMillis()
+            if (now - reopenedAt < 10_000) return
+            reopenedAt = now
+            try {
+                ctx.startActivity(Intent(ctx, com.zapptv.ui.SplashActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+            } catch (_: Exception) {}
+        }
     }
 }
