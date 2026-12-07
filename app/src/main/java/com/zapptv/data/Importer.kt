@@ -173,7 +173,25 @@ object Importer {
 
     fun forget(ctx: Context, pid: Long) = RowHashes.drop(ctx, pid)
 
-    private class Saved(val count: Int, val changed: Boolean)
+    private class Saved(val count: Int, val changed: Boolean, val kept: Boolean = false)
+
+    /**
+     * A server that has a bad moment can answer with an error or an empty / cut-off list instead of the real one.
+     * Saving that would wipe your movies (or channels, series) until the next update. So a list that suddenly lost more
+     * than half of its items is not saved: the old one stays. Only when the server sends the same smaller list again
+     * on the next update (twice more for an empty list) is it really smaller, and then it is saved.
+     */
+    private fun shrinkOk(pid: Long, key: String, now: Int, before: Int): Boolean {
+        val name = "shrink_$key"
+        if (before < 50 || (now > 0 && now >= before / 2)) { Prefs.setSig(pid, name, ""); return true }
+        val prev = Prefs.sig(pid, name).split(':')
+        val pc = prev.getOrNull(0)?.toIntOrNull(); val pt = prev.getOrNull(1)?.toIntOrNull() ?: 0
+        val times = if (pc != null && kotlin.math.abs(now - pc) <= maxOf(20, now / 50)) pt + 1 else 1
+        if (times >= (if (now == 0) 3 else 2)) { Prefs.setSig(pid, name, ""); return true }
+        Prefs.setSig(pid, name, "$now:$times")
+        android.util.Log.w("Importer", "list $key of playlist $pid: $now items instead of $before – old list kept")
+        return false
+    }
 
     /**
      * Saves one list. Three ways, fastest first:
@@ -210,6 +228,11 @@ object Importer {
             if (batch.size >= BATCH) { st.insert(batch); batch.clear(); kotlinx.coroutines.delay(com.zapptv.core.Bg.breather) }
         }
         if (batch.isNotEmpty()) st.insert(batch)
+        // the server sent far fewer items than you have (an error or a cut-off list): your list stays as it is
+        if (have > 0 && !shrinkOk(p.id, st.key, idx, have)) {
+            if (!update && !direct) st.clear(-p.id)
+            return Saved(st.count(p.id), false, kept = true)
+        }
         var removed = 0
         when {
             update -> {
@@ -257,6 +280,7 @@ object Importer {
                     val sig = signature(f, cats)
                     val count = when (i) { 0 -> p.liveCount; 1 -> p.movieCount; else -> p.seriesCount }
                     if (sig == Prefs.sig(p.id, names[i]) && count > 0) { saved[i] = 1f; report(); return@async }
+                    var kept = false
                     writeLock.withLock {
                         stage(p.id, when (i) { 0 -> "Saving live channels…"; 1 -> "Saving movies…"; else -> "Saving series…" })
                         val onFrac: (Float) -> Unit = { fr -> saved[i] = fr; report() }
@@ -272,7 +296,7 @@ object Importer {
                                             o["tv_archive"]?.toIntOrNull() ?: 0, "", idx)
                                     }
                                 }
-                                live = r.count; liveChanged = r.changed
+                                live = r.count; liveChanged = r.changed; kept = r.kept
                             }
                             1 -> movies = save(ctx, p, movieStore, f, Kind.MOVIE, cats, onFrac) { o, idx, pid ->
                                 val id = o["stream_id"].orEmpty()
@@ -282,7 +306,7 @@ object Importer {
                                         ratingOf(o), o["added"]?.toLongOrNull() ?: 0L, o["container_extension"].orEmpty(),
                                         o["tmdb"].orEmpty().ifEmpty { o["tmdb_id"].orEmpty() }, o["year"].orEmpty(), "", idx)
                                 }
-                            }.count
+                            }.also { kept = it.kept }.count
                             else -> series = save(ctx, p, seriesStore, f, Kind.SERIES, cats, onFrac) { o, idx, pid ->
                                 val id = o["series_id"].orEmpty()
                                 if (id.isEmpty()) null else {
@@ -291,9 +315,9 @@ object Importer {
                                     Series(pid, id, name, Norm.searchKey(name), o["cover"].orEmpty(), o["category_id"].orEmpty(), ratingOf(o),
                                         o["plot"].orEmpty().take(600), year, o["last_modified"]?.toLongOrNull() ?: 0L, idx)
                                 }
-                            }.count
+                            }.also { kept = it.kept }.count
                         }
-                        Prefs.setSig(p.id, names[i], sig)
+                        if (!kept) Prefs.setSig(p.id, names[i], sig)
                     }
                     saved[i] = 1f; report()
                     f.delete()
@@ -550,6 +574,12 @@ object Importer {
             if (mb.isNotEmpty()) db.movies().insertAll(mb)
             if (sb.isNotEmpty()) db.series().insertAll(sb)
             if (eb.isNotEmpty()) db.series().insertEpisodes(eb)
+        }
+        if (p.liveCount + p.movieCount + p.seriesCount > 0 &&
+            !shrinkOk(p.id, "m3u", liveIdx + movieIdx + seriesIdx, p.liveCount + p.movieCount + p.seriesCount)) {
+            // the server sent an error or a cut-off playlist: the one you have stays
+            db.withTransaction { db.live().clear(tmp); db.movies().clear(tmp); db.series().clear(tmp); db.series().clearEpisodes(tmp) }
+            return p to false
         }
         db.withTransaction {
             db.live().clear(p.id); db.movies().clear(p.id); db.series().clear(p.id); db.series().clearEpisodes(p.id)
