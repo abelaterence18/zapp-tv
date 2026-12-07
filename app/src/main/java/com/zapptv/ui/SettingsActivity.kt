@@ -308,7 +308,7 @@ class SettingsActivity : BaseActivity() {
                 Dialogs.choose(this, "Wait before tuning while flicking channels", v.map { if (it == 0) "Instant" else "$it ms" }, v.indexOf(Prefs.zapDelayMs)) { Prefs.zapDelayMs = v[it]; refresh() }
             },
             toggle("Auto-Reconnect", "Keeps retrying a channel that stopped until it is back.", { Prefs.autoReconnect }, { Prefs.autoReconnect = it }),
-            SItem("Freeze Detection", { "${Prefs.stallTimeoutSec} s" }, { "Reconnects when the picture stops for this long." }) {
+            SItem("Freeze Detection", { "${Prefs.stallTimeoutSec} s" }, { "A channel that stops loading is reconnected after this long. A frozen picture is fixed at once, without waiting." }) {
                 val v = listOf(6, 8, 12, 20, 30)
                 Dialogs.choose(this, "Reconnect after", v.map { "$it seconds" }, v.indexOf(Prefs.stallTimeoutSec)) { Prefs.stallTimeoutSec = v[it]; refresh() }
             },
@@ -487,6 +487,31 @@ class SettingsActivity : BaseActivity() {
             },
             SItem("Exit Zapp", help = { "Stops playback and closes the app (or press BACK twice on the Home screen)." }) { AppExit.quit(this) }
         )
+    }
+
+    /** On the settings rows the arrows only move between the rows: the last row never jumps to the next section (holding
+     *  DOWN used to run through several sections), RIGHT does nothing, and only LEFT goes back to the sections. */
+    override fun dispatchKeyEvent(e: KeyEvent): Boolean {
+        val k = e.keyCode
+        if (e.action == KeyEvent.ACTION_DOWN && itemsView.hasFocus() &&
+            (k == KeyEvent.KEYCODE_DPAD_DOWN || k == KeyEvent.KEYCODE_DPAD_UP || k == KeyEvent.KEYCODE_DPAD_RIGHT)) {
+            if (k == KeyEvent.KEYCODE_DPAD_RIGHT) return true
+            val f = itemsView.focusedChild ?: return true
+            val pos = itemsView.getChildAdapterPosition(f)
+            val down = k == KeyEvent.KEYCODE_DPAD_DOWN
+            // the rows are being swapped, or you are on the first / last row: stay where you are
+            if (pos == RecyclerView.NO_POSITION || (down && pos >= items.size - 1) || (!down && pos <= 0)) return true
+            val next = f.focusSearch(if (down) View.FOCUS_DOWN else View.FOCUS_UP)
+            var p: android.view.ViewParent? = next?.parent
+            while (p != null && p !== itemsView) p = p.parent
+            if (next != null && p === itemsView) { next.requestFocus(); return true }
+            // the next row is not on screen yet: scroll to it and focus it, never leave the list
+            val target = pos + if (down) 1 else -1
+            itemsView.scrollToPosition(target)
+            itemsView.post { itemsView.findViewHolderForAdapterPosition(target)?.itemView?.requestFocus() }
+            return true
+        }
+        return super.dispatchKeyEvent(e)
     }
 
     private fun hhmm(m: Int) = String.format("%02d:%02d", m / 60, m % 60)
