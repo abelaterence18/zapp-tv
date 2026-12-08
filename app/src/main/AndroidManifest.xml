@@ -61,7 +61,7 @@
         <activity android:name=".ui.HomeActivity" android:screenOrientation="landscape" android:launchMode="singleTask" />
         <activity
             android:name=".ui.LiveActivity"
-            android:supportsPictureInPicture="true"
+            android:supportsPictureInPicture="false"
             android:resizeableActivity="true"
             android:configChanges="keyboard|keyboardHidden|navigation|screenSize|smallestScreenSize|screenLayout|orientation"
             android:screenOrientation="landscape" />

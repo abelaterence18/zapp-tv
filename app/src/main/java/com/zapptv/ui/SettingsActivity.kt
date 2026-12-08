@@ -67,6 +67,17 @@ class SettingsActivity : BaseActivity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_settings)
         lifecycleScope.launch { hiddenChannels = Repo.db.user().hiddenChannelCount() }
+        // the TV Guide rows follow a guide update live: "Updating…" while it runs, then the key turns green "Active"
+        // and the counts are fresh as soon as it is done (no need to open the key again)
+        lifecycleScope.launch {
+            var wasRunning = EpgImporter.state.value.running
+            EpgImporter.state.collect { st ->
+                if (st.running == wasRunning) return@collect
+                wasRunning = st.running
+                if (!::itemsView.isInitialized || itemsView.isComputingLayout) return@collect
+                if (!st.running) { epgStatsAt = 0L; if (section == 4) showSection(4) else refresh() } else refresh()
+            }
+        }
         secView = findViewById(R.id.sections)
         itemsView = findViewById(R.id.items)
         secView.layoutManager = LinearLayoutManager(this)

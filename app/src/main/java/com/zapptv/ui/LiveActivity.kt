@@ -304,11 +304,7 @@ class LiveActivity : BaseActivity() {
         } catch (_: Exception) { false }
     }
 
-    /** Pressing HOME while a channel plays keeps it running in a small window. */
-    override fun onUserLeaveHint() {
-        super.onUserLeaveHint()
-        if (mode == FULL) enterPip()
-    }
+    // (no automatic small window on HOME: it stayed on top of the box's home screen and of Zapp itself)
 
     override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: android.content.res.Configuration) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
@@ -1551,7 +1547,6 @@ class LiveActivity : BaseActivity() {
                 toast("${ch.name} hidden (show it again in Settings → Live TV)")
             }; Unit
         })
-        if (pipSupported()) acts.add("Picture-in-Picture" to { if (playing == null) play(ch, browseCat); enterPip(); Unit })
         Dialogs.choose(this, ch.name, acts.map { it.first }) { w -> acts[w].second() }
     }
 
