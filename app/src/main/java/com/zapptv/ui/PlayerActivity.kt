@@ -105,6 +105,10 @@ class PlayerActivity : BaseActivity() {
             }
         }
         PlayerHub.player().addListener(listener)
+        // the "Next Episode" card during the last seconds of an episode
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) { while (true) { updateNextCard(); delay(400) } }
+        }
 
         lifecycleScope.launch {
             pl = Repo.active() ?: run { finish(); return@launch }
@@ -129,6 +133,8 @@ class PlayerActivity : BaseActivity() {
         val cur = queue.getOrNull(index) ?: run { finish(); return }
         item = cur
         autoSubsTried = false
+        nextDismissed = false
+        showNextCard(false)
         PlayerHub.external = null
         findViewById<TextView>(R.id.title).text = cur.title
         findViewById<TextView>(R.id.vodSub).text = if (cur.kind == Kind.EPISODE) "${cur.seriesName}   •   Season ${cur.season}, Episode ${cur.episode}" else "Movie"
@@ -190,7 +196,54 @@ class PlayerActivity : BaseActivity() {
         }
     }
 
+    // ------------------------------------------------------------------ next episode
+    private var nextDismissed = false
+    private fun nextCard() = findViewById<android.view.View>(R.id.nextCard)
+    private fun nextCardVisible() = nextCard().visibility == android.view.View.VISIBLE
+
+    /** the last 30 s of an episode (10 s for very short ones; 5 % of it in between) */
+    private fun nextLead(dur: Long) = (dur / 20).coerceIn(10_000L, 30_000L)
+
+    private fun showNextCard(on: Boolean) {
+        val c = nextCard()
+        if (on == nextCardVisible()) return
+        c.animate().cancel()
+        if (on) {
+            c.show(true)
+            if (Prefs.animations) { c.alpha = 0f; c.translationY = dp(16).toFloat(); c.animate().alpha(1f).translationY(0f).setDuration(220).withLayer().start() }
+            else { c.alpha = 1f; c.translationY = 0f }
+        } else { c.alpha = 1f; c.translationY = 0f; c.show(false) }
+    }
+
+    private fun updateNextCard() {
+        val cur = item
+        val next = queue.getOrNull(index + 1)
+        val p = PlayerHub.player()
+        val dur = p.duration.takeIf { it > 0 && it != C.TIME_UNSET } ?: 0L
+        if (cur == null || cur.kind != Kind.EPISODE || next == null || dur <= 0 || nextJob?.isActive == true || timingVisible()) { showNextCard(false); return }
+        val rem = dur - p.currentPosition
+        val lead = nextLead(dur)
+        if (rem > lead + 5_000) nextDismissed = false   // you went back: the card may come again later
+        val want = rem in 1..lead && !nextDismissed && p.playbackState != Player.STATE_ENDED
+        if (want) {
+            findViewById<TextView>(R.id.nextCardTitle).text = "▶  Next Episode  ·  ${(rem + 999) / 1000} s"
+            findViewById<TextView>(R.id.nextCardName).text = "S${next.season} E${next.episode}" + if (next.title.isNotBlank()) "  •  ${next.title}" else ""
+        }
+        showNextCard(want)
+    }
+
+    /** OK on the card (or the card ran out): this episode counts as watched and the next one starts */
+    private fun playNextNow() {
+        showNextCard(false)
+        nextJob?.cancel()
+        findViewById<TextView>(R.id.nextBox).show(false)
+        lifecycleScope.launch { saveProgress(finished = true); index++; playCurrent(false) }
+    }
+
     private fun onEnded() {
+        // the card was showing (you did not hide it): straight on to the next episode
+        if (nextCardVisible() && index + 1 < queue.size) { playNextNow(); return }
+        showNextCard(false)
         lifecycleScope.launch { saveProgress(finished = true) }
         if (index + 1 < queue.size) {
             val nb = findViewById<TextView>(R.id.nextBox)
@@ -240,6 +293,11 @@ class PlayerActivity : BaseActivity() {
         if (event.action == KeyEvent.ACTION_DOWN) {
             lastKey = System.currentTimeMillis()
             val k = event.keyCode
+            // the Next Episode card: OK plays it, BACK hides it (with the info panel open, the keys work the panel)
+            if (nextCardVisible() && !infoVisible()) {
+                if (Keys.isOk(k)) { playNextNow(); return true }
+                if (k == KeyEvent.KEYCODE_BACK) { nextDismissed = true; showNextCard(false); return true }
+            }
             if (nextJob?.isActive == true) {
                 if (Keys.isOk(k)) { nextJob?.cancel(); findViewById<TextView>(R.id.nextBox).show(false); index++; lifecycleScope.launch { playCurrent(false) }; return true }
                 if (k == KeyEvent.KEYCODE_BACK) { nextJob?.cancel(); findViewById<TextView>(R.id.nextBox).show(false); return true }

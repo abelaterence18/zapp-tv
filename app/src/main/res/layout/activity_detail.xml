@@ -21,6 +21,7 @@
                     <Button android:id="@+id/play" style="@style/ZButton" android:text="▶  Play" />
                     <Button android:id="@+id/restart" style="@style/ZButton" android:layout_marginStart="10dp" android:text="Start Over" android:visibility="gone" />
                     <Button android:id="@+id/fav" style="@style/ZButton" android:layout_marginStart="10dp" android:text="☆  Favourite" />
+                    <Button android:id="@+id/watched" style="@style/ZButton" android:layout_marginStart="10dp" android:text="Mark as Watched" android:visibility="gone" />
                     <Button android:id="@+id/trailer" style="@style/ZButton" android:layout_marginStart="10dp" android:text="Subtitles" />
                 </LinearLayout>
             </LinearLayout>

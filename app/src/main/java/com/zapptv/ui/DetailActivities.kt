@@ -53,12 +53,14 @@ open class DetailBase : BaseActivity() {
     protected lateinit var restartBtn: Button
     protected lateinit var favBtn: Button
     protected lateinit var extraBtn: Button
+    protected lateinit var watchedBtn: Button
 
     protected fun bindViews() {
         setContentView(R.layout.activity_detail)
         titleV = findViewById(R.id.title); meta = findViewById(R.id.meta); plot = findViewById(R.id.plot); cast = findViewById(R.id.cast)
         poster = findViewById(R.id.poster); backdrop = findViewById(R.id.backdrop)
         playBtn = findViewById(R.id.play); restartBtn = findViewById(R.id.restart); favBtn = findViewById(R.id.fav); extraBtn = findViewById(R.id.trailer)
+        watchedBtn = findViewById(R.id.watched)
         playBtn.requestFocus()
     }
 
@@ -103,6 +105,15 @@ class MovieDetailActivity : DetailBase() {
                     isFav = !isFav; setFavLabel(isFav)
                 }
             }
+            watchedBtn.show(true)
+            watchedBtn.setOnClickListener {
+                lifecycleScope.launch {
+                    val seen = Watched.isMovieWatched(pl.id, m.streamId)
+                    Watched.setMovie(pl.id, m.streamId, m.name, m.cover, !seen)
+                    refreshResume()
+                    toast(if (seen) "Marked as not watched" else "Marked as watched")
+                }
+            }
             refreshResume()
             var tmdb = m.tmdb
             if (Repo.hasXtreamApi(pl) && m.url.isEmpty()) {
@@ -136,6 +147,7 @@ class MovieDetailActivity : DetailBase() {
         val m = movie ?: return
         val h = Repo.db.user().history(pl.id, Kind.MOVIE, m.streamId)
         val pos = h?.positionMs ?: 0
+        watchedBtn.text = if (pos < 0) "✓  Watched" else "Mark as Watched"
         if (pos > 30_000) {
             val s = pos / 1000
             playBtn.text = "▶  Resume " + String.format("%d:%02d:%02d", s / 3600, (s % 3600) / 60, s % 60)
@@ -159,6 +171,9 @@ class SeriesDetailActivity : DetailBase() {
     private lateinit var epView: RecyclerView
     private val epAdapter = EpAdapter()
     private var tmdb = ""
+    /** seasons that arrived since you last looked at this series (a "NEW" sign on their tab until you open them) */
+    private var newSeasons: MutableSet<Int> = HashSet()
+    private var seenSeasons: MutableSet<Int> = HashSet()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -199,6 +214,7 @@ class SeriesDetailActivity : DetailBase() {
             episodes = try { loadEpisodes(s) } catch (e: Exception) { toast("Could not load episodes: ${e.message}"); emptyList() }
             seasons = episodes.map { it.season }.distinct().sorted()
             curSeason = seasons.firstOrNull() ?: 1
+            findNewSeasons(s)
             refreshWatched()
             // open on the season you are watching
             watchingSeason?.let { if (it in seasons) curSeason = it }
@@ -212,7 +228,100 @@ class SeriesDetailActivity : DetailBase() {
 
     override fun onResume() {
         super.onResume()
-        if (series != null) lifecycleScope.launch { refreshWatched(); epAdapter.notifyDataSetChanged() }
+        if (series != null) lifecycleScope.launch { refreshWatched(); epAdapter.notifyDataSetChanged(); paintTabs() }
+    }
+
+    // ------------------------------------------------------------------ new seasons
+    private fun seenKey(s: Series) = "seasons_${s.seriesId}"
+
+    /** Only for a series you have started: seasons it did not have the last time you opened it are "NEW". */
+    private suspend fun findNewSeasons(s: Series) {
+        if (seasons.isEmpty()) return
+        val stored = Prefs.sig(pl.id, seenKey(s)).split(',').mapNotNull { it.toIntOrNull() }.toMutableSet()
+        val started = Repo.db.user().history(pl.id, Kind.SERIES, s.seriesId) != null
+        if (stored.isEmpty() || !started) {
+            // first visit (or not started yet): what is here now is what you know
+            seenSeasons = seasons.toMutableSet()
+            Prefs.setSig(pl.id, seenKey(s), seenSeasons.joinToString(","))
+            newSeasons = HashSet()
+        } else {
+            seenSeasons = stored
+            newSeasons = seasons.filter { it !in stored }.toMutableSet()
+        }
+    }
+
+    /** you looked at a new season: its sign goes away */
+    private fun seasonSeen(n: Int) {
+        val s = series ?: return
+        if (!newSeasons.remove(n)) return
+        seenSeasons.add(n)
+        Prefs.setSig(pl.id, seenKey(s), seenSeasons.joinToString(","))
+        paintTabs()
+    }
+
+    private fun seasonDone(n: Int): Boolean {
+        val l = episodes.filter { it.season == n }
+        return l.isNotEmpty() && l.all { (watched[it.id]?.positionMs ?: 0) < 0 }
+    }
+
+    /** "Season 2 ✓" when you have seen all of it, "Season 3  NEW" when it is new */
+    private fun tabLabel(n: Int): CharSequence {
+        val sb = android.text.SpannableStringBuilder("Season $n")
+        if (seasonDone(n)) {
+            val a = sb.length; sb.append("  ✓")
+            sb.setSpan(android.text.style.ForegroundColorSpan(0xFF4CD964.toInt()), a, sb.length, 0)
+            sb.setSpan(android.text.style.StyleSpan(android.graphics.Typeface.BOLD), a, sb.length, 0)
+        }
+        if (n in newSeasons) {
+            val a = sb.length; sb.append("  NEW")
+            sb.setSpan(android.text.style.ForegroundColorSpan(attrColor(R.attr.zAccent)), a, sb.length, 0)
+            sb.setSpan(android.text.style.StyleSpan(android.graphics.Typeface.BOLD), a, sb.length, 0)
+            sb.setSpan(android.text.style.RelativeSizeSpan(0.8f), a, sb.length, 0)
+        }
+        return sb
+    }
+
+    private fun paintTabs() {
+        for (j in 0 until seasonRow.childCount) {
+            val n = seasons.getOrNull(j) ?: continue
+            (seasonRow.getChildAt(j) as? TextView)?.text = tabLabel(n)
+        }
+    }
+
+    // ------------------------------------------------------------------ marking episodes
+    private fun extraOf(e: Ep): String = "${series?.seriesId}|${e.season}|${e.num}|${e.ext}|${e.direct}"
+    private fun isSeen(e: Ep) = (watched[e.id]?.positionMs ?: 0) < 0
+
+    /** hold OK (or MENU) on an episode */
+    private fun episodeOptions(e: Ep) {
+        val s = series ?: return
+        val seasonEps = episodes.filter { it.season == e.season }
+        val seasonSeen = seasonEps.all { isSeen(it) }
+        val upTo = episodes.subList(0, episodes.indexOf(e) + 1)
+        val opts = mutableListOf(
+            if (isSeen(e)) "Mark as Not Watched" else "✓  Mark as Watched",
+            "✓  Watched Up to Here",
+            if (seasonSeen) "Mark Season ${e.season} as Not Watched" else "✓  Mark Season ${e.season} as Watched",
+            "Cancel")
+        Dialogs.choose(this, "S${e.season} E${e.num}  •  ${e.title.ifEmpty { "Episode ${e.num}" }}", opts) { w ->
+            val (list, on) = when (w) {
+                0 -> listOf(e) to !isSeen(e)
+                1 -> upTo to true
+                2 -> seasonEps to !seasonSeen
+                else -> return@choose
+            }
+            lifecycleScope.launch {
+                Watched.setEpisodes(pl.id, s.seriesId, s.name, s.cover, list.map { Watched.Ep(it.id, it.season, it.num, extraOf(it)) }, on)
+                refreshWatched()
+                epAdapter.notifyDataSetChanged()
+                paintTabs()
+                toast(when {
+                    list.size == 1 -> if (on) "Marked as watched" else "Marked as not watched"
+                    on -> "${list.size} episodes marked as watched"
+                    else -> "${list.size} episodes marked as not watched"
+                })
+            }
+        }
     }
 
     private suspend fun refreshWatched() {
@@ -258,10 +367,10 @@ class SeriesDetailActivity : DetailBase() {
         seasonView.show(seasons.size > 1)
         for ((i, n) in seasons.withIndex()) {
             val tv = layoutInflater.inflate(R.layout.item_chip, seasonRow, false) as TextView
-            tv.text = "Season $n"
+            tv.text = tabLabel(n)
             tv.isSelected = n == curSeason
-            tv.setOnClickListener { showSeason(n) }
-            tv.setOnFocusChangeListener { _, has -> if (has && n != curSeason) showSeason(n) }
+            tv.setOnClickListener { showSeason(n); seasonSeen(n) }
+            tv.setOnFocusChangeListener { _, has -> if (has) { if (n != curSeason) showSeason(n); seasonSeen(n) } }
             tv.setOnKeyListener { _, k, e ->
                 if (e.action != KeyEvent.ACTION_DOWN) return@setOnKeyListener false
                 when (k) {
@@ -368,8 +477,14 @@ class SeriesDetailActivity : DetailBase() {
             h.prog.show(w != null && w.positionMs > 0 && w.durationMs > 0)
             if (w != null && w.durationMs > 0 && w.positionMs > 0) h.prog.progress = ((w.positionMs * 100) / w.durationMs).toInt()
             h.itemView.setOnClickListener { play(episodes.indexOf(e)) }
+            h.itemView.setOnLongClickListener { episodeOptions(e); true }
             h.itemView.setOnKeyListener { _, k, ev ->
-                ev.action == KeyEvent.ACTION_DOWN && k == KeyEvent.KEYCODE_DPAD_UP && seasons.size > 1 && focusCurrentSeason()
+                if (ev.action != KeyEvent.ACTION_DOWN) return@setOnKeyListener false
+                when {
+                    Keys.isMenu(k) -> { episodeOptions(e); true }
+                    k == KeyEvent.KEYCODE_DPAD_UP -> seasons.size > 1 && focusCurrentSeason()
+                    else -> false
+                }
             }
         }
     }

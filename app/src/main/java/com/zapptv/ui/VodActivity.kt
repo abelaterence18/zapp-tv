@@ -57,7 +57,8 @@ class VodActivity : BaseActivity() {
 
     private val movieAdapter by lazy {
         PosterAdapter(MOVIE_DIFF, { PosterInfo(it.streamId, it.name, it.cover, it.rating) }, { openMovie(it) }, { focusCats() }, { span }).also { a ->
-            a.onLongPress = { m -> if (catAdapter.selected == CONT) { askRemove(m.name) { Repo.db.user().removeHistory(pl.id, Kind.MOVIE, m.streamId) }; true } else false }
+            // hold OK on a film: mark it watched / not watched (and in Continue Watching also remove it)
+            a.onLongPress = { m -> movieOptions(m); true }
         }
     }
     private val seriesAdapter by lazy {
@@ -69,10 +70,45 @@ class VodActivity : BaseActivity() {
         }
     }
 
+    private fun movieOptions(m: Movie) {
+        if (!::pl.isInitialized) return
+        val seen = movieAdapter.marks[m.streamId]?.pct == -1
+        val opts = mutableListOf(if (seen) "Mark as Not Watched" else "✓  Mark as Watched")
+        if (catAdapter.selected == CONT) opts.add("Remove from Continue Watching")
+        opts.add("Cancel")
+        Dialogs.choose(this, m.name, opts) { w ->
+            when (opts[w]) {
+                "Remove from Continue Watching" -> askRemove(m.name, confirm = false) { Repo.db.user().removeHistory(pl.id, Kind.MOVIE, m.streamId) }
+                "Cancel" -> {}
+                else -> lifecycleScope.launch {
+                    Watched.setMovie(pl.id, m.streamId, m.name, m.cover, !seen)
+                    refreshMarks()
+                    toast(if (seen) "Marked as not watched" else "Marked as watched")
+                }
+            }
+        }
+    }
+
+    /** the ✓ / progress marks on the posters, read again whenever you come back to this screen */
+    private fun refreshMarks() {
+        if (!::pl.isInitialized) return
+        val pid = pl.id
+        lifecycleScope.launch {
+            if (kind == Kind.MOVIE) movieAdapter.marks = Watched.movieMarks(pid)
+            else seriesAdapter.marks = Watched.seriesMarks(pid)
+        }
+    }
+
     /** Long press in Continue watching: remove the title and forget where you stopped. */
-    private fun askRemove(name: String, remove: suspend () -> Unit) {
+    private fun askRemove(name: String, confirm: Boolean = true, remove: suspend () -> Unit) {
+        if (!confirm) { doRemove(remove); return }
         Dialogs.choose(this, name, listOf("Remove from Continue Watching", "Cancel")) { w ->
-            if (w != 0) return@choose
+            if (w == 0) doRemove(remove)
+        }
+    }
+
+    private fun doRemove(remove: suspend () -> Unit) {
+        run {
             val pos = grid.focusedChild?.let { grid.getChildAdapterPosition(it) }?.takeIf { it >= 0 } ?: 0
             lifecycleScope.launch {
                 remove()
@@ -93,6 +129,7 @@ class VodActivity : BaseActivity() {
                 a.addOnPagesUpdatedListener(once)
                 grid.requestFocus()
                 a.refresh()
+                refreshMarks()
                 toast("Removed – it will start from the beginning next time")
             }
         }
@@ -184,6 +221,7 @@ class VodActivity : BaseActivity() {
         val count = if (kind == Kind.MOVIE) pl.movieCount else pl.seriesCount
         findViewById<TextView>(R.id.count).text = "%,d".format(count)
         catAdapter.items = buildCats()
+        refreshMarks()
         watchUpdates()
         catAdapter.labeler = { if (Prefs.lockAdult && Norm.isAdult(it.name)) "🔒 ${it.name}" else it.name }
         catAdapter.notifyDataSetChanged()
@@ -219,6 +257,7 @@ class VodActivity : BaseActivity() {
     override fun onResume() {
         super.onResume()
         catAdapter.suppressUntil = System.currentTimeMillis() + 1200
+        refreshMarks()
     }
 
     private fun openMovie(m: Movie) {

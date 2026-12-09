@@ -15,10 +15,21 @@ import com.zapptv.data.Category
 
 data class PosterInfo(val id: String, val name: String, val image: String, val rating: String)
 
+/** Watched mark on a poster: pct = -1 seen it all, 1..99 how far you got (0 = no bar); label e.g. "S2 E4" */
+data class WatchMark(val pct: Int, val label: String = "")
+
 class PosterVH(v: View) : RecyclerView.ViewHolder(v) {
     val img: ImageView = v.findViewById(R.id.img)
     val name: TextView = v.findViewById(R.id.name)
     val rating: TextView = v.findViewById(R.id.rating)
+    val watched: View? = v.findViewById(R.id.watched)
+    val epLabel: TextView? = v.findViewById(R.id.epLabel)
+    val prog: android.widget.ProgressBar? = v.findViewById(R.id.posterProg)
+    fun mark(m: WatchMark?) {
+        watched?.show(m != null && m.pct < 0 && m.label.isEmpty())
+        epLabel?.let { it.show(m != null && m.label.isNotEmpty()); it.text = if (m != null && m.pct < 0 && m.label.isNotEmpty()) "✓ ${m.label}" else m?.label.orEmpty() }
+        prog?.let { val on = m != null && m.pct in 1..99; it.show(on); if (on) it.progress = m!!.pct }
+    }
     // rounded picture corners: nothing pokes out of the highlight frame
     init { v.findViewById<View>(R.id.posterFrame)?.clipToOutline = true }
 }
@@ -32,6 +43,15 @@ class PosterAdapter<T : Any>(
     private val spanProvider: () -> Int = { 6 },
     var onLongPress: ((T) -> Boolean)? = null
 ) : PagingDataAdapter<T, PosterVH>(diff) {
+
+    /** watched marks by poster id; changing them only repaints the marks (no picture reloads) */
+    var marks: Map<String, WatchMark> = emptyMap()
+        set(v) { if (field != v) { field = v; if (itemCount > 0) notifyItemRangeChanged(0, itemCount, MARKS) } }
+
+    override fun onBindViewHolder(h: PosterVH, pos: Int, payloads: MutableList<Any>) {
+        if (payloads.isNotEmpty() && payloads.all { it === MARKS }) { h.mark(peek(pos)?.let { marks[info(it).id] }); return }
+        onBindViewHolder(h, pos)
+    }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): PosterVH {
         val vh = PosterVH(LayoutInflater.from(parent.context).inflate(R.layout.item_poster, parent, false))
@@ -56,15 +76,18 @@ class PosterAdapter<T : Any>(
     override fun onBindViewHolder(h: PosterVH, pos: Int) {
         val item = getItem(pos)
         if (item == null) {
-            h.name.text = ""; h.img.setImageDrawable(null); h.rating.show(false); return
+            h.name.text = ""; h.img.setImageDrawable(null); h.rating.show(false); h.mark(null); return
         }
         val i = info(item)
+        h.mark(marks[i.id])
         h.name.text = i.name
         h.rating.show(i.rating.isNotEmpty())
         h.rating.text = "★ ${i.rating}"
         h.img.load(i.image.ifEmpty { null }) { size(220, 330); error(R.drawable.ic_movie) }
     }
 }
+
+private val MARKS = Any()
 
 /** Category column shared by Movies / Series / Guide screens. */
 class CatListAdapter(
