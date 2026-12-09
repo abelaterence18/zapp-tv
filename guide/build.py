@@ -496,6 +496,28 @@ class Index:
         return best if best_score >= 0.8 else None
 
 
+FILL_STEP = 6 * 3600
+
+
+def is_filler(lst):
+    """a stand-in schedule, not a real one: the same title all day in long blocks (e.g. the channel's own name every
+    6 hours). Providers make these blocks from the moment they write the file, so they move every time."""
+    return bool(lst) and len({p[2] for p in lst}) == 1 and all(p[1] - p[0] >= 2 * 3600 for p in lst)
+
+
+def steady_filler(lst, now_ts, win_from):
+    """the same stand-in on fixed 6-hour blocks (00, 06, 12, 18 UTC) up to 2 days ahead: identical in every build,
+    so it never fills the changes files with the same blocks moved by an hour or two"""
+    title, desc = lst[0][2], lst[0][3]
+    a = (win_from // FILL_STEP) * FILL_STEP
+    end = (now_ts // FILL_STEP) * FILL_STEP + 2 * 86400
+    out = []
+    while a < end:
+        out.append((a, a + FILL_STEP, title, desc))
+        a += FILL_STEP
+    return out
+
+
 def stable_key(src, cid):
     h = hashlib.sha1((src.sid + "|" + cid).encode()).digest()
     return base64.b32encode(h).decode().rstrip("=").lower()[:12]
@@ -599,13 +621,17 @@ def main():
     src_count = {}
     per_folder = {}
     for ch in chans:
-        pick = next(((s, cid, how) for s, cid, how in cands[ch["sid"]] if s.progs.get(cid)), None)
+        # a real schedule wins over a stand-in one, even from a later source; a stand-in only when nothing better exists
+        have = [(s, cid, how) for s, cid, how in cands[ch["sid"]] if s.progs.get(cid)]
+        pick = next((c for c in have if not is_filler(c[0].progs[c[1]])), None) or (have[0] if have else None)
         key = None
         if pick:
             s, cid, how = pick
             key = stable_key(s, cid)
             if key not in progs:
                 lst = sorted({p[0]: p for p in s.progs[cid]}.values())
+                if is_filler(lst):
+                    lst = steady_filler(lst, int(now.timestamp()), win_from)
                 progs[key] = lst
                 names[key] = s.channels[cid][0]
             how_count[how] += 1
@@ -671,7 +697,7 @@ def main():
     for h in reversed(hist[-HISTORY:]):          # newest first
         base = h["version"]
         plain = OUT / f"delta-{base}.txt.gz"
-        write_delta(plain, f"ZAPPDELTA\t1\t{version}\t{base}\t{int(time.time())}\t{header}", mapping, names, progs, cur, cur_starts, h, win_from)
+        write_delta(plain, f"ZAPPDELTA\t1\t{version}\t{base}\t{int(time.time())}\t{header}", mapping, names, progs, cur, cur_starts, h, win_from, int(now.timestamp()))
         if plain.stat().st_size > full_plain.stat().st_size * 1.05:
             continue   # bigger than the full file: that box takes the full one (changes are quicker to save, so up to that size they win)
         nm = f"delta-{version}-from-{base}.zge"
@@ -726,8 +752,11 @@ def fingerprint(version, feed, progs):
     return {"version": version, "feed": feed, "full": full, "starts": starts}
 
 
-def write_delta(path, head, mapping, names, progs, cur, cur_starts, base, win_from):
+def write_delta(path, head, mapping, names, progs, cur, cur_starts, base, win_from, now_ts=0):
+    """programmes that have already ended are left as they are on the box (they are only history there): no changes
+    are sent for them, and old ones are not deleted, except what was still on in the last 6 hours"""
     have = set(base["full"])
+    keep_from = max(win_from, now_ts - 6 * 3600) if now_ts else win_from
     with gzip.open(path, "wt", encoding="utf-8", compresslevel=6, newline="\n") as o:
         o.write(head + "\n")
         for sid, (key, name) in mapping.items():
@@ -736,7 +765,7 @@ def write_delta(path, head, mapping, names, progs, cur, cur_starts, base, win_fr
             o.write(f"C\t{key}\t{clean_text(names.get(key, ''))}\n")
         for key, lst in progs.items():
             for a, b, t, d in lst:
-                if h64(key, a, b, t, d) not in have:
+                if b > now_ts and h64(key, a, b, t, d) not in have:
                     o.write(f"P\t{key}\t{a}\t{b}\t{t}\t{d}\n")
         for key, starts in base["starts"].items():
             now_starts = cur_starts.get(key)
@@ -744,7 +773,7 @@ def write_delta(path, head, mapping, names, progs, cur, cur_starts, base, win_fr
                 o.write(f"X\t{key}\n")
                 continue
             for a in starts:
-                if a >= win_from and a not in now_starts:
+                if a >= keep_from and a not in now_starts:
                     o.write(f"D\t{key}\t{a}\n")
 
 
