@@ -13,6 +13,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.sync.Mutex
@@ -130,10 +131,11 @@ object EpgImporter {
         val rest = all.filter { it.id !in covered }
         if (rest.isEmpty() || EpgSources.resolve().isEmpty()) {
             _state.value = EpgState(false, "TV Guide is up to date (Cloud)", "", System.currentTimeMillis())
+            purgeInBackground()
             return Result.success(0)
         }
         // other playlists (another provider): their guide comes from your normal sources, the cloud playlists are left alone
-        return importAllInner(ctx, force)
+        return importAllInner(ctx, force).also { purgeInBackground() }
     }
 
     private suspend fun importAllInner(ctx: Context, force: Boolean): Result<Int> = withContext(com.zapptv.core.Bg.io) {
@@ -317,6 +319,39 @@ object EpgImporter {
     internal suspend fun purgeHistory(t: Long, pause: Long = -1) = purgeChunked(t, pause)
 
     /** History older than 3 days goes, in 2-hour slices (each one quick, so the app can read in between). */
+    // ------------------------------------------------------------------ old programmes, cleared after the update
+    @Volatile var purgeWanted = false
+    private var purgeJob: kotlinx.coroutines.Job? = null
+    fun purgeOverdue() = System.currentTimeMillis() - (Prefs.sig(0, "purgedAt").toLongOrNull() ?: 0L) > 72 * 3600_000L
+    fun purgeDone() = Prefs.setSig(0, "purgedAt", System.currentTimeMillis().toString())
+
+    /**
+     * Runs after the update has finished (the guide is already complete and shown): small slices, each one under the
+     * guide lock, so a new update always gets its turn between two slices. Stopped half-way: the next one goes on.
+     */
+    private fun purgeInBackground() {
+        if (!purgeWanted || purgeJob?.isActive == true) return
+        purgeWanted = false
+        purgeJob = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + com.zapptv.core.Bg.io).launch {
+            try {
+                kotlinx.coroutines.delay(15_000)
+                val t = System.currentTimeMillis() - 72 * 3600_000L
+                var a = Repo.db.epg().minStart() ?: return@launch
+                if (a < t - 7 * 86400_000L) { lock.withLock { Repo.db.epg().deleteStartBetween(Long.MIN_VALUE, t - 7 * 86400_000L) }; a = t - 7 * 86400_000L }
+                while (a < t) {
+                    val b = minOf(t, a + 3600_000L)
+                    lock.withLock { com.zapptv.core.Bg.lowPriority(); Repo.db.epg().deleteStartBetween(a, b) }
+                    a = b
+                    kotlinx.coroutines.delay(maxOf(150L, com.zapptv.core.Bg.breather * 2))
+                }
+                purgeDone()
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                purgeWanted = true
+            }
+        }
+    }
+
     private suspend fun purgeChunked(t: Long, pause: Long = -1) {
         var a = Repo.db.epg().minStart() ?: return
         // anything far older (or with a broken date) goes in one step; the last week in small slices

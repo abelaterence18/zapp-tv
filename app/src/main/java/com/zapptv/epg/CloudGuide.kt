@@ -412,7 +412,10 @@ object CloudGuide {
             // the comparison data is only kept for full files: changed channels compare with the database next time
             File(dirF, "progidx.bin").delete()
         }
-        EpgImporter.purgeHistory(now - 72 * 3600_000L, shortPause())
+        // programmes older than 3 days are cleared after the update, in the background (a day of them is ~450,000 rows:
+        // minutes on a slow box that you no longer wait for). Only if that has not happened for 3 days is it done here.
+        if (EpgImporter.purgeOverdue()) EpgImporter.purgeHistory(now - 72 * 3600_000L, shortPause()).also { EpgImporter.purgeDone() }
+        else EpgImporter.purgeWanted = true
         Prefs.epgLastSources = "cloud"
         val end = System.currentTimeMillis()
         lastSteps = (if (tOld > 500) "old guide removed ${EpgImporter.secs(tOld)}, " else "") +
