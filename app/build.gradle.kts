@@ -82,6 +82,8 @@ dependencies {
     implementation("androidx.media3:media3-datasource-okhttp:1.5.1")
 
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    // QR code for "Set up with phone" (encoder only, pure Java)
+    implementation("com.google.zxing:core:3.5.3")
     implementation("io.coil-kt:coil:2.7.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
 }

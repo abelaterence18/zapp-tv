@@ -132,11 +132,13 @@ object CloudGuide {
             val man = fetchManifest(feed)
             // which of your playlists this guide belongs to (the same server)
             val want = man.optString("host")
-            val pls = Repo.db.playlists().all()
+            // a playlist that was given a guide of its own is left to it
+            val allPls = Repo.db.playlists().all()
+            val pls = allPls.filter { PlaylistGuide.followsBox(it.id) }
             val sameServer = pls.filter { hostHash(hostOf(it)) == want }.map { it.id }.toSet()
             val known = Prefs.sig(0, "cloudpids").split(',').mapNotNull { it.toLongOrNull() }.toSet()
             // the old guide is removed only when the cloud guide is known to cover every playlist
-            val wipeOld = pls.isNotEmpty() && pls.all { it.id in sameServer || it.id in known }
+            val wipeOld = pls.isNotEmpty() && pls.size == allPls.size && pls.all { it.id in sameServer || it.id in known }
             var mine: Set<Long>
             lastSteps = ""
             val version = man.optString("version")

@@ -630,13 +630,42 @@ class SettingsActivity : BaseActivity() {
     }
 
     private fun playlistMenu(p: com.zapptv.data.Playlist) {
-        Dialogs.choose(this, p.name, listOf("Use this playlist", "Update now", "Edit login", "Delete")) { w ->
+        Dialogs.choose(this, p.name, listOf("Use this playlist", "Update now", "Edit login",
+            "TV Guide for this playlist  ·  ${com.zapptv.epg.PlaylistGuide.label(p.id)}", "Delete")) { w ->
             when (w) {
                 0 -> { Prefs.activePlaylist = p.id; showSection(0) }
                 1 -> { val ctx = applicationContext; ProcessLifecycleOwner.get().lifecycleScope.launch { Importer.refresh(ctx, p.id) }; toast("Updating ${p.name}…") }
                 2 -> startActivity(Intent(this, AddPlaylistActivity::class.java).putExtra("id", p.id))
-                3 -> Dialogs.confirm(this, "Delete ${p.name}?", "Channels, favourites and progress for this playlist will be removed from this box.", "Delete") {
-                    lifecycleScope.launch { Repo.deletePlaylist(p.id); showSection(0) }
+                3 -> playlistGuideMenu(p)
+                4 -> Dialogs.confirm(this, "Delete ${p.name}?", "Channels, favourites and progress for this playlist will be removed from this box.", "Delete") {
+                    lifecycleScope.launch { com.zapptv.epg.PlaylistGuide.forget(p); Repo.deletePlaylist(p.id); showSection(0) }
+                }
+            }
+        }
+    }
+
+    /** one playlist can have a TV Guide of its own (its provider's, or one particular link); the others keep the box's setting */
+    private fun playlistGuideMenu(p: com.zapptv.data.Playlist) {
+        val PG = com.zapptv.epg.PlaylistGuide
+        val cur = PG.get(p.id)
+        val checked = when { cur == PG.PROVIDER -> 1; PG.linkOf(cur).isNotEmpty() -> 2; else -> 0 }
+        Dialogs.choose(this, "TV Guide for ${p.name}", listOf(
+            "Same as my TV Guide setting  (${PG.boxSetting()})",
+            "This playlist's own guide  (from its provider)",
+            "One particular guide link…"), checked) { w ->
+            fun apply(v: String) {
+                if (v == cur) return
+                PG.set(p.id, v)
+                com.zapptv.epg.EpgMatcher.forgetRemembered()
+                RefreshUi.run(this, playlist = false, guide = true, restart = true)
+            }
+            when (w) {
+                0 -> apply(PG.FOLLOW)
+                1 -> apply(PG.PROVIDER)
+                2 -> Dialogs.input(this, "Guide link for ${p.name}", PG.linkOf(cur), hint = "https://…/guide.xml.gz") { link ->
+                    val u = link.trim()
+                    if (!u.startsWith("http://") && !u.startsWith("https://")) { toast("That is not a link – it starts with http:// or https://"); return@input }
+                    apply(PG.link(u))
                 }
             }
         }

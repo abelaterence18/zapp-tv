@@ -105,8 +105,14 @@ object EpgImporter {
      */
     private suspend fun importWithCloud(ctx: Context, force: Boolean): Result<Int> {
         if (!CloudGuide.enabled) return importAllInner(ctx, force)
+        // every playlist has a guide of its own: the Cloud Guide has nothing to do
+        if (Repo.db.playlists().all().none { PlaylistGuide.followsBox(it.id) }) {
+            Prefs.setSig(0, "cloudpids", "")
+            return importAllInner(ctx, force)
+        }
         val t0 = System.currentTimeMillis()
         var covered: Set<Long> = emptySet()
+        var kept: String? = null
         try {
             lock.withLock {
                 covered = CloudGuide.update(ctx, force) { f, msg -> bump(0.9f * f); _state.value = EpgState(true, msg) }
@@ -119,18 +125,18 @@ object EpgImporter {
                 (if (CloudGuide.lastSteps.isNotEmpty()) " (${CloudGuide.lastSteps})" else "")
         } catch (e: Exception) {
             if (e is kotlinx.coroutines.CancellationException) throw e
-            if (CloudGuide.hasRecent(ctx)) {
-                // the saved cloud guide is recent: it stays, nothing slow happens now
-                _state.value = EpgState(false, "TV Guide kept (Cloud Guide: ${e.message})", "", System.currentTimeMillis())
-                return Result.success(0)
+            if (!CloudGuide.hasRecent(ctx)) {
+                Prefs.setSig(0, "cloudpids", "")
+                return importAllInner(ctx, force)
             }
-            Prefs.setSig(0, "cloudpids", "")
-            return importAllInner(ctx, force)
+            // the saved cloud guide is recent: it stays, nothing slow happens for it (the other playlists still update)
+            kept = "TV Guide kept (Cloud Guide: ${e.message})"
+            covered = CloudGuide.pids()
         }
         val all = Repo.db.playlists().all()
         val rest = all.filter { it.id !in covered }
         if (rest.isEmpty() || EpgSources.resolve().isEmpty()) {
-            _state.value = EpgState(false, "TV Guide is up to date (Cloud)", "", System.currentTimeMillis())
+            _state.value = EpgState(false, kept ?: "TV Guide is up to date (Cloud)", "", System.currentTimeMillis())
             purgeInBackground()
             return Result.success(0)
         }

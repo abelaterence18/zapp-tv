@@ -23,6 +23,7 @@ object EpgMatcher {
     private class Entry(val id: String, val country: String, val tokens: Set<String>, val nums: Set<String>)
 
     private class SrcIndex(
+        val key: String,
         val byRaw: HashMap<String, String>,
         val exact: HashMap<String, String>,
         val anyKey: HashMap<String, String>,
@@ -39,11 +40,11 @@ object EpgMatcher {
         val pref = Prefs.epgCountries.split(',').map { it.trim() }.filter { it.isNotEmpty() }
         val bySource = chans.groupBy { it.source }.toSortedMap()
         val out = ArrayList<SrcIndex>()
-        for ((_, list) in bySource) out.add(index(list, pref))
+        for ((_, list) in bySource) out.add(index(list.first().id.substringBefore('|'), list, pref))
         return out
     }
 
-    private fun index(list: List<EpgChannel>, pref: List<String>): SrcIndex {
+    private fun index(key: String, list: List<EpgChannel>, pref: List<String>): SrcIndex {
         val sorted = list.sortedBy { val i = pref.indexOf(it.country); if (i < 0) 99 else i }
         val byRaw = HashMap<String, String>(sorted.size * 2)
         val exact = HashMap<String, String>(sorted.size * 2)
@@ -65,7 +66,7 @@ object EpgMatcher {
             entries.add(Entry(c.id, c.country, toks, toks.filter { t -> t.all { it.isDigit() } }.toSet()))
             for (t in toks) tokenIdx.getOrPut(t) { ArrayList(2) }.add(idx)
         }
-        return SrcIndex(byRaw, exact, anyKey, tokenIdx, entries)
+        return SrcIndex(key, byRaw, exact, anyKey, tokenIdx, entries)
     }
 
     // ---- remembered matches: a channel whose name / group / provider id did not change keeps its candidates,
@@ -191,7 +192,9 @@ object EpgMatcher {
         val catNames = db.categories().list(pid, Kind.LIVE).associate { it.catId to it.name }
         val map = HashMap<String, Array<String>>()
         val all = HashSet<String>()
-        val settings = guideSettings()
+        // a playlist with a guide of its own is matched only against that guide
+        val allowed = PlaylistGuide.allowedKeys(pid)
+        val settings = guideSettings() + "|" + PlaylistGuide.get(pid)
         val oldIds = arrayOf("")
         val cache = loadCache(pid, settings, oldIds)
         val idsNow = guideIds.fingerprint()
@@ -221,6 +224,7 @@ object EpgMatcher {
                     val parsed = Norm.parse(r.name, catName)
                     val l = ArrayList<String>(3)
                     for (si in lazyIdx.get()) {
+                        if (allowed != null && si.key !in allowed) continue
                         val id = resolveIn(si, r, parsed) ?: continue
                         if (id !in l) l.add(id)
                         if (l.size >= 3) break

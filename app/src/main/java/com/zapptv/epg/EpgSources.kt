@@ -76,31 +76,47 @@ object EpgSources {
         return d.take(4).joinToString("") { String.format("%02x", it) }
     }
 
-    /** Expands the ordered list into downloadable sources. */
+    /** the stable source key of a guide link (also used by playlists that have a guide link of their own) */
+    fun keyForUrl(url: String) = "u" + short(url)
+
+    /**
+     * Expands the ordered list into downloadable sources: the box's TV Guide setting for the playlists that follow it,
+     * plus the own guide of every playlist that has one (PlaylistGuide).
+     */
     suspend fun resolve(): List<Source> {
         val out = ArrayList<Source>()
         var prio = 0
+        val all = Repo.db.playlists().all()
+        // playlists that follow the box's setting (in Cloud mode: those the Cloud Guide does not cover)
+        val follow = all.filter { PlaylistGuide.followsBox(it.id) && !(Prefs.epgMode == Prefs.GUIDE_CLOUD && it.id in CloudGuide.pids()) }
+        if (follow.isNotEmpty()) prio = boxSources(out, follow)
+        out.addAll(PlaylistGuide.ownSources(prio))
+        return out.distinctBy { it.url }
+    }
+
+    private fun boxSources(out: ArrayList<Source>, follow: List<com.zapptv.data.Playlist>): Int {
+        var prio = 0
         // "My provider": only the guide that comes with each playlist's login
         if (Prefs.epgMode == Prefs.GUIDE_PROVIDER) {
-            for (p in Repo.db.playlists().all()) {
+            for (p in follow) {
                 val u = Repo.providerEpgUrl(p)
                 if (u.isNotEmpty()) out.add(Source("pv${p.id}", u, "", "Provider (${p.name})", prio++))
             }
-            return out.distinctBy { it.url }
+            return prio
         }
         for (e in list()) {
             if (!e.enabled) continue
             when (e.type) {
-                PROVIDER -> for (p in Repo.db.playlists().all()) {
+                PROVIDER -> for (p in follow) {
                     val u = Repo.providerEpgUrl(p)
                     if (u.isNotEmpty()) out.add(Source("pv${p.id}", u, "", "Provider (${p.name})", prio++))
                 }
                 PRESET -> EpgPresets.byCode(e.value)?.let { ps ->
                     ps.urls.forEachIndexed { i, u -> out.add(Source("ps${ps.code}$i", u, if (ps.code.length == 2) ps.code else "", ps.name, prio++)) }
                 }
-                URL -> if (e.value.startsWith("http")) out.add(Source("u" + short(e.value), e.value, "", label(e), prio++))
+                URL -> if (e.value.startsWith("http")) out.add(Source(keyForUrl(e.value), e.value, "", label(e), prio++))
             }
         }
-        return out.distinctBy { it.url }
+        return prio
     }
 }
