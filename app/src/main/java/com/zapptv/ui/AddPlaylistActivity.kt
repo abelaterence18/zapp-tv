@@ -84,7 +84,7 @@ class AddPlaylistActivity : BaseActivity() {
             firstInstall = Repo.db.playlists().all().isEmpty()
             extraPlaylist = !firstInstall
             steps.show(true)
-            if (!firstInstall) { title.text = "Add a Playlist"; sub.text = "Sign in with the details from your IPTV provider,\nor set it up from your phone in seconds." }
+            if (!firstInstall) { title.text = "Add a Playlist"; sub.text = "Sign in with the details from your IPTV provider, or set it up from your phone in seconds." }
         }
         tabX.post { tabX.requestFocus() }
         // step 2 cards. A new box: My Provider / My Own Links / Zapp Cloud Guide.
@@ -243,7 +243,7 @@ class AddPlaylistActivity : BaseActivity() {
             val tick = launch {
                 while (true) {
                     val left = ((ps.endsAt - System.currentTimeMillis()) / 1000).coerceAtLeast(0)
-                    st.text = "Waiting For Your Phone  ·  ${left / 60}:${"%02d".format(left % 60)}"
+                    st.text = "Waiting For Your Phone  ·  ${"%d:%02d".format(left / 60, left % 60)}"
                     kotlinx.coroutines.delay(1000)
                 }
             }
