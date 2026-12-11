@@ -1000,7 +1000,7 @@ class LiveActivity : BaseActivity() {
                 nowV.text = "${Fmt.time(now.start)} – ${Fmt.time(now.stop)}"
                 prog.show(true); prog.progress = EpgRepo.progress(now)
                 leftV.text = "${((now.stop - nowMs) / 60000).coerceAtLeast(0)} min"
-            } else { prog.show(true); prog.progress = 0; nowV.text = if (ch.epgId.isEmpty()) "No TV Guide for this channel" else "No programme information" }
+            } else { prog.show(true); prog.progress = 0; nowV.text = "" }   // no guide: nothing written
             l.firstOrNull { it.start > nowMs }?.let { nextV.text = "Next  ${Fmt.time(it.start)}   ${it.title}" }
         }
         scheduleHide()
@@ -1061,7 +1061,7 @@ class LiveActivity : BaseActivity() {
                 prog.progress = EpgRepo.progress(now)
             } else {
                 pill.show(false); prog.show(false)
-                titleV.text = if (ch.epgId.isEmpty()) "No TV Guide for this channel" else "No programme information"
+                titleV.text = ""      // no guide (a pay-per-view with only its name, say): nothing written
                 timeV.text = ""
                 descV.text = ""
             }
@@ -1928,13 +1928,13 @@ class LiveActivity : BaseActivity() {
             else {
                 h.prog.progress = 0
                 h.now.alpha = 0.55f
-                h.now.text = if (ch.epgId.isEmpty()) "No programme information" else ""
+                h.now.text = ""       // no guide: nothing written, just the empty time bar
                 if (ch.epgId.isNotEmpty()) h.job = lifecycleScope.launch {
                     delay(90)   // rows that fly past while scrolling fast are not looked up: every frame stays light
                     val n = EpgRepo.upcoming(ch.epgId).firstOrNull { it.start <= System.currentTimeMillis() }
                     if (h.itemView.getTag(R.id.name) !== ch) return@launch
                     if (n != null) { h.now.alpha = 1f; h.now.text = n.title; h.prog.progress = EpgRepo.progress(n) }
-                    else h.now.text = "No programme information"
+                    else h.now.text = ""
                 }
             }
             if (ch.streamId == playing?.streamId) { playPos = pos; playPosCat = submittedCat }

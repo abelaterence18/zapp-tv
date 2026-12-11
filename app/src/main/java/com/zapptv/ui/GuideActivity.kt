@@ -140,7 +140,7 @@ class GuideActivity : BaseActivity() {
                 val c = ch ?: return
                 row.invalidate()
                 if (c.epgId.isEmpty()) { row.emptyText = "No TV Guide linked"; row.programmes = emptyList(); return }
-                row.emptyText = "No information"
+                row.emptyText = ""
                 val from = st.start - 3 * 3600_000L
                 val to = st.start + 12 * 3600_000L
                 val key = "${c.epgId}|${from / 3600_000L}"

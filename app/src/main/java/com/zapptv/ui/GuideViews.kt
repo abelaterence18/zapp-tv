@@ -28,7 +28,7 @@ class EpgRowView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = 
         set(v) { field = v; invalidate() }
     var rowFocused = false
         set(v) { field = v; invalidate() }
-    var emptyText = "No information"
+    var emptyText = ""
 
     private val density = ctx.resources.displayMetrics.density
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)

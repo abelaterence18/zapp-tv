@@ -497,6 +497,9 @@ class Index:
 
 
 FILL_STEP = 6 * 3600
+# from this build on, stand-in schedules are left out completely: such a channel gets no guide (Zapp shows nothing for it)
+# instead of its own name as a "programme" every 6 hours. Starts with the morning build of 12 Dec (announced to the owner).
+STANDINS_DROP_FROM = datetime(2026, 12, 12, 5, 0, tzinfo=timezone.utc)
 
 
 def is_filler(lst):
@@ -631,10 +634,17 @@ def main():
     how_count = {"id": 0, "name": 0, "fuzzy": 0, "event": 0}
     src_count = {}
     per_folder = {}
+    drop_standins = now >= STANDINS_DROP_FROM or os.environ.get("DROP_STANDINS") == "1"
+    standins = 0
     for ch in chans:
         # a real schedule wins over a stand-in one, even from a later source; a stand-in only when nothing better exists
         have = [(s, cid, how) for s, cid, how in cands[ch["sid"]] if s.progs.get(cid)]
-        pick = next((c for c in have if not is_filler(c[0].progs[c[1]])), None) or (have[0] if have else None)
+        pick = next((c for c in have if not is_filler(c[0].progs[c[1]])), None)
+        if pick is None and have:
+            if drop_standins:
+                standins += 1        # only a stand-in: no guide (an event channel still gets its entry from the name below)
+            else:
+                pick = have[0]
         key = None
         if pick:
             s, cid, how = pick
@@ -666,9 +676,15 @@ def main():
     log(f"guide for {covered:,} of {len(chans):,} channels ({100.0 * covered / len(chans):.1f}%) – "
         f"by id {how_count['id']:,}, name {how_count['name']:,}, fuzzy {how_count['fuzzy']:,}, events {how_count['event']:,}")
     total_progs = sum(len(v) for v in progs.values())
+    if drop_standins:
+        log(f"stand-in schedules left out: {standins:,} channels (they only had their own name every few hours)")
     # a sudden collapse (a guide or the playlist failing) is never published: everyone keeps the last good guide
-    if last.get("covered") and covered < 0.6 * last["covered"] and last.get("feed") == feed_id:
-        msg = f"only {covered:,} channels have a guide now (last version: {last['covered']:,}) – not published, the last good guide stays"
+    # (the build that first leaves the stand-ins out compares with the last count minus those channels)
+    base_cov = last.get("covered") or 0
+    if base_cov and drop_standins and not last.get("no_standins"):
+        base_cov = max(0, base_cov - standins)
+    if base_cov and covered < 0.6 * base_cov and last.get("feed") == feed_id:
+        msg = f"only {covered:,} channels have a guide now (last version: {base_cov:,}) – not published, the last good guide stays"
         log(msg)
         summary("Not published: " + msg)
         raise SystemExit(1)
@@ -741,7 +757,7 @@ def main():
     # 8. remember for next time (only after a successful publish)
     hist_file.write_bytes(pickle.dumps((hist + [cur])[-HISTORY:], protocol=5))
     prev_file.unlink(missing_ok=True)
-    (STATE / "last.json").write_text(json.dumps({"sig": sig_now, "version": version, "feed": feed_id, "covered": covered, "created": int(time.time())}))
+    (STATE / "last.json").write_text(json.dumps({"sig": sig_now, "version": version, "feed": feed_id, "covered": covered, "created": int(time.time()), "no_standins": drop_standins}))
     summary(f"Version **{version}** published · guide for **{covered:,} of {len(chans):,}** channels "
             f"({manifest['coverage']}%) · {total_progs:,} programmes · full {files['full']['size'] / 1e6:.1f} MB"
             + (f" · changes {files['delta']['size'] / 1e6:.1f} MB" if files.get("delta") else "") + f" · {int(time.time() - T0)} s")
