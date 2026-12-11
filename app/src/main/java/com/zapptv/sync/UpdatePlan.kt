@@ -57,7 +57,26 @@ object UpdatePlan {
      */
     suspend fun run(ctx: Context, playlist: Long, guide: Boolean, force: Boolean, followIfBusy: Boolean = false): String {
         if (mutex.isLocked && followIfBusy) { mutex.withLock { }; return _state.value.error }
-        return mutex.withLock { runLocked(ctx, playlist, guide, force) }
+        return mutex.withLock {
+            kotlinx.coroutines.coroutineScope {
+                runJob = coroutineContext[kotlinx.coroutines.Job]
+                try { runLocked(ctx, playlist, guide, force) } finally { runJob = null }
+            }
+        }
+    }
+
+    @Volatile private var runJob: kotlinx.coroutines.Job? = null
+
+    /**
+     * The TV Guide source was changed (own links, provider, Cloud Guide, a new key): whatever update runs now is
+     * stopped at once (everything it saved so far stays consistent – each saved step is complete) and the guide is
+     * fetched straight away from the new source. Playlists that were being updated are updated again with it.
+     */
+    suspend fun restart(ctx: Context): String {
+        val withPlaylists = mutex.isLocked && pids.isNotEmpty()
+        runJob?.cancel()
+        mutex.withLock { }
+        return run(ctx, if (withPlaylists) ALL else 0L, guide = true, force = false)
     }
 
     /** continues an update that was stopped half-way (box switched off, app closed); follows one that still runs */
@@ -133,6 +152,10 @@ object Updates {
 
     suspend fun resume(ctx: Context): String =
         if (local(ctx)) UpdatePlan.resume(ctx) else SyncClient.call(ctx, "resume")
+
+    /** guide source changed: stop the running update and get the guide from the new source now */
+    suspend fun restartGuide(ctx: Context): String =
+        if (local(ctx)) UpdatePlan.restart(ctx) else SyncClient.call(ctx, "restart")
 
     val running: Boolean get() = UpdatePlan.state.value.running || Importer.state.value.running || EpgImporter.state.value.running
 }

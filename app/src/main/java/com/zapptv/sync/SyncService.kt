@@ -76,6 +76,7 @@ class SyncService : Service() {
                 when (job) {
                     "update" -> UpdatePlan.run(ctx, arg, guide, force)
                     "resume" -> UpdatePlan.resume(ctx)
+                    "restart" -> UpdatePlan.restart(ctx)
                     "auto" -> UpdatePlan.run(ctx, arg, guide, force, followIfBusy = true)
                     "playlist" -> UpdatePlan.run(ctx, arg, false, force)
                     "playlists" -> UpdatePlan.run(ctx, UpdatePlan.ALL, false, force)
@@ -84,7 +85,10 @@ class SyncService : Service() {
                     "rematch" -> { EpgImporter.rematchLocal(); "" }
                     else -> "Unknown job"
                 }
-            } catch (e: Throwable) { e.message ?: "Update failed" } finally { awake(false) }
+            } catch (e: Throwable) {
+                // an update stopped because the guide source changed is not a failure (a new one follows at once)
+                if (e is kotlinx.coroutines.CancellationException) "" else e.message ?: "Update failed"
+            } finally { awake(false) }
             SyncState.write(ctx)
             try { reply?.send(Message.obtain(null, DONE).apply { this.data = Bundle().apply { putLong("token", token); putString("error", err) } }) } catch (_: Throwable) {}
         }

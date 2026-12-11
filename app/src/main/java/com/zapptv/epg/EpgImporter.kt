@@ -308,6 +308,11 @@ object EpgImporter {
                 Result.success(total)
             } catch (e: Exception) {
                 progress = -1f
+                if (e is kotlinx.coroutines.CancellationException) {
+                    // stopped on purpose (the guide source was changed): a new update starts right away
+                    _state.value = EpgState(false, "Stopped – switching TV Guide source", "", System.currentTimeMillis())
+                    throw e
+                }
                 _state.value = EpgState(false, "Guide update failed", e.message ?: "error", System.currentTimeMillis())
                 Result.failure(e)
             }

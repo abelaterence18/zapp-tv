@@ -551,9 +551,8 @@ class SettingsActivity : BaseActivity() {
         // own links: the list you made is used; nothing set up yet → straight to adding one
         showSection(4)
         if (m == Prefs.GUIDE_OWN && EpgSources.list().none { it.enabled && it.type != EpgSources.PROVIDER }) { addGuideLink(); return }
-        Dialogs.confirm(this, "TV Guide source changed", "Get the guide from the new source now?", "Update") {
-            RefreshUi.run(this, playlist = false, guide = true)
-        }
+        // straight away: an update that is running (with the old source) stops, the new source is used at once
+        RefreshUi.run(this, playlist = false, guide = true, restart = true)
     }
 
     /** switchTo: entering the key also switches the guide source to the Cloud Guide */

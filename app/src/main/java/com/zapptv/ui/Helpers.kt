@@ -331,7 +331,8 @@ object SubStyle {
 
 /** "Update now" window: one real percentage while working, then a summary. BACK or Hide closes it – the update carries on. */
 object RefreshUi {
-    fun run(a: BaseActivity, playlist: Boolean = true, guide: Boolean = true) {
+    /** restart: the guide source just changed – a running update is stopped and the guide comes from the new source */
+    fun run(a: BaseActivity, playlist: Boolean = true, guide: Boolean = true, restart: Boolean = false) {
         val pad = a.dp(22)
         val box = android.widget.LinearLayout(a).apply { orientation = android.widget.LinearLayout.VERTICAL; setPadding(pad, pad, pad, a.dp(8)); gravity = android.view.Gravity.CENTER_HORIZONTAL }
         val ring = RingDrawable(a, a.attrColor(com.zapptv.R.attr.zAccent))
@@ -372,7 +373,8 @@ object RefreshUi {
                 // an update is already running: just follow it
                 com.zapptv.sync.Updates.awaitIdle(ctx)
                 com.zapptv.sync.UpdatePlan.state.value.error
-            } else com.zapptv.sync.Updates.run(ctx, if (playlist) com.zapptv.sync.UpdatePlan.ALL else 0L, guide)
+            } else if (restart) com.zapptv.sync.Updates.restartGuide(ctx)
+            else com.zapptv.sync.Updates.run(ctx, if (playlist) com.zapptv.sync.UpdatePlan.ALL else 0L, guide)
             // a manual update counts as the latest one: the automatic schedule starts again from now
             if (playlist) try { Scheduler.restartFromNow(ctx) } catch (_: Exception) {}
             val all = Repo.db.playlists().all()
