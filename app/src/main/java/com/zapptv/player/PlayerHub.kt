@@ -130,6 +130,7 @@ object PlayerHub {
             .retryOnConnectionFailure(true)
             .build()
         val http = OkHttpDataSource.Factory(streamClient).setUserAgent(Prefs.userAgent)
+            .setTransferListener(byteCounter)
         val extractors = DefaultExtractorsFactory()
             .setTsExtractorFlags(DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES)
             .setConstantBitrateSeekingEnabled(true)
@@ -261,6 +262,34 @@ object PlayerHub {
         if (v.player === p && v.isAttachedToWindow) { v.player = null; v.player = p }
     }
 
+    // ------------------------------------------------------------------ bitrate
+    // what the stream really sends: bytes received per second of picture received (most live streams announce nothing,
+    // and the announced value is often wrong). Measured against the picture time, so the fast start burst does not count.
+    private val bytesIn = java.util.concurrent.atomic.AtomicLong()
+    private val byteCounter = object : androidx.media3.datasource.TransferListener {
+        override fun onTransferInitializing(source: androidx.media3.datasource.DataSource, dataSpec: androidx.media3.datasource.DataSpec, isNetwork: Boolean) {}
+        override fun onTransferStart(source: androidx.media3.datasource.DataSource, dataSpec: androidx.media3.datasource.DataSpec, isNetwork: Boolean) {}
+        override fun onBytesTransferred(source: androidx.media3.datasource.DataSource, dataSpec: androidx.media3.datasource.DataSpec, isNetwork: Boolean, bytesTransferred: Int) {
+            if (isNetwork) bytesIn.addAndGet(bytesTransferred.toLong())
+        }
+        override fun onTransferEnd(source: androidx.media3.datasource.DataSource, dataSpec: androidx.media3.datasource.DataSpec, isNetwork: Boolean) {}
+    }
+    /** the playing stream's bitrate in kbit/s, 0 while not measured yet */
+    @Volatile var measuredKbps = 0
+        private set
+    private var brBytes = -1L
+    private var brBuf = 0L
+    private fun sampleBitrate(p: ExoPlayer) {
+        val bytes = bytesIn.get()
+        val buf = p.bufferedPosition
+        if (brBytes < 0 || buf < brBuf || bytes < brBytes) { brBytes = bytes; brBuf = buf; return }
+        val media = buf - brBuf
+        if (media < 4000) return
+        val kbps = ((bytes - brBytes) * 8 / media).toInt()     // bytes·8 / ms = kbit/s
+        if (kbps in 30..200_000) measuredKbps = if (measuredKbps == 0) kbps else (measuredKbps * 6 + kbps * 4) / 10
+        brBytes = bytes; brBuf = buf
+    }
+
     // measured frame rate (most live streams do not announce it): decoded frames per second over a few seconds
     @Volatile var measuredFps = 0
         private set
@@ -288,7 +317,8 @@ object PlayerHub {
     private fun expectFrame(newStream: Boolean = true) {
         renderedAtExpect = try { exo?.videoDecoderCounters?.let { it.ensureUpdated(); it.renderedOutputBufferCount.toLong() } ?: -1L } catch (_: Throwable) { -1L }
         lastRendered = -1L; renderedAt = System.currentTimeMillis()
-        if (newStream) measuredFps = 0
+        if (newStream) { measuredFps = 0; measuredKbps = 0 }
+        brBytes = -1L
         fpsFrames = -1; frameSeen = false; frameWaitSince = System.currentTimeMillis(); blackFixes = 0; ensureWatchdog() }
 
     private fun hasVideo(p: ExoPlayer) = try { p.currentTracks.isTypeSelected(C.TRACK_TYPE_VIDEO) } catch (_: Exception) { false }
@@ -486,7 +516,7 @@ object PlayerHub {
                         }
                     }
                     Player.STATE_READY -> {
-                        if (p.isPlaying) sampleFps(p, now)
+                        if (p.isPlaying) { sampleFps(p, now); sampleBitrate(p) }
                         // frozen picture with sound still going: no new video frame for 3.5 s -> a new decoder takes over
                         if (p.isPlaying && hasVideo(p)) {
                             val c = p.videoDecoderCounters

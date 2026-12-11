@@ -84,6 +84,12 @@ open class BaseActivity : AppCompatActivity() {
 fun Context.dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
 object Fmt {
+    /** 8.4 Mbps / 12 Mbps / 850 kbps */
+    fun bitrate(kbps: Int): String = when {
+        kbps >= 10_000 -> "${(kbps + 500) / 1000} Mbps"
+        kbps >= 1000 -> String.format(Locale.US, "%.1f Mbps", kbps / 1000.0)
+        else -> "${(kbps + 5) / 10 * 10} kbps"
+    }
     fun time(ms: Long): String = SimpleDateFormat(if (Prefs.clock24) "HH:mm" else "h:mm a", Locale.getDefault()).format(Date(ms))
     fun dayTime(ms: Long): String = SimpleDateFormat("EEE d MMM, " + if (Prefs.clock24) "HH:mm" else "h:mm a", Locale.getDefault()).format(Date(ms))
     fun date(ms: Long): String = SimpleDateFormat("d MMM yyyy", Locale.getDefault()).format(Date(ms))

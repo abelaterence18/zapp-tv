@@ -1021,6 +1021,8 @@ class LiveActivity : BaseActivity() {
                 val fps = if (v.frameRate > 0) Math.round(v.frameRate) else PlayerHub.measuredFps
                 if (fps > 0) tags.add("$fps FPS")
             }
+            // the bitrate the stream really sends (the higher, the sharper the picture – handy to pick the best sports feed)
+            PlayerHub.measuredKbps.takeIf { it > 0 && tsStart == 0L }?.let { tags.add(Fmt.bitrate(it)) }
             if (v != null && v.height > 0) playing?.let { Prefs.setQuality(it.streamId, tags.filter { t -> t != "REPLAY" }.joinToString(" · ")) }
             if (a != null && a.channelCount > 0) tags.add(when { a.channelCount >= 6 -> "5.1"; a.channelCount == 1 -> "MONO"; else -> "STEREO" })
             for (t in tags) box.addView(TextView(this).apply {
@@ -1032,7 +1034,8 @@ class LiveActivity : BaseActivity() {
         fill()
         // a channel that just started may not know its format yet
         // the frame rate is measured over the first seconds of playback
-        for (ms in longArrayOf(1800, 4000, 7000)) box.postDelayed({ if (infoBar.visibility == View.VISIBLE) fill() }, ms)
+        // the bitrate needs a few seconds of picture
+        for (ms in longArrayOf(1800, 4000, 7000, 11000, 16000)) box.postDelayed({ if (infoBar.visibility == View.VISIBLE) fill() }, ms)
     }
 
     private fun updateEpgPanel(ch: LiveChannel) {
