@@ -337,7 +337,8 @@ object EpgImporter {
                 kotlinx.coroutines.delay(15_000)
                 val t = System.currentTimeMillis() - 72 * 3600_000L
                 var a = Repo.db.epg().minStart() ?: return@launch
-                if (a < t - 7 * 86400_000L) { lock.withLock { Repo.db.epg().deleteStartBetween(Long.MIN_VALUE, t - 7 * 86400_000L) }; a = t - 7 * 86400_000L }
+                if (a < t - 30 * 86400_000L) a = t - 30 * 86400_000L - 1   // (older than a month: none in a normal guide)
+                if (a == t - 30 * 86400_000L - 1) lock.withLock { Repo.db.epg().deleteStartBetween(Long.MIN_VALUE, a) }
                 while (a < t) {
                     val b = minOf(t, a + 3600_000L)
                     lock.withLock { com.zapptv.core.Bg.lowPriority(); Repo.db.epg().deleteStartBetween(a, b) }
@@ -487,10 +488,12 @@ object EpgImporter {
             val db = Repo.db
             db.withTransaction {
                 if (com.zapptv.core.Bg.boostWrites) com.zapptv.core.Bg.normalPriority()
+                // the new and changed programmes of all channels of this step are saved together at the end (many per statement)
+                val allAdd = ArrayList<EpgProgramme>()
                 for ((c, from, rows) in pend) {
                     if (from == Long.MAX_VALUE) {
                         // a channel listed twice in a file: only added; its index is rebuilt from the database next time
-                        if (rows.isNotEmpty()) { db.epg().insertProgrammes(rows); stats.written.addAndGet(rows.size) }
+                        if (rows.isNotEmpty()) { allAdd.addAll(rows); stats.written.addAndGet(rows.size) }
                         newIdx.remove(c); continue
                     }
                     val fresh = HashMap<Long, EpgProgramme>(rows.size * 2)
@@ -514,13 +517,14 @@ object EpgImporter {
                         gone = stored.filter { it.start !in fresh }.map { it.start }
                     }
                     for (part in gone.chunked(400)) db.epg().deleteStarts(c, part)
-                    if (add.isNotEmpty()) db.epg().insertProgrammes(add)
+                    allAdd.addAll(add)
                     stats.written.addAndGet(add.size + gone.size)
                     // new index: what is stored before the file's first programme (history) + the programmes just saved
                     val fromSec = from / 1000
                     val keep = idx?.filter { (it ushr 32) < fromSec } ?: emptyList()
                     newIdx[c] = (keep + fresh.values.map { progKey(it) }).toLongArray()
                 }
+                com.zapptv.data.BulkProgrammes.insert(allAdd)
             }
             pend.clear(); n = 0
             kotlinx.coroutines.delay(if (pause >= 0) minOf(pause, com.zapptv.core.Bg.breather) else com.zapptv.core.Bg.breather)

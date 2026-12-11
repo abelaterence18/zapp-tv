@@ -351,7 +351,7 @@ object CloudGuide {
                     db.withTransaction {
                         com.zapptv.core.Bg.normalPriority()
                         for ((c, l) in d) for (part in l.chunked(400)) db.epg().deleteStarts(c, part)
-                        if (u.isNotEmpty()) db.epg().insertProgrammes(u)
+                        if (u.isNotEmpty()) com.zapptv.data.BulkProgrammes.insert(u)
                     }
                     tDb += System.currentTimeMillis() - t0
                     kotlinx.coroutines.delay(shortPause())
@@ -413,9 +413,8 @@ object CloudGuide {
             File(dirF, "progidx.bin").delete()
         }
         // programmes older than 3 days are cleared after the update, in the background (a day of them is ~450,000 rows:
-        // minutes on a slow box that you no longer wait for). Only if that has not happened for 3 days is it done here.
-        if (EpgImporter.purgeOverdue()) EpgImporter.purgeHistory(now - 72 * 3600_000L, shortPause()).also { EpgImporter.purgeDone() }
-        else EpgImporter.purgeWanted = true
+        // minutes on a slow box that you no longer wait for – and days of them on a box that was off for a while)
+        EpgImporter.purgeWanted = true
         Prefs.epgLastSources = "cloud"
         val end = System.currentTimeMillis()
         lastSteps = (if (tOld > 500) "old guide removed ${EpgImporter.secs(tOld)}, " else "") +
