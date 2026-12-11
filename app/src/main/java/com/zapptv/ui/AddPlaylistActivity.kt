@@ -84,7 +84,7 @@ class AddPlaylistActivity : BaseActivity() {
             firstInstall = Repo.db.playlists().all().isEmpty()
             extraPlaylist = !firstInstall
             steps.show(true)
-            if (!firstInstall) { title.text = "Add a playlist"; sub.text = "Enter the login details from your IPTV provider – or set it up with your phone." }
+            if (!firstInstall) { title.text = "Add a Playlist"; sub.text = "Sign in with the details from your IPTV provider,\nor set it up from your phone in seconds." }
         }
         tabX.post { tabX.requestFocus() }
         // step 2 cards. A new box: My Provider / My Own Links / Zapp Cloud Guide.
@@ -109,7 +109,7 @@ class AddPlaylistActivity : BaseActivity() {
         }
 
         // set up with your phone
-        val phoneBtn = findViewById<Button>(R.id.phone)
+        val phoneBtn = findViewById<android.view.View>(R.id.phone)
         phoneBtn.show(editId == 0L)
         phoneBtn.setOnClickListener { startPhoneSetup() }
         findViewById<Button>(R.id.phoneBack).setOnClickListener { stopPhoneSetup(); findViewById<android.view.View>(R.id.save).requestFocus() }
@@ -167,23 +167,24 @@ class AddPlaylistActivity : BaseActivity() {
     /** step 2: a new box – three clear choices for the TV Guide; a further playlist – the guide of this playlist */
     private fun showGuideStep() {
         guideStep = true
+        findViewById<android.view.View>(R.id.phone).show(false)
         if (extraPlaylist) {
-            findViewById<TextView>(R.id.gTitle).text = "TV Guide for this playlist"
+            findViewById<TextView>(R.id.gTitle).text = "TV Guide For This Playlist"
             findViewById<TextView>(R.id.gSub).text = "Your other playlists keep their guide. You can change this later in Settings → Playlists."
-            findViewById<TextView>(R.id.gProvT).text = "Same as my other playlists"
+            findViewById<TextView>(R.id.gProvT).text = "Same As My Other Playlists"
             findViewById<TextView>(R.id.gProvS).text = "Uses your TV Guide setting: ${com.zapptv.epg.PlaylistGuide.boxSetting()}"
-            findViewById<TextView>(R.id.gOwnT).text = "One particular guide link"
-            findViewById<TextView>(R.id.gOwnS).text = "A guide link just for this playlist (.xml or .xml.gz)"
-            findViewById<TextView>(R.id.gCloudT).text = "This playlist's own guide"
+            findViewById<TextView>(R.id.gOwnT).text = "Custom Guide URL"
+            findViewById<TextView>(R.id.gOwnS).text = "An XMLTV link just for this playlist (.xml or .xml.gz)"
+            findViewById<TextView>(R.id.gCloudT).text = "This Playlist's Provider"
             findViewById<TextView>(R.id.gCloudS).text = "The guide that comes with this playlist's login"
         }
         findViewById<android.view.View>(R.id.formScroll).show(false)
         findViewById<android.view.View>(R.id.guideBox).show(true)
         findViewById<TextView>(R.id.step1).apply { setBackgroundResource(R.drawable.step_off); text = "✓  Playlist"; setTextColor(attrColor(R.attr.zTextDim)) }
         findViewById<TextView>(R.id.step2).apply { setBackgroundResource(R.drawable.step_on); setTextColor(0xFFFFFFFF.toInt()) }
-        findViewById<TextView>(R.id.title).text = "Almost done"
-        findViewById<TextView>(R.id.subtitle).text = if (extraPlaylist) "Your playlist is in. One last choice: its TV Guide."
-            else "Your playlist is in. One last choice: where your TV Guide comes from."
+        findViewById<TextView>(R.id.title).text = "Almost Done"
+        findViewById<TextView>(R.id.subtitle).text = if (extraPlaylist) "Your playlist is ready. Choose its TV Guide to finish."
+            else "Your playlist is ready. Choose where your TV Guide comes from."
         findViewById<android.view.View>(R.id.guideProvider).post { findViewById<android.view.View>(R.id.guideProvider).requestFocus() }
     }
 
@@ -232,7 +233,8 @@ class AddPlaylistActivity : BaseActivity() {
     private fun startPhoneSetup() {
         stopPhoneSetup()
         val ps = PhoneSetup(firstBox = !extraPlaylist)
-        findViewById<android.widget.ImageView>(R.id.qr).setImageBitmap(ps.qr(420))
+        findViewById<android.widget.ImageView>(R.id.qr).setImageBitmap(ps.qr(400))
+        findViewById<android.view.View>(R.id.phoneSpin).show(true)
         findViewById<android.view.View>(R.id.formScroll).show(false)
         findViewById<android.view.View>(R.id.phoneBox).show(true)
         val st = findViewById<TextView>(R.id.phoneStatus)
@@ -241,14 +243,15 @@ class AddPlaylistActivity : BaseActivity() {
             val tick = launch {
                 while (true) {
                     val left = ((ps.endsAt - System.currentTimeMillis()) / 1000).coerceAtLeast(0)
-                    st.text = "Waiting for your phone…   ${left / 60}:${"%02d".format(left % 60)}"
+                    st.text = "Waiting For Your Phone  ·  ${left / 60}:${"%02d".format(left % 60)}"
                     kotlinx.coroutines.delay(1000)
                 }
             }
             val d = ps.await()
             tick.cancel()
             if (d == null) { startPhoneSetup(); return@launch }   // 10 minutes over: a fresh code (new name and key)
-            st.text = "Received ✓"
+            findViewById<android.view.View>(R.id.phoneSpin).show(false)
+            st.text = "✓  Details Received"
             confirmPhone(d)
         }
     }
@@ -263,17 +266,17 @@ class AddPlaylistActivity : BaseActivity() {
     /** nothing is added before you say so on the TV */
     private fun confirmPhone(d: PhoneSetup.Details) {
         val host = try { java.net.URI(if (d.xtream) d.server else d.m3u).host.orEmpty() } catch (_: Exception) { "" }
-        val what = if (d.xtream) "Xtream Codes  ·  $host\nUsername: ${d.user}" else "M3U link  ·  $host"
+        val what = if (d.xtream) "Xtream Codes  ·  $host\nUsername:  ${d.user}" else "M3U URL  ·  $host"
         val guide = when (d.guide) {
-            "provider" -> if (extraPlaylist) "This playlist's own guide" else "My Provider"
+            "provider" -> if (extraPlaylist) "This Playlist's Provider" else "Provider Guide"
             "cloud" -> "Zapp Cloud Guide"
-            "own" -> "My own guide link"
-            "link" -> "One particular guide link"
-            else -> "Same as my other playlists"
+            "own" -> "Custom Guide URL"
+            "link" -> "Custom Guide URL"
+            else -> "Same As My Other Playlists"
         }
         AlertDialog.Builder(this)
-            .setTitle("Add this playlist?")
-            .setMessage("${d.name.ifEmpty { "My IPTV" }}\n$what\n\nTV Guide: $guide")
+            .setTitle("Add This Playlist?")
+            .setMessage("${d.name.ifEmpty { "My IPTV" }}\n$what\n\nTV Guide:  $guide")
             .setPositiveButton("Add") { _, _ -> usePhone(d) }
             .setNegativeButton("Cancel") { _, _ -> stopPhoneSetup() }
             .setCancelable(false)

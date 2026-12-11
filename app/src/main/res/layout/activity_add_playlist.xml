@@ -28,19 +28,21 @@
                 android:text="2  TV Guide" android:textColor="?attr/zTextDim" android:textSize="14sp" android:textStyle="bold" />
         </LinearLayout>
 
-        <LinearLayout android:id="@+id/features" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="26dp" android:orientation="vertical">
-            <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal">
-                <View android:layout_width="8dp" android:layout_height="8dp" android:background="@drawable/bolt_dot" />
-                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="12dp" android:text="Instant channel zapping" android:textColor="?attr/zText" android:textSize="15sp" />
+        <!-- quick setup: the details are typed on the phone -->
+        <LinearLayout android:id="@+id/phone" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="28dp"
+            android:background="@drawable/focus_card" android:focusable="true" android:clickable="true" android:gravity="center_vertical"
+            android:orientation="horizontal" android:paddingStart="18dp" android:paddingEnd="18dp" android:paddingTop="16dp" android:paddingBottom="16dp">
+            <TextView android:layout_width="46dp" android:layout_height="46dp" android:background="@drawable/num_dot" android:gravity="center"
+                android:text="📱" android:textSize="22sp" android:duplicateParentState="true" />
+            <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginStart="16dp" android:orientation="vertical">
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:duplicateParentState="true"
+                    android:text="Set Up With Your Phone" android:textColor="?attr/zText" android:textSize="17sp" android:textStyle="bold" />
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="3dp" android:duplicateParentState="true"
+                    android:text="Scan a code and enter your details on your phone. No typing on the remote."
+                    android:textColor="?attr/zTextDim" android:textSize="13.5sp" />
             </LinearLayout>
-            <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="10dp" android:gravity="center_vertical" android:orientation="horizontal">
-                <View android:layout_width="8dp" android:layout_height="8dp" android:background="@drawable/bolt_dot" />
-                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="12dp" android:text="Full TV Guide, updated by itself" android:textColor="?attr/zText" android:textSize="15sp" />
-            </LinearLayout>
-            <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="10dp" android:gravity="center_vertical" android:orientation="horizontal">
-                <View android:layout_width="8dp" android:layout_height="8dp" android:background="@drawable/bolt_dot" />
-                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="12dp" android:text="Smooth even on low-end boxes" android:textColor="?attr/zText" android:textSize="15sp" />
-            </LinearLayout>
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="10dp"
+                android:text="›" android:textColor="?attr/zTextDim" android:textSize="28sp" android:duplicateParentState="true" />
         </LinearLayout>
 
         <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="26dp" android:gravity="center_vertical" android:orientation="horizontal">
@@ -58,7 +60,7 @@
         <ScrollView android:id="@+id/formScroll" android:layout_width="match_parent" android:layout_height="wrap_content" android:scrollbars="none">
             <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical">
                 <TextView android:id="@+id/cardTitle" android:layout_width="wrap_content" android:layout_height="wrap_content"
-                    android:text="Your playlist" android:textColor="?attr/zText" android:textSize="20sp" android:textStyle="bold" />
+                    android:text="Your Playlist" android:textColor="?attr/zText" android:textSize="20sp" android:textStyle="bold" />
                 <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="14dp" android:orientation="horizontal">
                     <Button android:id="@+id/tabXtream" style="@style/ZButton" android:layout_width="0dp" android:layout_weight="1" android:text="Xtream Codes" />
                     <Button android:id="@+id/tabM3u" style="@style/ZButton" android:layout_width="0dp" android:layout_weight="1" android:layout_marginStart="12dp" android:text="M3U Link" />
@@ -96,38 +98,68 @@
                     <Button android:id="@+id/restore" style="@style/ZButton" android:layout_width="0dp" android:layout_height="48dp" android:layout_weight="1"
                         android:layout_marginStart="12dp" android:text="Restore Backup" />
                 </LinearLayout>
-                <Button android:id="@+id/phone" style="@style/ZButton" android:layout_width="match_parent" android:layout_height="48dp"
-                    android:layout_marginTop="12dp" android:text="📱   Set Up With Your Phone   ·   no typing on the remote" />
             </LinearLayout>
         </ScrollView>
 
-        <!-- set up with your phone: scan, type on the phone, confirm here -->
+        <!-- set up with your phone: scan, enter the details on the phone, confirm here -->
         <LinearLayout android:id="@+id/phoneBox" android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:orientation="horizontal" android:gravity="center_vertical" android:visibility="gone">
-            <FrameLayout android:layout_width="230dp" android:layout_height="230dp" android:background="#FFFFFFFF" android:padding="10dp">
-                <ImageView android:id="@+id/qr" android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="fitXY" />
-            </FrameLayout>
-            <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginStart="24dp" android:orientation="vertical">
-                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-                    android:text="Set up with your phone" android:textColor="?attr/zText" android:textSize="20sp" android:textStyle="bold" />
-                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="10dp" android:lineSpacingExtra="5dp"
-                    android:text="1   Scan the code with your phone's camera\n2   Type your details on the phone\n3   Press OK here to add them"
-                    android:textColor="?attr/zText" android:textSize="15sp" />
-                <TextView android:id="@+id/phoneStatus" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="14dp"
-                    android:text="Waiting for your phone…" android:textColor="?attr/zAccent" android:textSize="15sp" android:textStyle="bold" />
-                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="8dp"
-                    android:text="🔒  Locked on your phone with a key only this TV has · works once · 10 minutes"
-                    android:textColor="?attr/zTextDim" android:textSize="12sp" />
-                <Button android:id="@+id/phoneBack" style="@style/ZButton" android:layout_width="wrap_content" android:layout_height="44dp" android:layout_marginTop="14dp"
-                    android:text="Type it on the TV instead" />
+            android:orientation="vertical" android:visibility="gone">
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:text="Set Up With Your Phone" android:textColor="?attr/zText" android:textSize="22sp" android:textStyle="bold" />
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="4dp"
+                android:text="Your details are encrypted on your phone and only this TV can read them."
+                android:textColor="?attr/zTextDim" android:textSize="13.5sp" />
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="18dp"
+                android:orientation="horizontal" android:gravity="center_vertical">
+                <FrameLayout android:layout_width="184dp" android:layout_height="184dp" android:background="@drawable/qr_frame" android:padding="10dp">
+                    <ImageView android:id="@+id/qr" android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="fitXY" />
+                </FrameLayout>
+                <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginStart="22dp" android:orientation="vertical">
+                    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
+                        <TextView android:layout_width="26dp" android:layout_height="26dp" android:background="@drawable/num_dot" android:gravity="center" android:text="1" android:textColor="#FFFFFFFF" android:textSize="13sp" android:textStyle="bold" />
+                        <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginStart="12dp" android:orientation="vertical">
+                            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Scan The Code" android:textColor="?attr/zText" android:textSize="15sp" android:textStyle="bold" />
+                            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Use your phone's camera" android:textColor="?attr/zTextDim" android:textSize="13sp" />
+                        </LinearLayout>
+                    </LinearLayout>
+                    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="14dp" android:orientation="horizontal">
+                        <TextView android:layout_width="26dp" android:layout_height="26dp" android:background="@drawable/num_dot" android:gravity="center" android:text="2" android:textColor="#FFFFFFFF" android:textSize="13sp" android:textStyle="bold" />
+                        <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginStart="12dp" android:orientation="vertical">
+                            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Enter Your Details" android:textColor="?attr/zText" android:textSize="15sp" android:textStyle="bold" />
+                            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Playlist and TV Guide" android:textColor="?attr/zTextDim" android:textSize="13sp" />
+                        </LinearLayout>
+                    </LinearLayout>
+                    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="14dp" android:orientation="horizontal">
+                        <TextView android:layout_width="26dp" android:layout_height="26dp" android:background="@drawable/num_dot" android:gravity="center" android:text="3" android:textColor="#FFFFFFFF" android:textSize="13sp" android:textStyle="bold" />
+                        <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginStart="12dp" android:orientation="vertical">
+                            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Confirm On This TV" android:textColor="?attr/zText" android:textSize="15sp" android:textStyle="bold" />
+                            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Press Add when they appear" android:textColor="?attr/zTextDim" android:textSize="13sp" />
+                        </LinearLayout>
+                    </LinearLayout>
+                </LinearLayout>
             </LinearLayout>
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="18dp"
+                android:orientation="horizontal" android:gravity="center_vertical">
+                <LinearLayout android:layout_width="wrap_content" android:layout_height="36dp" android:background="@drawable/status_pill"
+                    android:gravity="center_vertical" android:orientation="horizontal" android:paddingStart="12dp" android:paddingEnd="14dp">
+                    <ProgressBar android:id="@+id/phoneSpin" android:layout_width="16dp" android:layout_height="16dp" />
+                    <TextView android:id="@+id/phoneStatus" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="10dp"
+                        android:text="Waiting For Your Phone" android:textColor="?attr/zText" android:textSize="14sp" android:textStyle="bold" />
+                </LinearLayout>
+                <View android:layout_width="0dp" android:layout_height="1dp" android:layout_weight="1" />
+                <Button android:id="@+id/phoneBack" style="@style/ZButton" android:layout_width="wrap_content" android:layout_height="44dp"
+                    android:text="Enter Details On TV" />
+            </LinearLayout>
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="12dp"
+                android:text="🔒  End-to-End Encrypted  ·  Single Use  ·  Expires In 10 Minutes"
+                android:textColor="?attr/zTextDim" android:textSize="12.5sp" />
         </LinearLayout>
 
         <!-- step 2: TV Guide (a new box: where the guide comes from; a further playlist: its own guide) -->
         <LinearLayout android:id="@+id/guideBox" android:layout_width="match_parent" android:layout_height="wrap_content"
             android:orientation="vertical" android:visibility="gone">
             <TextView android:id="@+id/gTitle" android:layout_width="wrap_content" android:layout_height="wrap_content"
-                android:text="Choose your TV Guide" android:textColor="?attr/zText" android:textSize="20sp" android:textStyle="bold" />
+                android:text="Choose Your TV Guide" android:textColor="?attr/zText" android:textSize="20sp" android:textStyle="bold" />
             <TextView android:id="@+id/gSub" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="6dp"
                 android:text="You can change this any time in Settings → TV Guide." android:textColor="?attr/zTextDim" android:textSize="14sp" />
 
