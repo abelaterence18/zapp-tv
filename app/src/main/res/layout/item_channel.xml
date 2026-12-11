@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="56dp" android:background="@drawable/focus_item"
+    android:focusable="true" android:clickable="true">
+<LinearLayout android:layout_width="match_parent" android:layout_height="match_parent" android:gravity="center_vertical" android:orientation="horizontal"
+    android:paddingStart="8dp" android:paddingEnd="10dp">
+    <TextView android:id="@+id/num" android:layout_width="46dp" android:layout_height="wrap_content" android:gravity="center"
+        android:textColor="?attr/zTextDim" android:textSize="14sp" />
+    <ImageView android:id="@+id/logo" android:layout_width="58dp" android:layout_height="38dp" android:scaleType="fitCenter" android:background="@drawable/logo_plate" android:padding="4dp" />
+    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginStart="10dp"
+        android:layout_weight="1" android:orientation="vertical">
+        <TextView android:id="@+id/name" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:singleLine="true" android:ellipsize="end" android:textColor="?attr/zText" android:textSize="15sp" />
+        <TextView android:id="@+id/now" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:singleLine="true" android:ellipsize="end" android:textColor="?attr/zTextDim" android:textSize="12sp" />
+        <ProgressBar android:id="@+id/prog" style="?android:attr/progressBarStyleHorizontal" android:layout_width="match_parent"
+            android:layout_height="3dp" android:layout_marginTop="2dp" android:max="100" android:progressDrawable="@drawable/progress_epg" />
+    </LinearLayout>
+    <ImageView android:id="@+id/archive" android:layout_width="26dp" android:layout_height="22dp" android:layout_marginStart="6dp"
+        android:background="@drawable/archive_badge" android:padding="3dp" android:src="@drawable/ic_catchup" android:tint="#FFD2BCFF"
+        android:contentDescription="Catch-up" android:visibility="gone" />
+    <ImageView android:id="@+id/fav" android:layout_width="16dp" android:layout_height="16dp" android:layout_marginStart="6dp"
+        android:src="@drawable/ic_star" android:visibility="gone" />
+</LinearLayout>
+    <!-- playing now: small red dot in the top-right corner -->
+    <View android:id="@+id/playing" android:layout_width="9dp" android:layout_height="9dp" android:layout_gravity="top|end"
+        android:layout_marginTop="6dp" android:layout_marginEnd="7dp" android:background="@drawable/green_dot" android:visibility="gone" />
+</FrameLayout>

@@ -1,0 +1,513 @@
+package com.zapptv.ui
+
+import android.content.Intent
+import android.os.Bundle
+import android.view.LayoutInflater
+import android.view.View
+import android.view.ViewGroup
+import android.widget.ImageView
+import android.widget.ProgressBar
+import android.widget.TextView
+import androidx.appcompat.app.AlertDialog
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.ProcessLifecycleOwner
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
+import coil.load
+import com.zapptv.R
+import com.zapptv.backup.AppUpdater
+import com.zapptv.core.Prefs
+import com.zapptv.data.History
+import com.zapptv.data.Importer
+import com.zapptv.data.Kind
+import com.zapptv.data.Repo
+import com.zapptv.data.Scheduler
+import com.zapptv.epg.EpgImporter
+import com.zapptv.football.Football
+import com.zapptv.player.PlayerHub
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.launch
+
+class HomeActivity : BaseActivity() {
+    companion object { @Volatile private var startupChecked = false }
+    override val uiState: String get() = com.zapptv.sync.UiState.HOME
+    private val lite = Prefs.liteMode   // fixed for this screen; a change applies after restarting Zapp
+    // heavy pictures (4K, 50/60 fps) or a box that stutters on the card: the box draws the video itself (as in low-end mode)
+    private var surfacePreview = false
+    private val homePv get() = if (lite || surfacePreview) R.id.homePlayerLite else R.id.homePlayer
+    private fun showPreviewView() {
+        val s = lite || surfacePreview
+        findViewById<View>(R.id.homePlayer).visibility = if (s) View.GONE else View.VISIBLE
+        findViewById<View>(R.id.homePlayerLite).visibility = if (s) View.VISIBLE else View.GONE
+    }
+    /** watches the card's picture: the moment it is heavy or stutters, it moves to the box's own video layer (fluid) */
+    private val previewGuard = object : Runnable {
+        override fun run() {
+            if (!lite && !surfacePreview && PlayerHub.current != null && (PlayerHub.heavyVideo || PlayerHub.struggling())) {
+                findViewById<androidx.media3.ui.PlayerView>(R.id.homePlayer).player = null
+                surfacePreview = true; showPreviewView()
+                PlayerHub.attach(findViewById(R.id.homePlayerLite))
+            }
+            if (!surfacePreview && !lite) status.postDelayed(this, 1500)
+        }
+    }
+    private lateinit var plName: TextView
+    private lateinit var plInfo: TextView
+    private lateinit var status: TextView
+    private val continueAdapter = ContinueAdapter()
+    private var lastFinish = 0L
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContentView(R.layout.activity_home)
+        plName = findViewById(R.id.plName)
+        plInfo = findViewById(R.id.plInfo)
+        status = findViewById(R.id.statusLine)
+
+        findViewById<View>(R.id.tileLive).setOnClickListener { openLive() }
+        // Live preview renders in a TextureView, so it is truly clipped to the rounded card: nothing can leak past the frame
+        findViewById<View>(R.id.liveClip).apply {
+            val r = 19f * resources.displayMetrics.density
+            outlineProvider = object : android.view.ViewOutlineProvider() {
+                override fun getOutline(v: View, o: android.graphics.Outline) { o.setRoundRect(0, 0, v.width, v.height, r) }
+            }
+            clipToOutline = true
+        }
+        // low-end mode: video drawn by the box itself (square corners), no card animations
+        if (lite) {
+            findViewById<View>(R.id.homePlayer).visibility = View.GONE
+            findViewById<View>(R.id.homePlayerLite).visibility = View.VISIBLE
+        }
+        // Movies / Series cards: a soft lift drawn by the render thread from a cached image of the card
+        // (no shadow recalculation, no redraw of the posters per frame) – fluid even on slow boxes
+        for (id in intArrayOf(R.id.tileMovies, R.id.tileSeries)) {
+            val card = findViewById<View>(id)
+            card.stateListAnimator = null
+            card.setOnFocusChangeListener { v, has ->
+                if (lite) return@setOnFocusChangeListener
+                v.animate().cancel()
+                v.animate().scaleX(if (has) 1.035f else 1f).scaleY(if (has) 1.035f else 1f)
+                    .setDuration(if (has) 180L else 150L).setInterpolator(android.view.animation.DecelerateInterpolator(1.5f))
+                    .withLayer().start()
+            }
+        }
+        findViewById<View>(R.id.tileMovies).setOnClickListener { startActivity(Intent(this, VodActivity::class.java).putExtra("kind", Kind.MOVIE)) }
+        findViewById<View>(R.id.tileSeries).setOnClickListener { startActivity(Intent(this, VodActivity::class.java).putExtra("kind", Kind.SERIES)) }
+        findViewById<View>(R.id.footballBtn).setOnClickListener { startActivity(Intent(this, FootballActivity::class.java)) }
+        findViewById<View>(R.id.searchBtn).setOnClickListener { startActivity(Intent(this, SearchActivity::class.java)) }
+        setupCard(R.id.tileMovies, "Movies", R.drawable.ic_movie)
+        setupCard(R.id.tileSeries, "Series", R.drawable.ic_series)
+        // rounded clipping for the live preview and poster cards
+        for (id in intArrayOf(R.id.tileMovies, R.id.tileSeries)) findViewById<View>(id).findViewById<View>(R.id.clip).apply { outlineProvider = android.view.ViewOutlineProvider.BACKGROUND; clipToOutline = true }
+        findViewById<View>(R.id.settingsBtn).setOnClickListener { startActivity(Intent(this, SettingsActivity::class.java)) }
+        findViewById<View>(R.id.refreshBtn).setOnClickListener { refreshMenu() }
+        findViewById<View>(R.id.accountBtn).setOnClickListener { switchPlaylist() }
+        findViewById<View>(R.id.exitBtn).setOnClickListener { AppExit.quit(this) }
+        findViewById<View>(R.id.netBadge).setOnClickListener { SpeedTestUi.show(this) }
+        findViewById<View>(R.id.updateBtn).setOnClickListener { pendingRelease?.let { r -> UpdateUi.install(this, r) } }
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                while (true) {
+                    val vpn = com.zapptv.core.NetInfo.isVpn(this@HomeActivity)
+                    findViewById<ImageView>(R.id.netIcon).apply {
+                        setImageResource(if (vpn) R.drawable.ic_shield else R.drawable.ic_speed)
+                        setColorFilter(if (vpn) 0xFF4CD964.toInt() else 0xFFFFFFFF.toInt())
+                    }
+                    findViewById<TextView>(R.id.netTitle).text = if (vpn) "VPN On" else "VPN Off"
+                    findViewById<TextView>(R.id.netSub).text = "Test Speed"
+                    kotlinx.coroutines.delay(4000)
+                }
+            }
+        }
+
+        findViewById<View>(R.id.tileLive).requestFocus()
+        // reopen straight on the channel you watched last (back returns here)
+        if (savedInstanceState == null && intent.getBooleanExtra("resumeLive", false) && Prefs.resumeLastChannel && Prefs.lastChannel.isNotEmpty()) {
+            pendingAutoLive = true; launchingLive = true
+            startActivity(Intent(this, LiveActivity::class.java).putExtra("streamId", Prefs.lastChannel)
+                .putExtra("playCat", Prefs.lastCat).putExtra("full", true))
+        }
+        if (Prefs.animations) introAnimation()
+
+        // the refresh button shows the update's percentage (playlists, TV Guide or both)
+        val ring = UpdateRing(findViewById(R.id.refreshBtn), attrColor(R.attr.zAccent), R.drawable.ic_refresh)
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                launch { while (true) { com.zapptv.sync.Updates.poll(this@HomeActivity); kotlinx.coroutines.delay(700) } }
+                com.zapptv.sync.UpdatePlan.state.collect { ring.update(it) }
+            }
+        }
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                Importer.state.combine(EpgImporter.state) { a, b -> a to b }.collect { (a, b) ->
+                    val txt = when {
+                        a.running -> "⟳ ${a.stage}"
+                        b.running -> "⟳ ${b.stage}"
+                        a.error.isNotEmpty() && a.finishedAt > 0 -> "Playlist update failed: ${a.error}"
+                        else -> statusIdle()
+                    }
+                    if (status.text.toString() != txt) status.text = txt
+                    if (!a.running && a.finishedAt > lastFinish) { lastFinish = a.finishedAt; loadInfo() }
+                }
+            }
+        }
+
+        // catch up on missed automatic updates, check app updates & rights table
+        // once per app start (not every time Home comes back): continue a stopped update or catch up a missed one.
+        // The updater decides: if an update is still running there, these only follow it – never a second one.
+        if (!startupChecked) { startupChecked = true; ProcessLifecycleOwner.get().lifecycleScope.launch { try {
+            val ctx = applicationContext
+            if (Prefs.resumePlaylist || Prefs.resumeEpg) com.zapptv.sync.Updates.resume(ctx)
+            // no guide stored (e.g. after the guide storage was improved in an app update): load it now
+            else if (Repo.db.playlists().all().isNotEmpty() && com.zapptv.epg.EpgSources.resolve().isNotEmpty() && !Repo.db.epg().hasProgrammes())
+                com.zapptv.sync.Updates.run(ctx, 0L, true, follow = true)
+            else if (Scheduler.isDue()) com.zapptv.sync.Updates.run(ctx, com.zapptv.sync.UpdatePlan.ALL, Prefs.updateEpgToo, follow = true)
+            else if (Prefs.updateEpgToo && (Prefs.epgLastUpdated == 0L || System.currentTimeMillis() - Prefs.epgLastUpdated > Scheduler.intervalMs()))
+                com.zapptv.sync.Updates.run(ctx, 0L, true, follow = true)
+            Football.refreshRights()
+        } catch (e: Exception) {
+            // a start-up check must never close the app; it simply runs again next time
+            if (e is kotlinx.coroutines.CancellationException) throw e
+        } } }
+        checkAppUpdate()
+        if (Prefs.lastVersion != 0 && Prefs.lastVersion < com.zapptv.BuildConfig.VERSION_CODE)
+            android.widget.Toast.makeText(this, "Zapp updated to ${com.zapptv.BuildConfig.VERSION_NAME}  ✓", android.widget.Toast.LENGTH_LONG).show()
+        Prefs.lastVersion = com.zapptv.BuildConfig.VERSION_CODE
+    }
+
+    /** colour of the card frame when not selected (theme background lightened like the frame) */
+    private fun blendBg(): Int {
+        val b = attrColor(R.attr.zBg)
+        fun ch(x: Int, sh: Int) = (x shr sh) and 0xFF
+        fun mix(c: Int) = (c + (255 - c) * 0.08).toInt()
+        return (0xFF shl 24) or (mix(ch(b, 16)) shl 16) or (mix(ch(b, 8)) shl 8) or mix(ch(b, 0))
+    }
+
+    /** Tiles slide in once when the home screen opens (GPU-only, ~300 ms). */
+    private fun introAnimation() {
+        val ids = intArrayOf(R.id.tileLive, R.id.tileMovies, R.id.tileSeries)
+        ids.forEachIndexed { i, id ->
+            val v = findViewById<View>(id) ?: return@forEachIndexed
+            v.alpha = 0f; v.translationY = dp(24).toFloat()
+            v.animate().alpha(1f).translationY(0f).setStartDelay(40L * i).setDuration(260)
+                .setInterpolator(android.view.animation.DecelerateInterpolator()).start()
+        }
+    }
+
+    /** e.g. "Updated today at 04:02 • TV Guide today at 04:03 • Next update today at 17:00" */
+    private fun statusIdle(): String {
+        val cloud = com.zapptv.epg.CloudGuide.enabled && com.zapptv.epg.CloudGuide.hasRecent(this)
+        val g = if (Prefs.epgLastUpdated > 0) "  •  TV Guide ${Fmt.whenAt(Prefs.epgLastUpdated)}" + (if (cloud) " (Cloud)" else "") else ""
+        val n = if (nextUpdateAt > System.currentTimeMillis()) "  •  Next update ${Fmt.whenAt(nextUpdateAt)}" else ""
+        return "Updated $lastUpdatedText$g$n"
+    }
+    private var lastUpdatedText = ""
+    private var nextUpdateAt = 0L
+
+    override fun onResume() {
+        super.onResume()
+        loadInfo()
+        findViewById<View>(R.id.footballBtn).show(Prefs.showFootball)
+    }
+
+    // ------------------------------------------------------------------ live preview inside the Live card
+    private var launchingLive = false
+    private var pendingAutoLive = false
+    private var previewJob: kotlinx.coroutines.Job? = null
+
+    /**
+     * Coming back from Live TV: the channel's last picture covers the card until the live picture is really on screen
+     * (confirmed by looking at it), then fades away – the card is never black, even if the box needs a moment.
+     */
+    private fun showCoverFromLive() {
+        val cover = findViewById<android.widget.ImageView>(R.id.homeCover)
+        val since = System.currentTimeMillis()
+        fun hide() {
+            PlayerHub.onPictureVisible = null; PlayerHub.onHomeCover = null; PlayerHub.blackLimit = 3
+            if (cover.visibility == View.VISIBLE) cover.animate().alpha(0f).setDuration(200).withEndAction { cover.visibility = View.GONE; cover.setImageDrawable(null) }.start()
+            PlayerHub.homeCover = null
+        }
+        fun showBitmap(b: android.graphics.Bitmap) {
+            cover.animate().cancel()
+            cover.background = null; cover.setPadding(0, 0, 0, 0); cover.scaleType = android.widget.ImageView.ScaleType.CENTER_CROP
+            cover.setImageBitmap(b); cover.alpha = 1f; cover.visibility = View.VISIBLE
+        }
+        fun showLogo() {
+            // no usable picture of the channel: its logo on the card's dark background (never a black card)
+            cover.animate().cancel()
+            cover.setBackgroundResource(R.drawable.hero_inner)
+            val pad = dp(48); cover.setPadding(pad, pad, pad, pad)
+            cover.scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
+            cover.load(PlayerHub.currentLogo.ifEmpty { null }) { crossfade(false); error(R.drawable.live_play_big) }
+            cover.alpha = 1f; cover.visibility = View.VISIBLE
+        }
+        PlayerHub.blackLimit = 2
+        PlayerHub.onPictureVisible = { cover.post { hide() } }
+        val b = PlayerHub.homeCover
+        if (b != null && since - PlayerHub.homeCoverAt < 4000) showBitmap(b)
+        else {
+            // only if the live picture is not there within a third of a second (normally it is: no logo flash)
+            cover.postDelayed({ if (PlayerHub.onPictureVisible != null && cover.visibility != View.VISIBLE) showLogo() }, 350)
+            // a picture taken a moment later (the copy is made while Live TV closes) replaces the logo
+            PlayerHub.onHomeCover = { val nb = PlayerHub.homeCover; if (nb != null && System.currentTimeMillis() - since < 1500) cover.post { showBitmap(nb) } }
+        }
+        // low-end mode cannot look at its picture: the first frame on screen is taken as the sign instead
+        if (lite || surfacePreview) PlayerHub.player().addListener(object : androidx.media3.common.Player.Listener {
+            override fun onRenderedFirstFrame() { PlayerHub.player().removeListener(this); cover.postDelayed({ hide() }, 150) }
+        })
+        // never longer than this: long enough to cover a reconnect, short enough never to look frozen
+        cover.postDelayed({ hide() }, 4000)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        freshenCloudGuide()
+        if (pendingAutoLive) return       // the app is reopening straight on the last channel
+        launchingLive = false
+        // a heavy picture (4K, 50/60 fps) is shown through the box's own video layer, everything else on the rounded card
+        surfacePreview = !lite && PlayerHub.current != null && PlayerHub.heavyVideo
+        showPreviewView()
+        // take over the player right away so the channel coming back from Live TV keeps playing without a gap
+        if (Prefs.homePreview && Prefs.lastChannel.isNotEmpty()) {
+            PlayerHub.claim(this)
+            // the stream coming back from Live TV is shown at once, without waiting for the database (busy during guide updates)
+            if (PlayerHub.current != null) {
+                findViewById<View>(R.id.liveIcon).show(false)
+                showCoverFromLive()
+                PlayerHub.attach(findViewById(homePv))
+            }
+        }
+        startPreview()
+        status.removeCallbacks(previewGuard)
+        if (!lite && !surfacePreview) status.postDelayed(previewGuard, 1500)
+    }
+
+    /**
+     * Cloud Guide: opening Zapp more than 3 hours after the last guide check fetches the newest guide in the background
+     * (a few seconds: only the changes). The sources add the next day's programmes during the night, so a guide from
+     * yesterday afternoon would otherwise run out the next morning until the automatic update at its set time.
+     */
+    private fun freshenCloudGuide() {
+        if (Prefs.epgMode != Prefs.GUIDE_CLOUD || !com.zapptv.epg.CloudGuide.validKey(Prefs.cloudKey)) return
+        val now = System.currentTimeMillis()
+        val lastCheck = Prefs.sig(0, "openGuideCheck").toLongOrNull() ?: 0L
+        if (now - maxOf(Prefs.epgLastUpdated, lastCheck) < 3 * 3600_000L) return
+        if (com.zapptv.sync.Updates.running) return
+        Prefs.setSig(0, "openGuideCheck", now.toString())
+        val app = applicationContext
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO).launch {
+            try {
+                kotlinx.coroutines.delay(4_000)   // let Home and the preview start first
+                if (Repo.db.playlists().all().isNotEmpty())
+                    com.zapptv.sync.Updates.run(app, playlist = 0L, guide = true, follow = true)
+            } catch (_: Exception) {}
+        }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        status.removeCallbacks(previewGuard)
+        previewJob?.cancel()
+        findViewById<androidx.media3.ui.PlayerView>(homePv).player = null
+        findViewById<androidx.media3.ui.PlayerView>(R.id.homePlayer).player = null
+        findViewById<androidx.media3.ui.PlayerView>(R.id.homePlayerLite).player = null
+        if (!launchingLive) PlayerHub.stopIfOwner(this)
+        pendingAutoLive = false
+    }
+
+    private fun startPreview() {
+        previewJob?.cancel()
+        previewJob = lifecycleScope.launch {
+            val p = Repo.active() ?: return@launch
+            val id = Prefs.lastChannel
+            val ch = if (id.isNotEmpty()) Repo.db.live().get(p.id, id) else null
+            val icon = findViewById<View>(R.id.liveIcon)
+            val badge = findViewById<View>(R.id.liveBadge)
+            if (ch == null) {
+                // clean empty state with a gently pulsing play button
+                icon.show(true); badge.show(false)
+                findViewById<TextView>(R.id.liveName).text = ""
+                findViewById<TextView>(R.id.liveNow).text = ""
+                findViewById<View>(R.id.liveProg).show(false)
+                val play = findViewById<View>(R.id.livePlayBig)
+                if (Prefs.animations) play.animate().scaleX(1.08f).scaleY(1.08f).setDuration(900).withEndAction {
+                    play.animate().scaleX(1f).scaleY(1f).setDuration(900).start()
+                }.start()
+                return@launch
+            }
+            findViewById<TextView>(R.id.liveName).text = ch.name
+            badge.show(true)
+            if (Prefs.homePreview) {
+                icon.show(false)
+                val pv = findViewById<androidx.media3.ui.PlayerView>(homePv)
+                PlayerHub.claim(this@HomeActivity)
+                PlayerHub.player().volume = 1f
+                PlayerHub.attach(pv)
+                PlayerHub.playLive(Repo.liveUrl(p, ch), ch.name, ch.logo)
+            } else icon.show(false)
+            while (true) {
+                val now = com.zapptv.epg.EpgRepo.upcoming(ch.epgId).firstOrNull { it.start <= System.currentTimeMillis() }
+                findViewById<TextView>(R.id.liveNow).text = now?.let { "Now: ${it.title}  •  until ${Fmt.time(it.stop)}" } ?: "Press OK to continue watching"
+                findViewById<ProgressBar>(R.id.liveProg).apply { show(now != null); progress = now?.let { com.zapptv.epg.EpgRepo.progress(it) } ?: 0 }
+                kotlinx.coroutines.delay(30_000)
+            }
+        }
+    }
+
+    /** Live card: continue the last channel full screen instantly (the preview stream keeps playing). */
+    private fun openLive() {
+        launchingLive = true
+        val i = Intent(this, LiveActivity::class.java)
+        if (Prefs.lastChannel.isNotEmpty()) i.putExtra("streamId", Prefs.lastChannel).putExtra("playCat", Prefs.lastCat).putExtra("full", true)
+        // hand the current picture over so the switch to full screen is seamless
+        PlayerHub.handoffFrame = try {
+            val tv = if (lite || surfacePreview) null else findViewById<androidx.media3.ui.PlayerView>(R.id.homePlayer).videoSurfaceView as? android.view.TextureView
+            // the TextureView holds the whole video frame (the card only crops it), so it matches the full-screen picture exactly
+            if (tv != null && tv.isAvailable && PlayerHub.current != null && tv.width > 0) tv.getBitmap(1280, (1280L * tv.height / tv.width).toInt()) else null
+        } catch (_: Throwable) { null }
+        startActivity(i)
+        if (PlayerHub.handoffFrame != null) overridePendingTransition(0, 0)
+    }
+
+    // ------------------------------------------------------------------ movies / series cards with the newest posters
+    private fun setupCard(id: Int, title: String, icon: Int) {
+        val c = findViewById<View>(id)
+        c.findViewById<TextView>(R.id.title).text = title
+        c.findViewById<ImageView>(R.id.icon).setImageResource(icon)
+    }
+
+    private fun fillCard(id: Int, count: String, covers: List<String>, latest: String) {
+        val c = findViewById<View>(id)
+        c.findViewById<TextView>(R.id.count).text = count
+        c.findViewById<TextView>(R.id.latest).text = if (latest.isNotEmpty()) "New: $latest" else ""
+        val strip = c.findViewById<ViewGroup>(R.id.posters)
+        for (i in 0 until strip.childCount) {
+            val iv = strip.getChildAt(i) as ImageView
+            val url = covers.getOrNull(i)
+            if (url.isNullOrEmpty()) iv.setImageDrawable(null) else iv.load(url) { size(180, 270) }
+        }
+    }
+
+    private fun loadInfo() {
+        lifecycleScope.launch {
+            val p = Repo.active() ?: run {
+                startActivity(Intent(this@HomeActivity, AddPlaylistActivity::class.java)); finish(); return@launch
+            }
+            plName.text = p.name
+            findViewById<TextView>(R.id.plAvatar).text = p.name.trim().take(1).uppercase()
+            val days = if (p.expiry > 0) ((p.expiry - System.currentTimeMillis()) / 86400_000L) else -1
+            val exp = when {
+                p.expiry <= 0 -> "No expiry date"
+                days < 0 -> "Expired"
+                days == 0L -> "Expires today"
+                else -> "Expires ${Fmt.date(p.expiry)} • $days days"
+            }
+            val conn = if (p.maxConn > 0) "  •  ${p.maxConn} connection${if (p.maxConn == 1) "" else "s"}" else ""
+            plInfo.text = exp + conn
+            // the playlist box only ever grows while this screen is open, so the buttons beside it never jump
+            findViewById<View>(R.id.accountBtn).let { b -> b.post { b.minimumWidth = maxOf(b.minimumWidth, b.width) } }
+            plInfo.setTextColor(if (days in 0..7) 0xFFFFB74D.toInt() else attrColor(R.attr.zTextDim))
+            lastUpdatedText = Fmt.whenAt(Repo.db.playlists().all().filter { it.lastUpdated > 0 }.minOfOrNull { it.lastUpdated } ?: p.lastUpdated)
+            nextUpdateAt = try { Scheduler.nextUpdate() } catch (_: Exception) { 0L }
+            if (!Importer.state.value.running && !EpgImporter.state.value.running) status.text = statusIdle()
+            findViewById<TextView>(R.id.countLive).text = "${"%,d".format(p.liveCount)} Channels"
+            val lm = Repo.db.movies().latest(p.id, 5)
+            val ls = Repo.db.series().latest(p.id, 5)
+            fillCard(R.id.tileMovies, "${"%,d".format(p.movieCount)} Movies", lm.map { it.cover }, lm.firstOrNull()?.name.orEmpty())
+            fillCard(R.id.tileSeries, "${"%,d".format(p.seriesCount)} Series", ls.map { it.cover }, ls.firstOrNull()?.name.orEmpty())
+        }
+    }
+
+    private fun refreshMenu() {
+        com.zapptv.sync.Updates.poll(this)
+        if (com.zapptv.sync.Updates.running) { RefreshUi.run(this, false, false); return }
+        Dialogs.choose(this, "Update now", listOf("Update playlist + TV Guide", "Update playlist only", "Update TV Guide only")) { w ->
+            RefreshUi.run(this, playlist = w != 2, guide = w != 1)
+        }
+    }
+
+    private fun switchPlaylist() {
+        lifecycleScope.launch {
+            val all = Repo.db.playlists().all()
+            val names = all.map { it.name + if (it.id == Prefs.activePlaylist) "  ✓" else "" } + "+ Add playlist"
+            Dialogs.choose(this@HomeActivity, "Playlists", names) { w ->
+                if (w == all.size) startActivity(Intent(this@HomeActivity, AddPlaylistActivity::class.java))
+                else { Prefs.activePlaylist = all[w].id; loadInfo() }
+            }
+        }
+    }
+
+    private var pendingRelease: AppUpdater.Release? = null
+
+    /** Checks GitHub on every start; the newest release always contains all earlier changes. */
+    private fun checkAppUpdate() {
+        lifecycleScope.launch {
+            val r = AppUpdater.newer() ?: return@launch
+            pendingRelease = r
+            findViewById<TextView>(R.id.updateBtn).apply { text = "Update to ${r.name.substringAfterLast(' ')}"; show(true) }
+            val showPopup = System.currentTimeMillis() - Prefs.lastUpdateCheck > 6 * 3600_000L
+            Prefs.lastUpdateCheck = System.currentTimeMillis()
+            if (showPopup) {
+                AlertDialog.Builder(this@HomeActivity).setTitle("Update available")
+                    .setMessage("${r.name} is ready to install.")
+                    .setPositiveButton("Install") { _, _ -> UpdateUi.install(this@HomeActivity, r) }
+                    .setNegativeButton("Later", null).show()
+            }
+        }
+    }
+
+    private var lastBack = 0L
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        val now = System.currentTimeMillis()
+        if (now - lastBack < 2000) AppExit.quit(this)
+        else { lastBack = now; android.widget.Toast.makeText(this, "Press BACK again to exit", android.widget.Toast.LENGTH_SHORT).show() }
+    }
+
+    inner class ContinueAdapter : RecyclerView.Adapter<ContinueAdapter.VH>() {
+        var items: List<History> = emptyList()
+        inner class VH(v: View) : RecyclerView.ViewHolder(v) {
+            val img: ImageView = v.findViewById(R.id.img)
+            val title: TextView = v.findViewById(R.id.title)
+            val sub: TextView = v.findViewById(R.id.sub)
+            val prog: ProgressBar = v.findViewById(R.id.prog)
+        }
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) = VH(LayoutInflater.from(parent.context).inflate(R.layout.item_history, parent, false))
+        override fun getItemCount() = items.size
+        override fun onBindViewHolder(h: VH, pos: Int) {
+            val hi = items[pos]
+            h.title.text = hi.name
+            h.sub.text = if (hi.durationMs > 0) "${Fmt.duration(hi.durationMs - hi.positionMs)} left" else Fmt.ago(hi.updatedAt)
+            h.prog.progress = if (hi.durationMs > 0) ((hi.positionMs * 100) / hi.durationMs).toInt() else 0
+            h.img.load(hi.image.ifEmpty { null }) { size(120, 170); error(R.drawable.ic_movie) }
+            h.itemView.setOnClickListener { resume(hi) }
+            h.itemView.setOnLongClickListener { removeHistory(hi); true }
+            h.itemView.setOnKeyListener { _, k, e -> if (e.action == android.view.KeyEvent.ACTION_DOWN && Keys.isMenu(k)) { removeHistory(hi); true } else false }
+        }
+    }
+
+    private fun removeHistory(h: History) {
+        Dialogs.choose(this, h.name, listOf("▶  Play", "✕  Remove from Continue watching")) { w ->
+            if (w == 0) resume(h) else lifecycleScope.launch { Repo.db.user().removeHistory(h.playlistId, h.kind, h.itemId); loadInfo() }
+        }
+    }
+
+    private fun resume(h: History) {
+        lifecycleScope.launch {
+            val p = Repo.active() ?: return@launch
+            if (h.kind == Kind.MOVIE) {
+                val m = Repo.db.movies().get(p.id, h.itemId) ?: return@launch toast("This movie is no longer in the playlist")
+                PlayerActivity.start(this@HomeActivity, listOf(VodItem.movie(p, m)), 0)
+            } else {
+                val parts = h.extra.split('|')
+                if (parts.size >= 5) {
+                    val item = VodItem(Kind.EPISODE, h.itemId, h.name, h.image, Repo.episodeUrl(p, h.itemId, parts[3], parts[4]),
+                        "", parts[1].toIntOrNull() ?: 0, parts[2].toIntOrNull() ?: 0, h.extra)
+                    PlayerActivity.start(this@HomeActivity, listOf(item), 0)
+                }
+            }
+        }
+    }
+}

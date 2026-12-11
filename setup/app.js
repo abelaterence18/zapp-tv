@@ -19,44 +19,44 @@
   var keyBytes = b64uDec(keyB64);
 
   $('form').classList.remove('hidden');
-  if (!first) $('lead').textContent = 'Add a playlist to your TV from your phone';
+  if (!first) $('head').textContent = 'Add A Playlist';
 
   // ---- playlist type
-  Array.prototype.forEach.call(document.querySelectorAll('.tab'), function (t) {
+  Array.prototype.forEach.call(document.querySelectorAll('.seg:not(.three) button'), function (t) {
     t.addEventListener('click', function () {
       type = t.getAttribute('data-t');
-      Array.prototype.forEach.call(document.querySelectorAll('.tab'), function (o) { o.classList.toggle('on', o === t); });
+      Array.prototype.forEach.call(document.querySelectorAll('.seg:not(.three) button'), function (o) { o.classList.toggle('on', o === t); });
       $('xBox').classList.toggle('hidden', type !== 'x');
       $('mBox').classList.toggle('hidden', type !== 'm');
     });
   });
-  $('eye').addEventListener('click', function () { var p = $('p'); var show = p.type === 'password'; p.type = show ? 'text' : 'password'; this.textContent = show ? 'Hide' : 'Show'; });
+  $('eye').addEventListener('click', function () { var p = $('p'); var show = p.type === 'password'; p.type = show ? 'text' : 'password'; this.classList.toggle('on', show); });
 
-  // ---- TV Guide choices (a new TV: where the guide comes from; a further playlist: its own guide)
+  // ---- TV Guide (a new TV: where the guide comes from; a further playlist: its own guide)
   var choices = first ? [
-    ['provider', 'My Provider', 'The guide that comes with your playlist'],
-    ['cloud', 'Zapp Cloud Guide', 'Ready-made in the cloud · updates in seconds · needs a key'],
-    ['own', 'My Own Link', 'A guide link of your own (.xml or .xml.gz)']
+    ['provider', 'Provider', 'Supplied with your playlist'],
+    ['cloud', 'Zapp Cloud', 'Updates in seconds · needs your key'],
+    ['own', 'Custom URL', 'Your own XMLTV link']
   ] : [
-    ['same', 'Same as my other playlists', 'Uses the TV Guide setting your TV already has'],
-    ['provider', "This playlist's own guide", "The guide that comes with this playlist's login"],
-    ['link', 'One particular guide link', 'A guide link just for this playlist']
+    ['same', 'Same As TV', 'Uses your current TV Guide'],
+    ['provider', 'Provider', 'Supplied with this playlist'],
+    ['link', 'Custom URL', 'An XMLTV link for this playlist']
   ];
-  $('gTitle').textContent = first ? 'TV Guide' : 'TV Guide for this playlist';
-  $('gSub').textContent = first ? 'Where your TV Guide comes from. You can change it later on the TV.' : 'Your other playlists keep their guide.';
+  $('gTitle').textContent = first ? 'TV Guide' : 'TV Guide For This Playlist';
+  function pick(id) {
+    guide = id;
+    choices.forEach(function (c) { if (c[0] === id) $('gHint').textContent = c[2]; });
+    Array.prototype.forEach.call(document.querySelectorAll('#choices button'), function (o) { o.classList.toggle('on', o.getAttribute('data-g') === id); o.setAttribute('aria-checked', o.getAttribute('data-g') === id); });
+    $('keyBox').classList.toggle('hidden', id !== 'cloud');
+    $('linkBox').classList.toggle('hidden', id !== 'own' && id !== 'link');
+  }
   choices.forEach(function (c) {
     var b = document.createElement('button');
-    b.type = 'button'; b.className = 'choice' + (c[0] === guide ? ' on' : ''); b.setAttribute('data-g', c[0]);
-    var t = document.createElement('b'); t.textContent = c[1]; var s = document.createElement('small'); s.textContent = c[2];
-    b.appendChild(t); b.appendChild(s);
-    b.addEventListener('click', function () {
-      guide = c[0];
-      Array.prototype.forEach.call(document.querySelectorAll('.choice'), function (o) { o.classList.toggle('on', o === b); });
-      $('keyBox').classList.toggle('hidden', guide !== 'cloud');
-      $('linkBox').classList.toggle('hidden', guide !== 'own' && guide !== 'link');
-    });
+    b.type = 'button'; b.setAttribute('data-g', c[0]); b.setAttribute('role', 'radio'); b.textContent = c[1];
+    b.addEventListener('click', function () { pick(c[0]); });
     $('choices').appendChild(b);
   });
+  pick(guide);
 
   function val(id) { return $(id).value.trim(); }
   function isLink(u) { return /^https?:\/\/[^\s]+$/i.test(u); }
@@ -66,23 +66,23 @@
     var d = { v: 1, t: type, n: val('n') };
     if (type === 'x') {
       var s = val('s');
-      if (!s || !val('u') || !$('p').value) return err('Please fill in server, username and password.');
+      if (!s || !val('u') || !$('p').value) return err('Enter your server URL, username and password.');
       if (!/^https?:\/\//i.test(s)) s = 'http://' + s;
-      if (!isLink(s)) return err('The server does not look right – for example http://example.com:8080');
+      if (!isLink(s)) return err('Check the server URL, e.g. http://server.com:8080');
       d.s = s; d.u = val('u'); d.p = $('p').value;
     } else {
-      if (!isLink(val('m'))) return err('Please enter the M3U link – it starts with http:// or https://');
-      if (val('e') && !isLink(val('e'))) return err('The TV Guide link does not look right.');
+      if (!isLink(val('m'))) return err('Enter a valid M3U URL starting with http:// or https://');
+      if (val('e') && !isLink(val('e'))) return err('Check the EPG URL – it must start with http:// or https://');
       d.m = val('m'); d.e = val('e');
     }
     d.g = guide;
     if (guide === 'cloud') {
       var k = val('k').toUpperCase().replace(/[^A-Z0-9]/g, '');
-      if (!/^ZAPP[A-Z0-9]{20}$/.test(k)) return err('The Cloud Guide key is not complete – ZAPP and 4 groups of 5.');
+      if (!/^ZAPP[A-Z0-9]{20}$/.test(k)) return err('Enter the full Cloud Guide key: ZAPP and 4 groups of 5.');
       d.k = val('k').toUpperCase();
     }
     if (guide === 'own' || guide === 'link') {
-      if (!isLink(val('l'))) return err('Please enter the guide link – it starts with http:// or https://');
+      if (!isLink(val('l'))) return err('Enter a valid guide URL starting with http:// or https://');
       d.l = val('l');
     }
     return d;
@@ -92,7 +92,7 @@
     ev.preventDefault();
     err('');
     var d = collect(); if (!d) return;
-    var btn = $('send'); btn.disabled = true; btn.textContent = 'Sending…';
+    var btn = $('send'); btn.disabled = true; btn.textContent = 'Sending Securely…';
     var iv = crypto.getRandomValues(new Uint8Array(12));
     var aad = new TextEncoder().encode('zapp-setup-v1|' + topic);
     crypto.subtle.importKey('raw', keyBytes, { name: 'AES-GCM' }, false, ['encrypt'])
@@ -110,8 +110,8 @@
         window.scrollTo(0, 0);
       })
       .catch(function () {
-        btn.disabled = false; btn.textContent = 'Send to my TV';
-        err('Could not send – check the phone has internet and try again.');
+        btn.disabled = false; btn.textContent = 'Send To TV';
+        err('Couldn’t send. Check your phone’s internet connection and try again.');
       });
   });
 })();

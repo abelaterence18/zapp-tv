@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="42dp" android:background="@drawable/focus_item"
+    android:focusable="true" android:clickable="true" android:gravity="center_vertical" android:orientation="horizontal"
+    android:paddingStart="12dp" android:paddingEnd="10dp">
+    <TextView android:id="@+id/name" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+        android:singleLine="true" android:ellipsize="end" android:textColor="?attr/zText" android:textSize="15sp" />
+    <TextView android:id="@+id/count" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="6dp"
+        android:textColor="?attr/zTextDim" android:textSize="12sp" />
+</LinearLayout>

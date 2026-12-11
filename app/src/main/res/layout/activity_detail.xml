@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent" android:background="@drawable/bg_screen">
+    <ImageView android:id="@+id/backdrop" android:layout_width="match_parent" android:layout_height="match_parent"
+        android:alpha="0.35" android:scaleType="centerCrop" />
+    <View android:layout_width="match_parent" android:layout_height="match_parent" android:background="@drawable/scrim_left" />
+    <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:paddingStart="32dp" android:paddingEnd="32dp" android:paddingTop="24dp" android:paddingBottom="14dp">
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
+            <ImageView android:id="@+id/poster" android:layout_width="150dp" android:layout_height="225dp" android:adjustViewBounds="false" android:scaleType="centerCrop" />
+            <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginStart="26dp"
+                android:layout_weight="1" android:orientation="vertical">
+                <TextView android:id="@+id/title" android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:maxLines="2" android:textColor="?attr/zText" android:textSize="28sp" android:textStyle="bold" />
+                <TextView android:id="@+id/meta" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="6dp"
+                    android:textColor="?attr/zAccent" android:textSize="14sp" />
+                <TextView android:id="@+id/plot" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="10dp"
+                    android:ellipsize="end" android:maxLines="5" android:textColor="?attr/zText" android:textSize="14sp" />
+                <TextView android:id="@+id/cast" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp"
+                    android:ellipsize="end" android:maxLines="2" android:textColor="?attr/zTextDim" android:textSize="13sp" />
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="16dp" android:orientation="horizontal">
+                    <Button android:id="@+id/play" style="@style/ZButton" android:text="▶  Play" />
+                    <Button android:id="@+id/restart" style="@style/ZButton" android:layout_marginStart="10dp" android:text="Start Over" android:visibility="gone" />
+                    <Button android:id="@+id/fav" style="@style/ZButton" android:layout_marginStart="10dp" android:text="☆  Favourite" />
+                    <Button android:id="@+id/watched" style="@style/ZButton" android:layout_marginStart="10dp" android:text="Mark as Watched" android:visibility="gone" />
+                    <Button android:id="@+id/trailer" style="@style/ZButton" android:layout_marginStart="10dp" android:text="Subtitles" />
+                </LinearLayout>
+            </LinearLayout>
+        </LinearLayout>
+        <!-- every season tab exists at once in a sliding row: the remote always has a tab to move to -->
+        <HorizontalScrollView android:id="@+id/seasons" android:layout_width="match_parent" android:layout_height="48dp"
+            android:layout_marginTop="10dp" android:scrollbars="none" android:overScrollMode="never" android:fadingEdgeLength="0dp"
+            android:clipChildren="false" android:clipToPadding="false" android:focusable="false"
+            android:descendantFocusability="afterDescendants" android:visibility="gone">
+            <LinearLayout android:id="@+id/seasonRow" android:layout_width="wrap_content" android:layout_height="match_parent"
+                android:clipChildren="false" android:clipToPadding="false" android:gravity="center_vertical"
+                android:orientation="horizontal" android:paddingStart="4dp" android:paddingEnd="48dp" />
+        </HorizontalScrollView>
+        <androidx.recyclerview.widget.RecyclerView android:id="@+id/episodes" style="@style/ZList" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:layout_marginTop="6dp" android:clipToPadding="false" android:clipChildren="false"
+            android:paddingStart="4dp" android:paddingTop="6dp" android:paddingEnd="40dp" android:paddingBottom="6dp" android:visibility="gone" />
+    </LinearLayout>
+</FrameLayout>

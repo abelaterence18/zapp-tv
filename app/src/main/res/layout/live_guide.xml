@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- full-screen TV Guide of the playing channel: programmes by day (past ones play as catch-up), days, live picture -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/guideView" android:layout_width="match_parent" android:layout_height="match_parent"
+    android:orientation="horizontal" android:paddingStart="36dp" android:paddingTop="30dp"
+    android:paddingEnd="36dp" android:paddingBottom="0dp" android:visibility="gone">
+    <LinearLayout android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1.3" android:orientation="vertical">
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:paddingStart="20dp">
+            <ImageView android:id="@+id/guideLogo" android:layout_width="66dp" android:layout_height="44dp" android:background="@drawable/logo_plate"
+                android:padding="5dp" android:scaleType="fitCenter" />
+            <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginStart="14dp" android:layout_weight="1" android:orientation="vertical">
+                <TextView android:id="@+id/guideChannel" android:layout_width="match_parent" android:layout_height="wrap_content" android:singleLine="true"
+                    android:ellipsize="end" android:textColor="#FFFFFFFF" android:textSize="22sp" android:textStyle="bold" />
+                <TextView android:id="@+id/guideHint" android:layout_width="match_parent" android:layout_height="wrap_content" android:singleLine="true"
+                    android:textColor="#99FFFFFF" android:textSize="13sp" />
+            </LinearLayout>
+        </LinearLayout>
+        <androidx.recyclerview.widget.RecyclerView android:id="@+id/guideList" android:layout_width="match_parent" android:layout_height="0dp"
+            android:layout_marginTop="10dp" android:layout_weight="1" android:clipToPadding="false" android:paddingBottom="40dp" android:scrollbars="none" />
+    </LinearLayout>
+    <androidx.recyclerview.widget.RecyclerView android:id="@+id/guideDays" android:layout_width="124dp" android:layout_height="match_parent"
+        android:layout_marginStart="16dp" android:clipToPadding="false" android:paddingTop="60dp" android:paddingBottom="40dp" android:scrollbars="none" />
+    <LinearLayout android:id="@+id/guideRight" android:layout_width="0dp" android:layout_height="match_parent" android:layout_marginStart="26dp"
+        android:layout_weight="1" android:orientation="vertical" android:paddingTop="60dp">
+        <FrameLayout android:id="@+id/guideHole" android:layout_width="match_parent" android:layout_height="220dp" />
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="16dp"
+            android:background="@drawable/guide_panel" android:orientation="vertical" android:padding="18dp">
+            <TextView android:id="@+id/guideTitle" android:layout_width="match_parent" android:layout_height="wrap_content" android:maxLines="2"
+                android:ellipsize="end" android:textColor="#FFFFFFFF" android:textSize="22sp" android:textStyle="bold" />
+            <TextView android:id="@+id/guideTime" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp"
+                android:textColor="#B3FFFFFF" android:textSize="14sp" />
+            <TextView android:id="@+id/guideState" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="10dp"
+                android:paddingStart="8dp" android:paddingEnd="8dp" android:paddingTop="2dp" android:paddingBottom="2dp" android:textColor="#FFFFFFFF"
+                android:textSize="12sp" android:textStyle="bold" />
+            <TextView android:id="@+id/guideDesc" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="10dp"
+                android:maxLines="6" android:ellipsize="end" android:lineSpacingExtra="3dp" android:textColor="#CCFFFFFF" android:textSize="14sp" />
+        </LinearLayout>
+    </LinearLayout>
+</LinearLayout>

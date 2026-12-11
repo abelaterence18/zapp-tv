@@ -5,63 +5,61 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="referrer" content="no-referrer">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src https://ntfy.sh; base-uri 'none'; form-action 'none'; frame-ancestors 'none'">
-<meta name="theme-color" content="#0b1530">
-<title>Zapp · Set up your TV</title>
+<meta name="theme-color" content="#060b1d">
+<title>Zapp · TV Setup</title>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<main>
-  <header>
-    <div class="logo">ZAPP<span>⚡</span></div>
-    <p class="lead" id="lead">Set up your TV from your phone</p>
+<main id="app">
+  <header class="top">
+    <div class="brand">ZAPP<i>⚡</i></div>
+    <span class="badge"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 4 5v6c0 5 3.4 9.5 8 11 4.6-1.5 8-6 8-11V5l-8-3Zm-1.2 14.2-3.6-3.6 1.4-1.4 2.2 2.2 4.8-4.8 1.4 1.4-6.2 6.2Z"/></svg>Encrypted</span>
   </header>
 
-  <section id="noCode" class="card hidden">
-    <h2>Scan the code on your TV</h2>
-    <p class="dim">Open Zapp on your TV, choose <b>Set up with phone</b> and scan the QR code with your phone's camera. This page only works from that code.</p>
+  <section id="noCode" class="panel center hidden">
+    <h1>Scan The Code On Your TV</h1>
+    <p class="muted">Open Zapp on your TV, select <b>Set Up With Your Phone</b> and scan the QR code. This page only works from that code.</p>
   </section>
 
   <form id="form" class="hidden" autocomplete="off" novalidate>
-    <section class="card">
-      <h2>Your playlist</h2>
-      <div class="tabs" role="tablist">
-        <button type="button" class="tab on" data-t="x" role="tab">Xtream Codes</button>
-        <button type="button" class="tab" data-t="m" role="tab">M3U Link</button>
+    <h1 id="head">Connect Your TV</h1>
+
+    <div class="seg" role="tablist" aria-label="Playlist type">
+      <button type="button" class="on" data-t="x" role="tab">Xtream Codes</button>
+      <button type="button" data-t="m" role="tab">M3U URL</button>
+    </div>
+
+    <div class="fields">
+      <div id="xBox" class="grid">
+        <label class="f full"><span>Server URL</span><input id="s" inputmode="url" maxlength="300" placeholder="http://server.com:8080" autocapitalize="none" spellcheck="false"></label>
+        <label class="f"><span>Username</span><input id="u" maxlength="200" autocapitalize="none" spellcheck="false"></label>
+        <label class="f"><span>Password</span><span class="pw"><input id="p" type="password" maxlength="200" autocapitalize="none" spellcheck="false"><button type="button" id="eye" aria-label="Show password"><svg viewBox="0 0 24 24"><path d="M12 5C6.5 5 2.7 9.2 1.5 12c1.2 2.8 5 7 10.5 7s9.3-4.2 10.5-7C21.3 9.2 17.5 5 12 5Zm0 11a4 4 0 1 1 0-8 4 4 0 0 1 0 8Z"/></svg></button></span></label>
       </div>
-
-      <label>Playlist name <input id="n" maxlength="60" placeholder="My IPTV" autocapitalize="words"></label>
-
-      <div id="xBox">
-        <label>Server (with port) <input id="s" inputmode="url" maxlength="300" placeholder="http://example.com:8080" autocapitalize="none" spellcheck="false"></label>
-        <label>Username <input id="u" maxlength="200" autocapitalize="none" spellcheck="false"></label>
-        <label>Password
-          <span class="pw"><input id="p" type="password" maxlength="200" autocapitalize="none" spellcheck="false"><button type="button" id="eye" aria-label="Show password">Show</button></span>
-        </label>
+      <div id="mBox" class="grid hidden">
+        <label class="f full"><span>M3U URL</span><input id="m" inputmode="url" maxlength="1500" placeholder="http://…/get.php?username=…" autocapitalize="none" spellcheck="false"></label>
+        <label class="f full"><span>EPG URL <em>Optional</em></span><input id="e" inputmode="url" maxlength="1500" placeholder="http://…/xmltv.php" autocapitalize="none" spellcheck="false"></label>
       </div>
+      <label class="f full"><span>Playlist Name <em>Optional</em></span><input id="n" maxlength="60" placeholder="My IPTV" autocapitalize="words"></label>
+    </div>
 
-      <div id="mBox" class="hidden">
-        <label>M3U playlist link <input id="m" inputmode="url" maxlength="1500" placeholder="http://…/get.php?username=…&amp;type=m3u_plus" autocapitalize="none" spellcheck="false"></label>
-        <label>Its TV Guide link <span class="opt">optional</span> <input id="e" inputmode="url" maxlength="1500" placeholder="http://…/xmltv.php or .xml.gz" autocapitalize="none" spellcheck="false"></label>
-      </div>
-    </section>
+    <div class="guide">
+      <div class="glabel"><span id="gTitle">TV Guide</span><small id="gHint"></small></div>
+      <div class="seg three" id="choices" role="radiogroup"></div>
+      <label class="f full hidden" id="keyBox"><span>Cloud Guide Key</span><input id="k" maxlength="40" placeholder="ZAPP-XXXXX-XXXXX-XXXXX-XXXXX" autocapitalize="characters" spellcheck="false"></label>
+      <label class="f full hidden" id="linkBox"><span>Guide URL</span><input id="l" inputmode="url" maxlength="1500" placeholder="https://…/guide.xml.gz" autocapitalize="none" spellcheck="false"></label>
+    </div>
 
-    <section class="card">
-      <h2 id="gTitle">TV Guide</h2>
-      <p class="dim" id="gSub"></p>
-      <div id="choices" class="choices"></div>
-      <label id="keyBox" class="hidden">Zapp Cloud Guide key <input id="k" maxlength="40" placeholder="ZAPP-XXXXX-XXXXX-XXXXX-XXXXX" autocapitalize="characters" spellcheck="false"></label>
-      <label id="linkBox" class="hidden">Guide link <input id="l" inputmode="url" maxlength="1500" placeholder="https://…/guide.xml.gz" autocapitalize="none" spellcheck="false"></label>
-    </section>
-
-    <p id="err" class="err" role="alert"></p>
-    <button id="send" class="primary" type="submit">Send to my TV</button>
-    <p class="safe">🔒 Locked on this phone with a key only your TV has. Nobody else can read it, and it works once.</p>
+    <div class="foot">
+      <p id="err" class="err" role="alert"></p>
+      <button id="send" class="cta" type="submit">Send To TV</button>
+      <p class="fine">End-to-end encrypted · Only your TV can read it</p>
+    </div>
   </form>
 
-  <section id="done" class="card hidden">
-    <div class="tick">✓</div>
-    <h2>Sent to your TV</h2>
-    <p class="dim">Look at your TV and press <b>OK</b> to add the playlist. You can close this page.</p>
+  <section id="done" class="panel center hidden">
+    <div class="ok"><svg viewBox="0 0 24 24"><path d="m9.5 16.2-4.2-4.2-1.4 1.4 5.6 5.6 11-11-1.4-1.4z"/></svg></div>
+    <h1>Sent To Your TV</h1>
+    <p class="muted">Select <b>Add</b> on your TV to finish. You can close this page.</p>
   </section>
 </main>
 <script src="app.js"></script>

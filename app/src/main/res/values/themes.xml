@@ -1,0 +1,189 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.Zapp.Base" parent="Theme.AppCompat.NoActionBar">
+        <item name="android:windowFullscreen">true</item>
+        <item name="android:windowContentOverlay">@null</item>
+        <item name="android:windowBackground">@drawable/bg_screen</item>
+        <item name="android:fontFamily">@font/inter</item>
+        <item name="fontFamily">@font/inter</item>
+        <item name="android:textColorPrimary">?attr/zText</item>
+        <item name="android:textColorSecondary">?attr/zTextDim</item>
+        <item name="android:textColor">?attr/zText</item>
+        <item name="colorPrimary">?attr/zAccent</item>
+        <item name="colorPrimaryDark">?attr/zBg</item>
+        <item name="colorAccent">?attr/zAccent</item>
+        <item name="colorControlActivated">?attr/zAccent</item>
+        <item name="alertDialogTheme">@style/ZDialog</item>
+        <item name="android:windowAnimationStyle">@style/ZFade</item>
+    </style>
+
+    <style name="ZFade" parent="@android:style/Animation.Activity">
+        <item name="android:activityOpenEnterAnimation">@android:anim/fade_in</item>
+        <item name="android:activityOpenExitAnimation">@android:anim/fade_out</item>
+        <item name="android:activityCloseEnterAnimation">@android:anim/fade_in</item>
+        <item name="android:activityCloseExitAnimation">@android:anim/fade_out</item>
+    </style>
+
+    <style name="ZDialog" parent="Theme.AppCompat.Dialog.Alert">
+        <item name="android:fontFamily">@font/inter</item>
+        <item name="fontFamily">@font/inter</item>
+        <item name="colorAccent">#FF29B6F6</item>
+        <item name="android:background">#FF1A2233</item>
+        <item name="android:textColorPrimary">#FFFFFFFF</item>
+        <item name="android:textColor">#FFFFFFFF</item>
+        <item name="android:textColorSecondary">#FFB0BEC5</item>
+        <item name="android:textColorAlertDialogListItem">#FFFFFFFF</item>
+        <item name="android:windowBackground">@drawable/dialog_bg</item>
+        <item name="zBg">#FF0B1424</item>
+        <item name="zBg2">#FF12233D</item>
+        <item name="zPanel">#CC101C30</item>
+        <item name="zPanel2">#FF26344F</item>
+        <item name="zAccent">#FF1E88E5</item>
+        <item name="zAccentDark">#FF0D47A1</item>
+        <item name="zText">#FFFFFFFF</item>
+        <item name="zTextDim">#FF9FB3C8</item>
+        <!-- clearly highlight the option the remote is on -->
+        <item name="android:listSelector">@drawable/focus_item</item>
+        <item name="listChoiceBackgroundIndicator">@drawable/focus_item</item>
+        <item name="android:listChoiceBackgroundIndicator">@drawable/focus_item</item>
+        <item name="selectableItemBackground">@drawable/focus_item</item>
+        <item name="android:selectableItemBackground">@drawable/focus_item</item>
+        <item name="buttonBarButtonStyle">@style/ZDialogButton</item>
+        <item name="android:buttonBarButtonStyle">@style/ZDialogButton</item>
+    </style>
+
+    <style name="ZDialogButton" parent="Widget.AppCompat.Button.ButtonBar.AlertDialog">
+        <item name="android:background">@drawable/button_bg</item>
+        <item name="android:textColor">#FFFFFFFF</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="android:layout_marginStart">6dp</item>
+        <item name="android:paddingStart">18dp</item>
+        <item name="android:paddingEnd">18dp</item>
+        <item name="android:minHeight">42dp</item>
+    </style>
+
+    <!-- Ocean (default, deep blue) -->
+    <style name="Theme.Zapp.Ocean" parent="Theme.Zapp.Base">
+        <item name="zBg">#FF0B1424</item>
+        <item name="zBg2">#FF12233D</item>
+        <item name="zPanel">#CC101C30</item>
+        <item name="zPanel2">#FF1A2C4A</item>
+        <item name="zAccent">#FF1E88E5</item>
+        <item name="zAccentDark">#FF0D47A1</item>
+        <item name="zText">#FFFFFFFF</item>
+        <item name="zTextDim">#FF9FB3C8</item>
+    </style>
+
+    <style name="Theme.Zapp.Crimson" parent="Theme.Zapp.Base">
+        <item name="zBg">#FF1A0B0E</item>
+        <item name="zBg2">#FF2D1218</item>
+        <item name="zPanel">#CC24101A</item>
+        <item name="zPanel2">#FF3D1A24</item>
+        <item name="zAccent">#FFE53935</item>
+        <item name="zAccentDark">#FF8E1B1B</item>
+        <item name="zText">#FFFFFFFF</item>
+        <item name="zTextDim">#FFC8A0A6</item>
+    </style>
+
+    <style name="Theme.Zapp.Emerald" parent="Theme.Zapp.Base">
+        <item name="zBg">#FF08170F</item>
+        <item name="zBg2">#FF0F2A1C</item>
+        <item name="zPanel">#CC0D2216</item>
+        <item name="zPanel2">#FF163A27</item>
+        <item name="zAccent">#FF2EBD6B</item>
+        <item name="zAccentDark">#FF1B6E3F</item>
+        <item name="zText">#FFFFFFFF</item>
+        <item name="zTextDim">#FF9EC4AE</item>
+    </style>
+
+    <style name="Theme.Zapp.Royal" parent="Theme.Zapp.Base">
+        <item name="zBg">#FF120B1F</item>
+        <item name="zBg2">#FF201338</item>
+        <item name="zPanel">#CC1B1030</item>
+        <item name="zPanel2">#FF2E1C4D</item>
+        <item name="zAccent">#FF8E5CF7</item>
+        <item name="zAccentDark">#FF4A2A99</item>
+        <item name="zText">#FFFFFFFF</item>
+        <item name="zTextDim">#FFB7A6D6</item>
+    </style>
+
+    <style name="Theme.Zapp.Sunset" parent="Theme.Zapp.Base">
+        <item name="zBg">#FF1A1108</item>
+        <item name="zBg2">#FF2E1D0C</item>
+        <item name="zPanel">#CC24170B</item>
+        <item name="zPanel2">#FF402810</item>
+        <item name="zAccent">#FFFF8F1F</item>
+        <item name="zAccentDark">#FFA35200</item>
+        <item name="zText">#FFFFFFFF</item>
+        <item name="zTextDim">#FFD2B898</item>
+    </style>
+
+    <style name="Theme.Zapp.Midnight" parent="Theme.Zapp.Base">
+        <item name="zBg">#FF0A0A0C</item>
+        <item name="zBg2">#FF17181C</item>
+        <item name="zPanel">#CC141518</item>
+        <item name="zPanel2">#FF24262B</item>
+        <item name="zAccent">#FF14C8C8</item>
+        <item name="zAccentDark">#FF0A6E6E</item>
+        <item name="zText">#FFFFFFFF</item>
+        <item name="zTextDim">#FF9AA0A6</item>
+    </style>
+    <style name="ZInfoBtn">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">44dp</item>
+        <item name="android:layout_marginEnd">12dp</item>
+        <item name="android:background">@drawable/info_btn_bg</item>
+        <item name="android:focusable">true</item>
+        <item name="android:clickable">true</item>
+        <item name="android:gravity">center_vertical</item>
+        <item name="android:drawablePadding">8dp</item>
+        <item name="android:paddingStart">16dp</item>
+        <item name="android:paddingEnd">20dp</item>
+        <item name="android:textColor">#FFFFFFFF</item>
+        <item name="android:textSize">15sp</item>
+        <item name="android:textStyle">bold</item>
+    </style>
+    <style name="ZInfoCard">
+        <item name="android:layout_width">136dp</item>
+        <item name="android:layout_height">78dp</item>
+        <item name="android:layout_marginEnd">10dp</item>
+        <item name="android:background">@drawable/info_card_bg</item>
+        <item name="android:focusable">true</item>
+        <item name="android:clickable">true</item>
+        <item name="android:gravity">center</item>
+        <item name="android:orientation">vertical</item>
+    </style>
+    <style name="ZInfoCardIcon">
+        <item name="android:layout_width">26dp</item>
+        <item name="android:layout_height">26dp</item>
+    </style>
+    <style name="ZInfoCardText">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_marginTop">6dp</item>
+        <item name="android:textColor">#FFFFFFFF</item>
+        <item name="android:textSize">13sp</item>
+    </style>
+    <style name="ZVodBtn">
+        <item name="android:layout_width">96dp</item>
+        <item name="android:layout_height">68dp</item>
+        <item name="android:layout_marginEnd">10dp</item>
+        <item name="android:background">@drawable/info_card_bg</item>
+        <item name="android:focusable">true</item>
+        <item name="android:clickable">true</item>
+        <item name="android:gravity">center</item>
+        <item name="android:orientation">vertical</item>
+    </style>
+    <style name="ZVodBtnIcon">
+        <item name="android:layout_width">24dp</item>
+        <item name="android:layout_height">24dp</item>
+    </style>
+    <style name="ZVodBtnText">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_marginTop">5dp</item>
+        <item name="android:singleLine">true</item>
+        <item name="android:textColor">#FFFFFFFF</item>
+        <item name="android:textSize">12sp</item>
+    </style>
+</resources>

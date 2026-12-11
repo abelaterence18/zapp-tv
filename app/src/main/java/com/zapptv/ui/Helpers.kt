@@ -1,0 +1,407 @@
+package com.zapptv.ui
+
+import android.app.Activity
+import android.content.Intent
+import android.net.Uri
+import android.widget.Toast
+import androidx.appcompat.app.AlertDialog
+import androidx.lifecycle.ProcessLifecycleOwner
+import androidx.lifecycle.lifecycleScope
+import androidx.media3.common.C
+import androidx.media3.common.Format
+import androidx.media3.common.TrackSelectionOverride
+import androidx.media3.common.Tracks
+import com.zapptv.backup.AppUpdater
+import com.zapptv.backup.Backup
+import com.zapptv.core.Norm
+import com.zapptv.data.EpgOverride
+import com.zapptv.data.Importer
+import com.zapptv.data.Scheduler
+import com.zapptv.data.LiveChannel
+import com.zapptv.data.Playlist
+import com.zapptv.data.Repo
+import com.zapptv.epg.EpgImporter
+import com.zapptv.epg.EpgRepo
+import com.zapptv.player.PlayerHub
+import kotlinx.coroutines.launch
+import java.util.Locale
+import kotlin.random.Random
+
+object TrackUi {
+    fun audio(a: Activity) = pick(a, C.TRACK_TYPE_AUDIO, "Audio track")
+    fun subtitles(a: Activity, extra: (() -> Unit)? = null) = pick(a, C.TRACK_TYPE_TEXT, "Subtitles", extra)
+
+    private fun label(f: Format, i: Int): String {
+        val lang = f.language?.takeIf { it.isNotEmpty() && it != "und" }?.let { Locale(it).displayLanguage }
+        val parts = ArrayList<String>()
+        parts.add(f.label ?: lang ?: "Track ${i + 1}")
+        if (f.label != null && lang != null && !f.label!!.contains(lang, true)) parts.add(lang)
+        if (f.channelCount > 0) parts.add(when (f.channelCount) { 1 -> "mono"; 2 -> "stereo"; 6 -> "5.1"; 8 -> "7.1"; else -> "${f.channelCount}ch" })
+        f.sampleMimeType?.substringAfter('/')?.let { if (it.length < 12) parts.add(it) }
+        return parts.joinToString(" • ")
+    }
+
+    private fun pick(a: Activity, type: Int, title: String, extra: (() -> Unit)? = null) {
+        val p = PlayerHub.player()
+        val labels = ArrayList<String>()
+        val refs = ArrayList<Pair<Tracks.Group, Int>>()
+        if (type == C.TRACK_TYPE_TEXT) labels.add(if (PlayerHub.external != null) "Off  (now: ${PlayerHub.external?.label})" else "Off")
+        for (g in p.currentTracks.groups) {
+            if (g.type != type) continue
+            for (i in 0 until g.length) {
+                if (!g.isTrackSupported(i)) continue
+                labels.add((if (g.isTrackSelected(i)) "✓ " else "") + label(g.getTrackFormat(i), refs.size))
+                refs.add(g to i)
+            }
+        }
+        if (extra != null) labels.add("Search Subtitles Online…")
+        if (refs.isEmpty() && extra == null) { Toast.makeText(a, "No ${title.lowercase()} options in this stream", Toast.LENGTH_SHORT).show(); return }
+        Dialogs.choose(a, title, labels) { w ->
+            if (extra != null && w == labels.size - 1) { extra(); return@choose }
+            val b = p.trackSelectionParameters.buildUpon()
+            if (type == C.TRACK_TYPE_TEXT) PlayerHub.external = null
+            if (type == C.TRACK_TYPE_TEXT && w == 0) b.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+            else {
+                val idx = if (type == C.TRACK_TYPE_TEXT) w - 1 else w
+                if (idx !in refs.indices) return@choose
+                val (g, i) = refs[idx]
+                b.setTrackTypeDisabled(type, false).setOverrideForType(TrackSelectionOverride(g.mediaTrackGroup, i))
+            }
+            p.trackSelectionParameters = b.build()
+            // Live TV remembers your choice while you zap (it starts off again after a restart)
+            if (type == C.TRACK_TYPE_TEXT && PlayerHub.playingLive) PlayerHub.liveSubsOn = w != 0
+        }
+    }
+}
+
+object EpgPicker {
+    fun pick(a: BaseActivity, pl: Playlist, ch: LiveChannel, done: () -> Unit) {
+        Dialogs.input(a, "Search TV Guide for…", Norm.parse(ch.name).norm) { q ->
+            a.lifecycleScope.launch {
+                val key = Norm.parse(q).key
+                val res = Repo.db.epg().searchChannels("%$key%", "%${q.trim()}%")
+                if (res.isEmpty()) {
+                    a.toast(if (Repo.db.epg().channelCount() == 0) "No TV Guide loaded yet. Add countries in Settings → TV Guide." else "No guide channel matches \"$q\"")
+                    return@launch
+                }
+                Dialogs.choose(a, "Choose guide channel", res.map { "${it.name}   [${it.country.ifEmpty { "?" }}]   ${it.id}" }) { w ->
+                    val e = res[w]
+                    a.lifecycleScope.launch {
+                        Repo.db.user().putOverride(EpgOverride(pl.id, ch.streamId, e.id))
+                        Repo.db.live().setEpg(pl.id, ch.streamId, e.id)
+                        EpgRepo.clearCache()
+                        val has = Repo.db.epg().upcoming(e.id, System.currentTimeMillis(), 1).isNotEmpty()
+                        a.toast(if (has) "Linked to ${e.name}" else "Linked to ${e.name}. Programmes will appear after the next guide update.")
+                        done()
+                        if (!has) ProcessLifecycleOwner.get().lifecycleScope.launch { EpgImporter.importAll(a.applicationContext) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+object UpdateUi {
+    /** release waiting for the "allow installs" permission; installation continues by itself when you come back */
+    var waiting: AppUpdater.Release? = null
+
+    fun resumeIfAllowed(a: BaseActivity) {
+        val r = waiting ?: return
+        if (AppUpdater.canInstall(a)) { waiting = null; install(a, r) }
+    }
+
+    fun install(a: BaseActivity, r: AppUpdater.Release) {
+        if (!AppUpdater.canInstall(a)) {
+            waiting = r
+            a.toast("Allow Zapp to install updates – the update continues by itself when you come back")
+            AppUpdater.openInstallPermission(a)
+            return
+        }
+        val box = android.widget.LinearLayout(a).apply { orientation = android.widget.LinearLayout.VERTICAL; setPadding(a.dp(24), a.dp(20), a.dp(24), a.dp(8)) }
+        val label = android.widget.TextView(a).apply { text = "Downloading ${r.name}…  0%"; textSize = 16f; setTextColor(0xFFFFFFFF.toInt()) }
+        val bar = android.widget.ProgressBar(a, null, android.R.attr.progressBarStyleHorizontal).apply { max = 100; progress = 0 }
+        box.addView(label); box.addView(bar, android.widget.LinearLayout.LayoutParams(a.dp(360), a.dp(10)).apply { topMargin = a.dp(14) })
+        val d = AlertDialog.Builder(a).setTitle("Updating Zapp").setView(box).setCancelable(false).show()
+        a.lifecycleScope.launch {
+            try {
+                AppUpdater.downloadAndInstall(a, r) { pct -> a.runOnUiThread { bar.progress = pct; label.text = "Downloading ${r.name}…  $pct%" } }
+                label.text = "Installing ${r.name}…  Zapp closes for a moment and opens again"
+                bar.progress = 100
+                // the box may show its own Install screen now; Zapp keeps this message until Android closes it for the update
+                kotlinx.coroutines.delay(if (android.os.Build.VERSION.SDK_INT >= 31) 15_000 else 800)
+            } catch (e: Exception) { a.toast("Update failed: ${e.message}") }
+            d.dismiss()
+        }
+    }
+}
+
+object BackupUi {
+    const val REQ_OPEN = 4711
+    private var pendingDone: (() -> Unit)? = null
+
+    private fun askNewPassword(a: Activity, onOk: (String) -> Unit) {
+        Dialogs.input(a, "Choose a backup password (min 4 characters)", "", "you need it to restore", password = true) { p1 ->
+            if (p1.length < 4) { Toast.makeText(a, "Password too short", Toast.LENGTH_SHORT).show(); return@input }
+            Dialogs.input(a, "Repeat password", "", "", password = true) { p2 ->
+                if (p1 != p2) Toast.makeText(a, "Passwords do not match", Toast.LENGTH_SHORT).show() else onOk(p1)
+            }
+        }
+    }
+
+    fun saveToFile(a: BaseActivity) {
+        askNewPassword(a) { pw ->
+            a.lifecycleScope.launch {
+                try {
+                    val where = Backup.saveToDownloads(a, Backup.encrypted(pw))
+                    Dialogs.info(a, "Backup saved", "Saved to $where\n\nCopy it to a USB stick or another box and use Restore → From file. Or use \"Send to another box\" for a direct transfer.")
+                } catch (e: Exception) { a.toast("Backup failed: ${e.message}") }
+            }
+        }
+    }
+
+    /** One ready-to-watch file of everything on this box (opens straight into Zapp on another box). */
+    fun exportAll(a: BaseActivity) {
+        Dialogs.input(a, "Password for the file (leave empty for none)", "", "protects your logins inside the file", password = true) { pw ->
+            val msg = android.widget.TextView(a).apply { text = "Starting…"; textSize = 17f; setTextColor(0xFFFFFFFF.toInt()); setPadding(a.dp(26), a.dp(22), a.dp(26), a.dp(22)) }
+            val d = AlertDialog.Builder(a).setTitle("Exporting").setView(msg).setCancelable(false).show()
+            a.lifecycleScope.launch {
+                try {
+                    val where = com.zapptv.backup.FullExport.export(a.applicationContext, pw.trim()) { s -> a.runOnUiThread { msg.text = s } }
+                    d.dismiss()
+                    Dialogs.info(a, "Export ready", "Saved to $where\n\nSend this file to the other box (e.g. with a file transfer app or a USB stick) and open it there – Zapp switches to it straight away, ready to watch." +
+                        if (pw.isBlank()) "\n\nThe file has no password: keep it private, it contains your logins." else "")
+                } catch (e: Exception) { d.dismiss(); a.toast("Export failed: ${e.message}") }
+            }
+        }
+    }
+
+    private fun openFull(a: BaseActivity, uri: Uri) {
+        a.startActivity(Intent(a, ImportActivity::class.java).setData(uri))
+    }
+
+    fun sendToBox(a: BaseActivity) {
+        val code = String.format("%06d", Random.nextInt(0, 1_000_000))
+        a.lifecycleScope.launch {
+            try {
+                Backup.startSending(Backup.encrypted(code))
+                AlertDialog.Builder(a).setTitle("Send to another box")
+                    .setMessage("On the other box open Zapp → Restore backup → From another box, and enter:\n\nAddress:  ${Backup.localIp()}\nCode:  $code\n\nKeep this window open until the other box has finished.")
+                    .setPositiveButton("Done") { _, _ -> Backup.stopSending() }
+                    .setOnDismissListener { Backup.stopSending() }
+                    .show()
+            } catch (e: Exception) { a.toast("Could not start transfer: ${e.message}") }
+        }
+    }
+
+    fun restoreMenu(a: BaseActivity, onDone: () -> Unit) {
+        Dialogs.choose(a, "Restore backup", listOf("From another box (home network)", "From a file on this box", "From a web link (URL)")) { w ->
+            when (w) {
+                0 -> Dialogs.input(a, "Address shown on the other box", "192.168.1.", "e.g. 192.168.1.20") { ip ->
+                    Dialogs.input(a, "6-digit code", "", "", number = true) { code ->
+                        a.lifecycleScope.launch {
+                            try { finish(a, Backup.restore(a, Backup.receive(ip), code.trim()), onDone) }
+                            catch (e: Exception) { a.toast("Restore failed: ${e.message}") }
+                        }
+                    }
+                }
+                1 -> fromFile(a, onDone)
+                2 -> Dialogs.input(a, "Backup file URL", "https://") { url ->
+                    a.lifecycleScope.launch {
+                        try {
+                            val blob = Backup.fromUrl(url.trim())
+                            askPasswordAndRestore(a, blob, onDone)
+                        } catch (e: Exception) { a.toast("Download failed: ${e.message}") }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun fromFile(a: BaseActivity, onDone: () -> Unit) {
+        val files = Backup.localFiles(a)
+        val labels = files.map { "${it.name}  (${Fmt.ago(it.lastModified())})" } + "Browse with file picker…"
+        Dialogs.choose(a, "Choose backup file", labels) { w ->
+            if (w < files.size) {
+                if (files[w].name.endsWith(com.zapptv.backup.FullExport.EXT)) openFull(a, Uri.fromFile(files[w]))
+                else askPasswordAndRestore(a, files[w].readBytes(), onDone)
+            } else {
+                val i = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
+                if (i.resolveActivity(a.packageManager) == null) {
+                    a.toast("This box has no file picker. Put the .ztv file in the Download folder, or use \"From another box\".")
+                    return@choose
+                }
+                pendingDone = onDone
+                @Suppress("DEPRECATION")
+                a.startActivityForResult(i, REQ_OPEN)
+            }
+        }
+    }
+
+    /** Called from BaseActivity.onActivityResult */
+    fun onResult(a: BaseActivity, data: Intent?) {
+        val uri = data?.data ?: return
+        val done = pendingDone ?: {}
+        a.lifecycleScope.launch {
+            if (com.zapptv.backup.FullExport.inspect(a, uri) != null) { openFull(a, uri); return@launch }
+            try { askPasswordAndRestore(a, Backup.readUri(a, uri), done) } catch (e: Exception) { a.toast("Cannot read file: ${e.message}") }
+        }
+    }
+
+    private fun askPasswordAndRestore(a: BaseActivity, blob: ByteArray, onDone: () -> Unit) {
+        Dialogs.input(a, "Backup password", "", "", password = true) { pw ->
+            a.lifecycleScope.launch {
+                try { finish(a, Backup.restore(a, blob, pw), onDone) } catch (e: Exception) { a.toast(e.message ?: "Restore failed") }
+            }
+        }
+    }
+
+    private fun finish(a: BaseActivity, count: Int, onDone: () -> Unit) {
+        a.toast("Restored $count playlist(s). Loading channels…")
+        val ctx = a.applicationContext
+        ProcessLifecycleOwner.get().lifecycleScope.launch { com.zapptv.sync.Updates.run(ctx, com.zapptv.sync.UpdatePlan.ALL, true) }
+        onDone()
+    }
+}
+
+object SpeedTestUi {
+    fun show(a: BaseActivity) {
+        val vpn = com.zapptv.core.NetInfo.isVpn(a)
+        val d = AlertDialog.Builder(a).setTitle(if (vpn) "VPN connected – speed test" else "Internet speed test")
+            .setMessage("Testing…").setPositiveButton("Close", null).show()
+        val lines = linkedMapOf<String, String>()
+        fun render() { d.setMessage(lines.entries.joinToString("\n") { "${it.key}:  ${it.value}" }) }
+        val job = a.lifecycleScope.launch {
+            lines["Connection"] = if (vpn) "VPN active" else "No VPN"
+            lines["Public IP"] = "…"; render()
+            val ip = com.zapptv.core.NetInfo.ipInfo()
+            lines["Public IP"] = ip?.let { "${it.ip}  (${it.country}, via ${it.datacenter})" } ?: "unavailable"
+            lines["Latency (internet)"] = "…"; render()
+            val l1 = com.zapptv.core.NetInfo.latency("https://www.cloudflare.com/cdn-cgi/trace")
+            lines["Latency (internet)"] = if (l1 >= 0) "$l1 ms" else "failed"
+            val pl = Repo.active()
+            val server = pl?.let { Repo.creds(it).server }.orEmpty()
+            if (server.isNotEmpty()) {
+                lines["Latency (IPTV server)"] = "…"; render()
+                val l2 = com.zapptv.core.NetInfo.latency(server)
+                lines["Latency (IPTV server)"] = if (l2 >= 0) "$l2 ms" else "no answer"
+            }
+            lines["Download"] = "…"; render()
+            val mbps = com.zapptv.core.NetInfo.downloadMbps { cur -> a.runOnUiThread { lines["Download"] = String.format("%.1f Mbit/s…", cur); render() } }
+            lines["Download"] = String.format("%.1f Mbit/s", mbps)
+            lines["Verdict"] = when {
+                mbps >= 25 -> "Great – 4K / FHD streams should be smooth"
+                mbps >= 10 -> "Good – HD streams OK"
+                mbps >= 5 -> "OK for SD/HD; use the \"Stable\" buffer in Settings → Player"
+                else -> "Slow – expect buffering; try another VPN server"
+            }
+            render()
+        }
+        d.setOnDismissListener { job.cancel() }
+    }
+}
+
+object AppExit {
+    fun quit(a: Activity) {
+        PlayerHub.release()
+        Backup.stopSending()
+        a.finishAffinity()
+        android.os.Process.killProcess(android.os.Process.myPid())
+    }
+}
+
+/** Cinema-style subtitle looks, applied to embedded and downloaded subtitles alike. */
+object SubStyle {
+    val NAMES = listOf("Cinema (white, black outline)", "Cinema yellow", "Streaming (white, soft shadow)", "Boxed (white on dark box)")
+    val POSITIONS = listOf("Low", "Normal", "Higher")
+    fun apply(sv: androidx.media3.ui.SubtitleView) {
+        val tf = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
+        val st = when (com.zapptv.core.Prefs.subsStyle) {
+            1 -> androidx.media3.ui.CaptionStyleCompat(0xFFFFE14D.toInt(), 0, 0, androidx.media3.ui.CaptionStyleCompat.EDGE_TYPE_OUTLINE, 0xFF000000.toInt(), tf)
+            2 -> androidx.media3.ui.CaptionStyleCompat(0xFFFFFFFF.toInt(), 0, 0, androidx.media3.ui.CaptionStyleCompat.EDGE_TYPE_DROP_SHADOW, 0xE6000000.toInt(), tf)
+            3 -> androidx.media3.ui.CaptionStyleCompat(0xFFFFFFFF.toInt(), 0xB3000000.toInt(), 0, androidx.media3.ui.CaptionStyleCompat.EDGE_TYPE_NONE, 0, tf)
+            else -> androidx.media3.ui.CaptionStyleCompat(0xFFFFFFFF.toInt(), 0, 0, androidx.media3.ui.CaptionStyleCompat.EDGE_TYPE_OUTLINE, 0xFF000000.toInt(), tf)
+        }
+        sv.setApplyEmbeddedStyles(false)
+        sv.setApplyEmbeddedFontSizes(false)
+        sv.setStyle(st)
+        sv.setFractionalTextSize(when (com.zapptv.core.Prefs.subsSize) { 0 -> 0.045f; 2 -> 0.068f; 3 -> 0.085f; else -> 0.056f })
+        sv.setBottomPaddingFraction(when (com.zapptv.core.Prefs.subsPosition) { 0 -> 0.04f; 2 -> 0.16f; else -> 0.08f })
+    }
+}
+
+/** "Update now" window: one real percentage while working, then a summary. BACK or Hide closes it – the update carries on. */
+object RefreshUi {
+    /** restart: the guide source just changed – a running update is stopped and the guide comes from the new source */
+    fun run(a: BaseActivity, playlist: Boolean = true, guide: Boolean = true, restart: Boolean = false) {
+        val pad = a.dp(22)
+        val box = android.widget.LinearLayout(a).apply { orientation = android.widget.LinearLayout.VERTICAL; setPadding(pad, pad, pad, a.dp(8)); gravity = android.view.Gravity.CENTER_HORIZONTAL }
+        val ring = RingDrawable(a, a.attrColor(com.zapptv.R.attr.zAccent))
+        val ringView = android.widget.ImageView(a).apply { setImageDrawable(ring) }
+        val done = android.widget.TextView(a).apply { text = "✓"; textSize = 46f; setTextColor(0xFF4CAF50.toInt()); visibility = android.view.View.GONE; gravity = android.view.Gravity.CENTER }
+        val what = when { playlist && guide -> "Updating playlists + TV Guide"; playlist -> "Updating playlists"; guide -> "Updating TV Guide"; else -> "Updating" }
+        val title = android.widget.TextView(a).apply { text = what; textSize = 20f; setTextColor(0xFFFFFFFF.toInt()); setPadding(0, a.dp(12), 0, a.dp(4)); gravity = android.view.Gravity.CENTER }
+        val stage = android.widget.TextView(a).apply { text = "Starting…"; textSize = 14f; setTextColor(0xFFB0BEC5.toInt()); gravity = android.view.Gravity.CENTER; minLines = 2 }
+        val bar = SmoothBar(a, a.attrColor(com.zapptv.R.attr.zAccent))
+        box.addView(ringView, a.dp(72), a.dp(72)); box.addView(done)
+        box.addView(title); box.addView(stage)
+        box.addView(bar, android.widget.LinearLayout.LayoutParams(a.dp(320), a.dp(6)).apply { topMargin = a.dp(12) })
+        bar.set(0f)
+        val d = AlertDialog.Builder(a).setView(box).setCancelable(true)
+            .setNegativeButton("Hide (Keeps Updating)", null)
+            .setPositiveButton("Close", null).show()
+        d.setCanceledOnTouchOutside(false)
+        d.getButton(android.content.DialogInterface.BUTTON_POSITIVE).visibility = android.view.View.GONE
+        val ctx = a.applicationContext
+        val watch = a.lifecycleScope.launch {
+            while (true) {
+                com.zapptv.sync.Updates.poll(ctx)
+                val u = com.zapptv.sync.UpdatePlan.state.value
+                val p = Importer.state.value; val g = EpgImporter.state.value
+                val since = if (u.running && u.startedAt > 0) u.startedAt else 0L
+                val secs = if (since > 0) (System.currentTimeMillis() - since) / 1000 else 0
+                val time = if (secs >= 60) "${secs / 60} min ${secs % 60} s" else "$secs s"
+                val f = if (u.running) maxOf(0f, u.progress) else 0f
+                val txt = (if (p.running) p.stage else if (g.running) g.stage else "Working…") + "\n$time"
+                if (stage.text.toString() != txt) stage.text = txt
+                ring.to(f); bar.set(f)
+                kotlinx.coroutines.delay(500)
+            }
+        }
+        d.setOnDismissListener { watch.cancel() }
+        ProcessLifecycleOwner.get().lifecycleScope.launch {
+            val err = if (!playlist && !guide) {
+                // an update is already running: just follow it
+                com.zapptv.sync.Updates.awaitIdle(ctx)
+                com.zapptv.sync.UpdatePlan.state.value.error
+            } else if (restart) com.zapptv.sync.Updates.restartGuide(ctx)
+            else com.zapptv.sync.Updates.run(ctx, if (playlist) com.zapptv.sync.UpdatePlan.ALL else 0L, guide)
+            // a manual update counts as the latest one: the automatic schedule starts again from now
+            if (playlist) try { Scheduler.restartFromNow(ctx) } catch (_: Exception) {}
+            val all = Repo.db.playlists().all()
+            val summary = buildString {
+                for (pl in all) append("${pl.name}:  ${"%,d".format(pl.liveCount)} channels • ${"%,d".format(pl.movieCount)} movies • ${"%,d".format(pl.seriesCount)} series\n")
+                if (guide) append(EpgImporter.state.value.stage).append('\n')
+            }
+            a.runOnUiThread {
+                watch.cancel()
+                if (!d.isShowing) return@runOnUiThread   // the top button shows 100 % instead
+                ring.to(1f); bar.set(1f)
+                ringView.postDelayed({
+                    if (!d.isShowing) return@postDelayed
+                    ringView.visibility = android.view.View.GONE; bar.visibility = android.view.View.GONE
+                    done.visibility = android.view.View.VISIBLE
+                    if (err.isNotEmpty()) { done.text = "!"; done.setTextColor(0xFFFFA726.toInt()) }
+                    done.scaleX = 0.3f; done.scaleY = 0.3f
+                    done.animate().scaleX(1f).scaleY(1f).setDuration(250).start()
+                    val u = com.zapptv.sync.UpdatePlan.state.value
+                val stopped = u.finishedAt == 0L || u.finishedAt < u.startedAt
+                title.text = when { stopped -> "Update paused"; err.isEmpty() -> "Update complete"; else -> "Update finished with problems" }
+                if (stopped) { done.text = "…"; done.setTextColor(0xFFFFA726.toInt()) }
+                    stage.text = if (stopped) "It continues by itself the next time Zapp opens." else (err + "\n" + summary).trim()
+                    d.getButton(android.content.DialogInterface.BUTTON_NEGATIVE).visibility = android.view.View.GONE
+                    d.getButton(android.content.DialogInterface.BUTTON_POSITIVE).apply { visibility = android.view.View.VISIBLE; requestFocus() }
+                }, 600)
+            }
+        }
+    }
+}

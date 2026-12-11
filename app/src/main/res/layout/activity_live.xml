@@ -1,0 +1,206 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/root" android:layout_width="match_parent" android:layout_height="match_parent" android:background="#FF000000">
+
+    <androidx.media3.ui.PlayerView android:id="@+id/player" android:layout_width="match_parent" android:layout_height="match_parent"
+        android:focusable="false" app:use_controller="false" app:surface_type="surface_view" app:resize_mode="fit"
+        app:shutter_background_color="#00000000" app:keep_content_on_player_reset="true" />
+
+    <!-- picture handed over from the Home preview, until the full-screen video draws its first frame -->
+    <ImageView android:id="@+id/handoff" android:layout_width="match_parent" android:layout_height="match_parent"
+        android:scaleType="centerCrop" android:visibility="gone" />
+
+    <!-- shown when a channel is down: keeps retrying by itself -->
+    <FrameLayout android:id="@+id/offlineView" android:layout_width="match_parent" android:layout_height="match_parent"
+        android:background="@drawable/offline_bg" android:visibility="gone">
+        <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_gravity="center"
+            android:gravity="center_horizontal" android:orientation="vertical">
+            <FrameLayout android:layout_width="150dp" android:layout_height="150dp">
+                <View android:id="@+id/offlineRing" android:layout_width="match_parent" android:layout_height="match_parent" android:background="@drawable/offline_ring" />
+                <ImageView android:layout_width="76dp" android:layout_height="76dp" android:layout_gravity="center" android:src="@drawable/ic_offline" />
+            </FrameLayout>
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="18dp"
+                android:text="Channel offline" android:textColor="#FFFFFFFF" android:textSize="30sp" android:textStyle="bold" />
+            <TextView android:id="@+id/offlineChannel" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="4dp"
+                android:textColor="#CCFFFFFF" android:textSize="17sp" />
+            <TextView android:id="@+id/offlineReason" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="14dp"
+                android:gravity="center" android:maxWidth="520dp" android:textColor="#99FFFFFF" android:textSize="13sp" />
+            <TextView android:id="@+id/offlineRetry" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="16dp"
+                android:background="@drawable/pill_bg" android:paddingStart="16dp" android:paddingTop="7dp" android:paddingEnd="16dp" android:paddingBottom="7dp"
+                android:textColor="#FFFFFFFF" android:textSize="13sp" />
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="18dp"
+                android:text="OK  try now     •     ▲ ▼  change channel     •     BACK  menu" android:textColor="#80FFFFFF" android:textSize="12sp" />
+        </LinearLayout>
+    </FrameLayout>
+
+    <LinearLayout android:id="@+id/panels" android:layout_width="match_parent" android:layout_height="match_parent"
+        android:background="@null" android:orientation="vertical"
+        android:paddingStart="24dp" android:paddingTop="14dp" android:paddingEnd="24dp" android:paddingBottom="14dp">
+
+        <LinearLayout android:id="@+id/header" android:layout_width="match_parent" android:layout_height="40dp" android:gravity="center_vertical">
+            <ImageView android:layout_width="28dp" android:layout_height="28dp" android:src="@drawable/ic_tv" />
+            <TextView android:id="@+id/catTitle" style="@style/ZTitle" android:layout_marginStart="10dp" android:text="Live TV" />
+            <TextView android:id="@+id/catCount" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="10dp"
+                android:textColor="?attr/zTextDim" android:textSize="14sp" />
+            <View android:layout_width="0dp" android:layout_height="1dp" android:layout_weight="1" />
+            <TextView android:id="@+id/liveSearchBtn" android:layout_width="wrap_content" android:layout_height="36dp" android:layout_marginEnd="16dp"
+                android:background="@drawable/button_bg" android:focusable="true" android:clickable="true" android:gravity="center"
+                android:stateListAnimator="@animator/focus_lift_small" android:paddingStart="16dp" android:paddingEnd="18dp"
+                android:drawableStart="@drawable/ic_search_small" android:drawablePadding="8dp"
+                android:text="Search Channels" android:textColor="?attr/zText" android:textSize="14sp" />
+            <TextClock style="@style/ZHeaderClock" />
+        </LinearLayout>
+
+        <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_marginTop="10dp" android:layout_weight="1">
+            <androidx.recyclerview.widget.RecyclerView android:id="@+id/cats" style="@style/ZList" android:layout_width="220dp"
+                android:layout_height="match_parent" android:background="@drawable/panel_bg" android:padding="6dp" />
+            <LinearLayout android:id="@+id/chCol" android:layout_width="0dp" android:layout_height="match_parent"
+                android:layout_marginStart="10dp" android:layout_weight="1" android:background="@drawable/panel_bg" android:orientation="vertical">
+                <LinearLayout android:id="@+id/searchBar" android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:gravity="center_vertical" android:orientation="horizontal" android:padding="8dp" android:visibility="gone">
+                    <EditText android:id="@+id/liveQuery" style="@style/ZInput" android:layout_width="0dp" android:layout_marginTop="0dp"
+                        android:layout_weight="1" android:drawableStart="@drawable/ic_search_small" android:drawablePadding="10dp"
+                        android:hint="Type a channel name or number…" android:imeOptions="actionSearch|flagNoExtractUi" android:inputType="text|textNoSuggestions|textFilter" />
+                    <TextView android:id="@+id/searchCount" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                        android:layout_marginStart="10dp" android:textColor="?attr/zTextDim" android:textSize="12sp" />
+                </LinearLayout>
+                <androidx.recyclerview.widget.RecyclerView android:id="@+id/channels" style="@style/ZList" android:layout_width="match_parent"
+                    android:layout_height="0dp" android:layout_weight="1" android:padding="6dp" />
+            </LinearLayout>
+            <LinearLayout android:id="@+id/rightCol" android:layout_width="0dp" android:layout_height="match_parent"
+                android:layout_marginStart="10dp" android:layout_weight="1.05" android:orientation="vertical">
+                <FrameLayout android:id="@+id/previewHole" android:layout_width="match_parent" android:layout_height="200dp" />
+                <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_marginTop="10dp"
+                    android:layout_weight="1" android:background="@drawable/panel_bg" android:orientation="vertical" android:padding="14dp">
+                    <!-- channel -->
+                    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical">
+                        <ImageView android:id="@+id/epgLogo" android:layout_width="54dp" android:layout_height="36dp" android:scaleType="fitCenter"
+                            android:background="@drawable/logo_plate" android:padding="4dp" />
+                        <TextView android:id="@+id/epgChannel" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginStart="10dp"
+                            android:layout_weight="1" android:singleLine="true" android:ellipsize="end" android:textColor="?attr/zText" android:textSize="15sp" android:textStyle="bold" />
+                        <TextView android:id="@+id/epgArchive" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="6dp"
+                            android:background="@drawable/archive_badge" android:paddingStart="7dp" android:paddingEnd="9dp" android:paddingTop="3dp" android:paddingBottom="3dp"
+                            android:drawableStart="@drawable/ic_catchup_small" android:drawablePadding="5dp" android:gravity="center_vertical"
+                            android:text="Catch-up" android:textColor="#FFD2BCFF" android:textSize="11sp" android:textStyle="bold" android:visibility="gone" />
+                    </LinearLayout>
+                    <View android:layout_width="match_parent" android:layout_height="1dp" android:layout_marginTop="10dp" android:background="#1FFFFFFF" />
+                    <!-- now -->
+                    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="10dp" android:gravity="center_vertical">
+                        <TextView android:id="@+id/epgNowPill" android:layout_width="wrap_content" android:layout_height="wrap_content" android:background="@drawable/now_pill"
+                            android:paddingStart="8dp" android:paddingEnd="8dp" android:paddingTop="1dp" android:paddingBottom="1dp"
+                            android:text="NOW" android:textColor="#FFFFFFFF" android:textSize="11sp" android:textStyle="bold" />
+                        <TextView android:id="@+id/epgNowTime" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginStart="8dp"
+                            android:layout_weight="1" android:singleLine="true" android:textColor="?attr/zTextDim" android:textSize="12sp" />
+                    </LinearLayout>
+                    <TextView android:id="@+id/epgNowTitle" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="6dp"
+                        android:maxLines="2" android:ellipsize="end" android:textColor="?attr/zText" android:textSize="18sp" android:textStyle="bold" />
+                    <ProgressBar android:id="@+id/epgProg" style="?android:attr/progressBarStyleHorizontal" android:layout_width="match_parent"
+                        android:layout_height="4dp" android:layout_marginTop="8dp" android:max="100" android:progressDrawable="@drawable/progress_epg" />
+                    <TextView android:id="@+id/epgDesc" android:layout_width="match_parent" android:layout_height="0dp" android:layout_marginTop="8dp"
+                        android:layout_weight="1" android:ellipsize="end" android:lineSpacingExtra="2dp" android:textColor="?attr/zTextDim" android:textSize="13sp" />
+                    <!-- up next -->
+                    <TextView android:id="@+id/epgNextLabel" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="6dp"
+                        android:text="UP NEXT" android:textColor="?attr/zAccent" android:textSize="11sp" android:textStyle="bold" android:letterSpacing="0.1" />
+                    <LinearLayout android:id="@+id/epgNextRows" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:orientation="vertical" />
+                </LinearLayout>
+            </LinearLayout>
+        </LinearLayout>
+    </LinearLayout>
+
+    <!-- replay indicator while watching catch-up -->
+    <TextView android:id="@+id/tsChip" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_gravity="top|start"
+        android:layout_marginStart="40dp" android:layout_marginTop="30dp" android:background="@drawable/archive_badge"
+        android:drawableStart="@drawable/ic_catchup_small" android:drawablePadding="6dp" android:gravity="center_vertical"
+        android:paddingStart="10dp" android:paddingTop="5dp" android:paddingEnd="12dp" android:paddingBottom="5dp"
+        android:textColor="#FFFFFFFF" android:textSize="13sp" android:textStyle="bold" android:visibility="gone" />
+
+    <LinearLayout android:id="@+id/infoBar" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_gravity="bottom" android:background="@drawable/info_panel_bg" android:orientation="vertical" android:clipChildren="false" android:clipToPadding="false"
+        android:paddingStart="48dp" android:paddingTop="80dp" android:paddingEnd="48dp" android:paddingBottom="26dp" android:visibility="gone">
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal">
+            <ImageView android:id="@+id/infoLogo" android:layout_width="150dp" android:layout_height="92dp" android:scaleType="fitCenter"
+                android:background="@drawable/info_logo_bg" android:padding="12dp" />
+            <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginStart="22dp"
+                android:layout_weight="1" android:orientation="vertical">
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical">
+                    <TextView android:id="@+id/infoName" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                        android:singleLine="true" android:ellipsize="end" android:textColor="#B3FFFFFF" android:textSize="14sp" />
+                    <TextView android:id="@+id/infoArchive" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="10dp"
+                        android:background="@drawable/archive_badge" android:paddingStart="6dp" android:paddingEnd="8dp" android:paddingTop="1dp" android:paddingBottom="1dp"
+                        android:drawableStart="@drawable/ic_catchup_small" android:drawablePadding="4dp" android:gravity="center_vertical"
+                        android:text="Catch-up" android:textColor="#FFD2BCFF" android:textSize="11sp" android:textStyle="bold" android:visibility="gone" />
+                </LinearLayout>
+                <TextView android:id="@+id/infoTitle" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="2dp"
+                    android:singleLine="true" android:ellipsize="end" android:textColor="#FFFFFFFF" android:textSize="26sp" android:textStyle="bold" />
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:gravity="center_vertical">
+                    <TextView android:id="@+id/infoNow" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                        android:singleLine="true" android:textColor="#D9FFFFFF" android:textSize="16sp" />
+                    <ProgressBar android:id="@+id/infoProg" style="?android:attr/progressBarStyleHorizontal" android:layout_width="60dp"
+                        android:layout_height="4dp" android:layout_marginStart="12dp" android:max="100" android:progressDrawable="@drawable/progress_mini" />
+                    <TextView android:id="@+id/infoLeft" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="10dp"
+                        android:singleLine="true" android:textColor="#D9FFFFFF" android:textSize="16sp" />
+                    <LinearLayout android:id="@+id/infoBadges" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="10dp"
+                        android:gravity="center_vertical" android:orientation="horizontal" />
+                </LinearLayout>
+                <TextView android:id="@+id/infoNext" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp"
+                    android:singleLine="true" android:ellipsize="end" android:textColor="#99FFFFFF" android:textSize="13sp" />
+            </LinearLayout>
+            <TextClock style="@style/ZHeaderClock" android:layout_marginStart="18dp" android:layout_gravity="top" android:textColor="#FFFFFFFF" android:textSize="26sp" />
+        </LinearLayout>
+        <!-- expanded part (OK): timeline and the card row (guide, history, recent channels) -->
+        <LinearLayout android:id="@+id/infoMore" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:clipChildren="false" android:clipToPadding="false" android:visibility="gone">
+            <com.zapptv.ui.TimelineBar android:id="@+id/timeline" android:layout_width="match_parent" android:layout_height="62dp" android:layout_marginTop="8dp"
+                android:focusable="true" />
+            <HorizontalScrollView android:id="@+id/cardScroll" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="2dp"
+                android:clipChildren="false" android:clipToPadding="false" android:scrollbars="none" android:overScrollMode="never"
+                android:paddingTop="10dp" android:paddingBottom="10dp" android:paddingStart="8dp" android:paddingEnd="8dp">
+                <LinearLayout android:id="@+id/cardRow" android:layout_width="wrap_content" android:layout_height="wrap_content" android:orientation="horizontal"
+                    android:clipChildren="false" android:paddingTop="6dp" android:paddingBottom="6dp">
+                    <LinearLayout android:id="@+id/btnLive" style="@style/ZInfoCard" android:visibility="gone">
+                        <View android:layout_width="12dp" android:layout_height="12dp" android:layout_marginTop="4dp" android:background="@drawable/red_dot" />
+                        <TextView style="@style/ZInfoCardText" android:text="Back to Live" />
+                    </LinearLayout>
+                    <LinearLayout android:id="@+id/btnGuide" style="@style/ZInfoCard">
+                        <ImageView style="@style/ZInfoCardIcon" android:src="@drawable/ic_list" />
+                        <TextView style="@style/ZInfoCardText" android:text="TV Guide" />
+                    </LinearLayout>
+                    <LinearLayout android:id="@+id/btnOptions" style="@style/ZInfoCard">
+                        <ImageView style="@style/ZInfoCardIcon" android:src="@drawable/ic_more" />
+                        <TextView style="@style/ZInfoCardText" android:text="Options" />
+                    </LinearLayout>
+                    <LinearLayout android:id="@+id/btnClearHistory" style="@style/ZInfoCard">
+                        <ImageView style="@style/ZInfoCardIcon" android:src="@drawable/ic_clear_history" />
+                        <TextView style="@style/ZInfoCardText" android:text="Clear History" />
+                    </LinearLayout>
+                    <View android:layout_width="1dp" android:layout_height="54dp" android:layout_gravity="center_vertical"
+                        android:layout_marginStart="4dp" android:layout_marginEnd="14dp" android:background="#33FFFFFF" />
+                    <LinearLayout android:id="@+id/recentRow" android:layout_width="wrap_content" android:layout_height="wrap_content" android:orientation="horizontal" android:clipChildren="false" />
+                </LinearLayout>
+            </HorizontalScrollView>
+        </LinearLayout>
+    </LinearLayout>
+
+    <include layout="@layout/live_guide" />
+
+    <TextView android:id="@+id/numEntry" android:layout_width="wrap_content" android:layout_height="wrap_content"
+        android:layout_gravity="top|end" android:layout_margin="36dp" android:background="@drawable/badge_bg"
+        android:paddingStart="22dp" android:paddingTop="8dp" android:paddingEnd="22dp" android:paddingBottom="8dp"
+        android:textColor="#FFFFFFFF" android:textSize="44sp" android:textStyle="bold" android:visibility="gone" />
+
+    <!-- small, unobtrusive status pill (no black box over the picture) -->
+    <LinearLayout android:id="@+id/statusBox" android:layout_width="wrap_content" android:layout_height="wrap_content"
+        android:layout_gravity="top|end" android:layout_marginTop="28dp" android:layout_marginEnd="32dp"
+        android:background="@drawable/pill_bg" android:gravity="center_vertical" android:orientation="horizontal"
+        android:paddingStart="12dp" android:paddingTop="8dp" android:paddingEnd="12dp" android:paddingBottom="8dp" android:visibility="gone">
+        <ProgressBar android:id="@+id/statusSpin" android:layout_width="18dp" android:layout_height="18dp" />
+        <TextView android:id="@+id/statusText" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="8dp"
+            android:maxWidth="360dp" android:textColor="#FFFFFFFF" android:textSize="13sp" android:visibility="gone" />
+    </LinearLayout>
+    <!-- AI-SR sign: shown while the box upscales the picture -->
+    <TextView android:id="@+id/aiSrBadge" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_gravity="bottom|end"
+        android:layout_marginEnd="28dp" android:layout_marginBottom="24dp" android:background="@drawable/aisr_badge"
+        android:drawableStart="@drawable/ic_sparkle" android:drawablePadding="5dp" android:gravity="center_vertical"
+        android:paddingStart="8dp" android:paddingTop="3dp" android:paddingEnd="10dp" android:paddingBottom="3dp"
+        android:text="AI-SR" android:textColor="#FFFFFFFF" android:textSize="12sp" android:textStyle="bold" android:visibility="gone" />
+</FrameLayout>

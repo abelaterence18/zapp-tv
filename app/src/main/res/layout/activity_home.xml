@@ -1,0 +1,118 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:background="@drawable/bg_screen" android:orientation="vertical" android:clipChildren="false" android:clipToPadding="false"
+    android:paddingStart="44dp" android:paddingTop="24dp" android:paddingEnd="44dp" android:paddingBottom="22dp">
+
+    <!-- top bar -->
+    <LinearLayout android:layout_width="match_parent" android:layout_height="52dp" android:gravity="center_vertical"
+        android:orientation="horizontal" android:clipChildren="false">
+        <ImageView android:layout_width="120dp" android:layout_height="36dp" android:scaleType="fitStart" android:src="@drawable/logo_word" />
+        <View android:layout_width="0dp" android:layout_height="1dp" android:layout_weight="1" />
+        <TextView android:id="@+id/updateBtn" android:layout_width="wrap_content" android:layout_height="38dp" android:layout_marginStart="8dp"
+            android:background="@drawable/chip_bg" android:focusable="true" android:clickable="true" android:gravity="center"
+            android:stateListAnimator="@animator/focus_lift_small" android:paddingStart="14dp" android:paddingEnd="14dp"
+            android:text="New version" android:textColor="#FFFFD54F" android:textSize="13sp" android:textStyle="bold" android:visibility="gone" />
+        <TextView android:id="@+id/footballBtn" android:layout_width="wrap_content" android:layout_height="38dp" android:layout_marginStart="8dp"
+            android:background="@drawable/chip_bg" android:focusable="true" android:clickable="true" android:gravity="center"
+            android:stateListAnimator="@animator/focus_lift_small" android:paddingStart="14dp" android:paddingEnd="14dp"
+            android:text="Football" android:textColor="?attr/zText" android:textSize="13sp" android:visibility="gone" />
+        <!-- network / VPN chip -->
+        <LinearLayout android:id="@+id/netBadge" android:layout_width="wrap_content" android:layout_height="42dp" android:layout_marginStart="8dp"
+            android:background="@drawable/glass_chip" android:focusable="true" android:clickable="true" android:gravity="center_vertical"
+            android:stateListAnimator="@animator/focus_lift_small" android:orientation="horizontal" android:paddingStart="12dp" android:paddingEnd="14dp">
+            <ImageView android:id="@+id/netIcon" android:layout_width="20dp" android:layout_height="20dp" android:src="@drawable/ic_speed" />
+            <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="8dp" android:orientation="vertical">
+                <TextView android:id="@+id/netTitle" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Network"
+                    android:textColor="?attr/zText" android:textSize="13sp" android:textStyle="bold" />
+                <TextView android:id="@+id/netSub" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Test speed"
+                    android:textColor="?attr/zTextDim" android:textSize="10sp" />
+            </LinearLayout>
+        </LinearLayout>
+        <!-- playlist / account chip -->
+        <LinearLayout android:id="@+id/accountBtn" android:layout_width="wrap_content" android:layout_height="42dp" android:layout_marginStart="10dp"
+            android:background="@drawable/glass_chip" android:focusable="true" android:clickable="true" android:gravity="center_vertical"
+            android:stateListAnimator="@animator/focus_lift_small" android:orientation="horizontal" android:paddingStart="6dp" android:paddingEnd="14dp">
+            <TextView android:id="@+id/plAvatar" android:layout_width="30dp" android:layout_height="30dp" android:background="@drawable/avatar_bg"
+                android:gravity="center" android:textColor="#FFFFFFFF" android:textSize="14sp" android:textStyle="bold" />
+            <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="9dp" android:orientation="vertical">
+                <TextView android:id="@+id/plName" android:layout_width="wrap_content" android:layout_height="wrap_content" android:maxWidth="220dp"
+                    android:singleLine="true" android:ellipsize="end" android:textColor="?attr/zText" android:textSize="13sp" android:textStyle="bold" />
+                <TextView android:id="@+id/plInfo" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                    android:singleLine="true" android:textColor="?attr/zTextDim" android:textSize="10sp" android:fontFeatureSettings="tnum" />
+            </LinearLayout>
+        </LinearLayout>
+        <ImageButton android:id="@+id/searchBtn" style="@style/ZRoundBtn" android:contentDescription="Search" android:src="@drawable/ic_search" />
+        <ImageButton android:id="@+id/refreshBtn" style="@style/ZRoundBtn" android:contentDescription="Update now" android:src="@drawable/ic_refresh" />
+        <ImageButton android:id="@+id/settingsBtn" style="@style/ZRoundBtn" android:contentDescription="Settings" android:src="@drawable/ic_settings" />
+        <ImageButton android:id="@+id/exitBtn" style="@style/ZRoundBtn" android:background="@drawable/round_btn_exit" android:contentDescription="Exit" android:src="@drawable/ic_power" />
+        <TextClock android:id="@+id/clock" style="@style/ZHeaderClock" android:minWidth="92dp" android:layout_marginStart="16dp" android:textSize="26sp" android:textStyle="bold" />
+    </LinearLayout>
+
+    <!-- hero row -->
+    <LinearLayout android:id="@+id/tiles" android:layout_width="match_parent" android:layout_height="0dp" android:layout_marginTop="26dp"
+        android:layout_weight="1" android:orientation="horizontal" android:clipChildren="false" android:clipToPadding="false">
+
+        <!-- LIVE: plays your last channel inside the card -->
+        <FrameLayout android:id="@+id/tileLive" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1.45"
+            android:background="@drawable/hero_bg" android:focusable="true" android:clickable="true"
+            android:padding="4dp">
+            <FrameLayout android:id="@+id/liveClip" android:layout_width="match_parent" android:layout_height="match_parent" android:background="@drawable/hero_inner">
+                <androidx.media3.ui.PlayerView android:id="@+id/homePlayer" android:layout_width="match_parent" android:layout_height="match_parent"
+                    android:focusable="false" app:use_controller="false" app:surface_type="texture_view" app:resize_mode="zoom"
+                    app:shutter_background_color="#00000000" />
+                <!-- low-end mode: the box draws the video itself, so it stays fluid while the app is busy -->
+                <androidx.media3.ui.PlayerView android:id="@+id/homePlayerLite" android:layout_width="match_parent" android:layout_height="match_parent"
+                    android:focusable="false" android:visibility="gone" app:use_controller="false" app:surface_type="surface_view" app:resize_mode="fill"
+                    app:shutter_background_color="#00000000" />
+                <!-- last picture of the channel you just left, shown until the live picture is really on screen (never black) -->
+                <ImageView android:id="@+id/homeCover" android:layout_width="match_parent" android:layout_height="match_parent"
+                    android:scaleType="centerCrop" android:visibility="gone" android:importantForAccessibility="no" />
+                <!-- empty state: no channel watched yet -->
+                <LinearLayout android:id="@+id/liveIcon" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_gravity="center"
+                    android:gravity="center_horizontal" android:orientation="vertical">
+                    <ImageView android:id="@+id/livePlayBig" android:layout_width="120dp" android:layout_height="120dp" android:src="@drawable/live_play_big" />
+                    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="6dp"
+                        android:text="Click to watch Live TV" android:textColor="#FFFFFFFF" android:textSize="22sp" android:textStyle="bold" />
+                    <TextView android:id="@+id/liveEmptySub" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="4dp"
+                        android:gravity="center" android:text="Pick a channel – it will play right here next time" android:textColor="#B3FFFFFF" android:textSize="13sp" />
+                </LinearLayout>
+                <View android:layout_width="match_parent" android:layout_height="match_parent" android:background="@drawable/hero_scrim" />
+                <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_margin="18dp" android:gravity="center_vertical">
+                    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Live TV"
+                        android:textColor="#FFFFFFFF" android:textSize="22sp" android:textStyle="bold" />
+                    <TextView android:id="@+id/countLive" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="10dp"
+                        android:textColor="#CCFFFFFF" android:textSize="13sp" />
+                </LinearLayout>
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_gravity="bottom"
+                    android:orientation="vertical" android:padding="18dp">
+                    <TextView android:id="@+id/liveBadge" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                        android:background="@drawable/live_badge" android:paddingStart="7dp" android:paddingEnd="7dp" android:text="● LIVE"
+                        android:textColor="#FFFFFFFF" android:textSize="11sp" android:textStyle="bold" android:visibility="gone" />
+                    <TextView android:id="@+id/liveName" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="6dp"
+                        android:singleLine="true" android:ellipsize="end" android:text="Open Live TV" android:textColor="#FFFFFFFF" android:textSize="24sp" android:textStyle="bold" />
+                    <TextView android:id="@+id/liveNow" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="2dp"
+                        android:singleLine="true" android:ellipsize="end" android:textColor="#DDFFFFFF" android:textSize="14sp" />
+                    <ProgressBar android:id="@+id/liveProg" style="?android:attr/progressBarStyleHorizontal" android:layout_width="match_parent"
+                        android:layout_height="4dp" android:layout_marginTop="8dp" android:max="100" android:progressDrawable="@drawable/progress_epg" android:visibility="gone" />
+                </LinearLayout>
+            </FrameLayout>
+        </FrameLayout>
+
+        <LinearLayout android:layout_width="0dp" android:layout_height="match_parent" android:layout_marginStart="16dp"
+            android:layout_weight="1" android:orientation="vertical" android:clipChildren="false">
+            <include android:id="@+id/tileMovies" layout="@layout/home_media_card" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" />
+            <include android:id="@+id/tileSeries" layout="@layout/home_media_card" android:layout_width="match_parent" android:layout_height="0dp"
+                android:layout_weight="1" android:layout_marginTop="16dp" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <!-- bottom bar -->
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="20dp"
+        android:gravity="center_vertical" android:orientation="horizontal">
+        <View android:layout_width="8dp" android:layout_height="8dp" android:background="@drawable/status_dot" />
+        <TextView android:id="@+id/statusLine" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginStart="10dp"
+            android:layout_weight="1" android:singleLine="true" android:ellipsize="end" android:textColor="?attr/zTextDim" android:textSize="12sp" />
+    </LinearLayout>
+</LinearLayout>

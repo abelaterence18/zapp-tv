@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <attr name="zBg" format="color" />
+    <attr name="zBg2" format="color" />
+    <attr name="zPanel" format="color" />
+    <attr name="zPanel2" format="color" />
+    <attr name="zAccent" format="color" />
+    <attr name="zAccentDark" format="color" />
+    <attr name="zText" format="color" />
+    <attr name="zTextDim" format="color" />
+</resources>

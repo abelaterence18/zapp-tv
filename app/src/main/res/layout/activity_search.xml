@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent" android:background="@drawable/bg_screen"
+    android:orientation="vertical" android:paddingStart="28dp" android:paddingTop="16dp" android:paddingEnd="28dp" android:paddingBottom="10dp">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical">
+        <ImageView android:layout_width="28dp" android:layout_height="28dp" android:src="@drawable/ic_search" />
+        <EditText android:id="@+id/query" style="@style/ZInput" android:layout_width="0dp" android:layout_marginStart="12dp" android:layout_marginTop="0dp"
+            android:layout_weight="1" android:hint="Search channels, movies and series…" android:imeOptions="actionSearch|flagNoExtractUi" android:inputType="text|textNoSuggestions|textFilter" />
+    </LinearLayout>
+    <TextView android:id="@+id/hint" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="8dp"
+        android:text="Type at least 2 letters" android:textColor="?attr/zTextDim" android:textSize="13sp" />
+    <!-- suggestions while typing (your words are never changed), recent searches when the box is empty -->
+    <TextView android:id="@+id/sugLabel" style="@style/ZLabel" android:text="Recent Searches" android:visibility="gone" />
+    <HorizontalScrollView android:id="@+id/sugScroll" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="6dp"
+        android:clipToPadding="false" android:paddingStart="4dp" android:paddingTop="4dp" android:paddingEnd="4dp" android:paddingBottom="4dp"
+        android:scrollbars="none" android:visibility="gone">
+        <LinearLayout android:id="@+id/sugRow" android:layout_width="wrap_content" android:layout_height="wrap_content" android:orientation="horizontal" />
+    </HorizontalScrollView>
+    <ScrollView android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:layout_marginTop="6dp">
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical">
+            <TextView android:id="@+id/labelLive" style="@style/ZLabel" android:text="Live Channels" android:visibility="gone" />
+            <androidx.recyclerview.widget.RecyclerView android:id="@+id/live" style="@style/ZList" android:layout_width="match_parent"
+                android:layout_height="80dp" android:layout_marginTop="4dp" android:clipToPadding="false"
+                android:paddingStart="10dp" android:paddingTop="8dp" android:paddingEnd="10dp" android:paddingBottom="8dp" android:visibility="gone" />
+            <TextView android:id="@+id/labelMovies" style="@style/ZLabel" android:text="Movies" android:visibility="gone" />
+            <androidx.recyclerview.widget.RecyclerView android:id="@+id/movies" style="@style/ZList" android:layout_width="match_parent"
+                android:layout_height="252dp" android:layout_marginTop="2dp" android:clipToPadding="false"
+                android:paddingStart="10dp" android:paddingTop="8dp" android:paddingEnd="10dp" android:paddingBottom="8dp" android:visibility="gone" />
+            <TextView android:id="@+id/labelSeries" style="@style/ZLabel" android:text="Series" android:visibility="gone" />
+            <androidx.recyclerview.widget.RecyclerView android:id="@+id/series" style="@style/ZList" android:layout_width="match_parent"
+                android:layout_height="252dp" android:layout_marginTop="2dp" android:clipToPadding="false"
+                android:paddingStart="10dp" android:paddingTop="8dp" android:paddingEnd="10dp" android:paddingBottom="8dp" android:visibility="gone" />
+        </LinearLayout>
+    </ScrollView>
+</LinearLayout>

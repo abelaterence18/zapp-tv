@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- outer ring: invisible normally, glowing accent ring on focus -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android" android:enterFadeDuration="120" android:exitFadeDuration="160">
+    <item android:state_focused="true">
+        <shape><solid android:color="?attr/zAccent" /><corners android:radius="22dp" /></shape>
+    </item>
+    <item><shape><solid android:color="#14FFFFFF" /><corners android:radius="22dp" /></shape></item>
+</selector>

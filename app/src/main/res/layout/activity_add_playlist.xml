@@ -1,0 +1,136 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- First page: welcome on the left, one card on the right. Step 1 = your playlist, step 2 = your TV Guide. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:background="@drawable/bg_screen" android:orientation="horizontal" android:gravity="center_vertical"
+    android:paddingStart="56dp" android:paddingEnd="56dp" android:paddingTop="28dp" android:paddingBottom="28dp">
+
+    <!-- welcome -->
+    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="0.85"
+        android:orientation="vertical" android:paddingEnd="44dp">
+        <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal">
+            <ImageView android:layout_width="64dp" android:layout_height="64dp" android:src="@mipmap/ic_zapp" />
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="14dp"
+                android:text="ZAPP" android:textColor="?attr/zText" android:textSize="34sp" android:textStyle="bold" android:letterSpacing="0.12" />
+        </LinearLayout>
+        <TextView android:id="@+id/title" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="26dp"
+            android:text="Welcome to Zapp" android:textColor="?attr/zText" android:textSize="32sp" android:textStyle="bold" />
+        <TextView android:id="@+id/subtitle" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="8dp"
+            android:lineSpacingExtra="4dp" android:textColor="?attr/zTextDim" android:textSize="16sp"
+            android:text="Lightning-fast live TV, movies and series.\nConnect your playlist to start watching." />
+
+        <LinearLayout android:id="@+id/steps" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="22dp" android:orientation="horizontal">
+            <TextView android:id="@+id/step1" android:layout_width="wrap_content" android:layout_height="wrap_content" android:background="@drawable/step_on"
+                android:paddingStart="14dp" android:paddingEnd="14dp" android:paddingTop="6dp" android:paddingBottom="6dp"
+                android:text="1  Playlist" android:textColor="#FFFFFFFF" android:textSize="14sp" android:textStyle="bold" />
+            <TextView android:id="@+id/step2" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="10dp" android:background="@drawable/step_off"
+                android:paddingStart="14dp" android:paddingEnd="14dp" android:paddingTop="6dp" android:paddingBottom="6dp"
+                android:text="2  TV Guide" android:textColor="?attr/zTextDim" android:textSize="14sp" android:textStyle="bold" />
+        </LinearLayout>
+
+        <LinearLayout android:id="@+id/features" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="26dp" android:orientation="vertical">
+            <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal">
+                <View android:layout_width="8dp" android:layout_height="8dp" android:background="@drawable/bolt_dot" />
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="12dp" android:text="Instant channel zapping" android:textColor="?attr/zText" android:textSize="15sp" />
+            </LinearLayout>
+            <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="10dp" android:gravity="center_vertical" android:orientation="horizontal">
+                <View android:layout_width="8dp" android:layout_height="8dp" android:background="@drawable/bolt_dot" />
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="12dp" android:text="Full TV Guide, updated by itself" android:textColor="?attr/zText" android:textSize="15sp" />
+            </LinearLayout>
+            <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="10dp" android:gravity="center_vertical" android:orientation="horizontal">
+                <View android:layout_width="8dp" android:layout_height="8dp" android:background="@drawable/bolt_dot" />
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="12dp" android:text="Smooth even on low-end boxes" android:textColor="?attr/zText" android:textSize="15sp" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="26dp" android:gravity="center_vertical" android:orientation="horizontal">
+            <ProgressBar android:id="@+id/progress" android:layout_width="28dp" android:layout_height="28dp" android:layout_marginEnd="12dp" android:visibility="gone" />
+            <TextView android:id="@+id/status" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+                android:textColor="?attr/zAccent" android:textSize="16sp" android:textStyle="bold" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <!-- the card -->
+    <FrameLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+        android:background="@drawable/panel_bg" android:padding="26dp">
+
+        <!-- step 1: playlist -->
+        <ScrollView android:id="@+id/formScroll" android:layout_width="match_parent" android:layout_height="wrap_content" android:scrollbars="none">
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical">
+                <TextView android:id="@+id/cardTitle" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                    android:text="Your playlist" android:textColor="?attr/zText" android:textSize="20sp" android:textStyle="bold" />
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="14dp" android:orientation="horizontal">
+                    <Button android:id="@+id/tabXtream" style="@style/ZButton" android:layout_width="0dp" android:layout_weight="1" android:text="Xtream Codes" />
+                    <Button android:id="@+id/tabM3u" style="@style/ZButton" android:layout_width="0dp" android:layout_weight="1" android:layout_marginStart="12dp" android:text="M3U Link" />
+                </LinearLayout>
+
+                <TextView style="@style/ZLabel" android:layout_marginTop="12dp" android:text="Playlist Name" />
+                <EditText android:id="@+id/name" style="@style/ZInput" android:layout_height="44dp" android:layout_marginTop="4dp" android:hint="My IPTV" android:inputType="text" />
+
+                <LinearLayout android:id="@+id/xtreamBox" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical">
+                    <TextView style="@style/ZLabel" android:layout_marginTop="10dp" android:text="Server (With Port)" />
+                    <EditText android:id="@+id/server" style="@style/ZInput" android:layout_height="44dp" android:layout_marginTop="4dp" android:hint="http://example.com:8080" android:inputType="textUri" />
+                    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
+                        <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
+                            <TextView style="@style/ZLabel" android:layout_marginTop="10dp" android:text="Username" />
+                            <EditText android:id="@+id/user" style="@style/ZInput" android:layout_height="44dp" android:layout_marginTop="4dp" android:inputType="text" />
+                        </LinearLayout>
+                        <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginStart="12dp" android:orientation="vertical">
+                            <TextView style="@style/ZLabel" android:layout_marginTop="10dp" android:text="Password" />
+                            <EditText android:id="@+id/pass" style="@style/ZInput" android:layout_height="44dp" android:layout_marginTop="4dp" android:inputType="textPassword" />
+                        </LinearLayout>
+                    </LinearLayout>
+                </LinearLayout>
+
+                <LinearLayout android:id="@+id/m3uBox" android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:orientation="vertical" android:visibility="gone">
+                    <TextView style="@style/ZLabel" android:layout_marginTop="10dp" android:text="M3U Playlist Link" />
+                    <EditText android:id="@+id/m3u" style="@style/ZInput" android:layout_height="44dp" android:layout_marginTop="4dp" android:hint="http://…/get.php?username=…&amp;password=…&amp;type=m3u_plus" android:inputType="textUri" />
+                    <TextView style="@style/ZLabel" android:layout_marginTop="10dp" android:text="TV Guide Link (Optional)" />
+                    <EditText android:id="@+id/epg" style="@style/ZInput" android:layout_height="44dp" android:layout_marginTop="4dp" android:hint="http://…/xmltv.php or .xml.gz" android:inputType="textUri" />
+                </LinearLayout>
+
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="20dp" android:orientation="horizontal">
+                    <Button android:id="@+id/save" style="@style/ZButton" android:layout_width="0dp" android:layout_height="48dp" android:layout_weight="1.4"
+                        android:background="@drawable/button_primary" android:text="Connect &amp; Load" android:textColor="#FFFFFFFF" android:textStyle="bold" />
+                    <Button android:id="@+id/restore" style="@style/ZButton" android:layout_width="0dp" android:layout_height="48dp" android:layout_weight="1"
+                        android:layout_marginStart="12dp" android:text="Restore Backup" />
+                </LinearLayout>
+            </LinearLayout>
+        </ScrollView>
+
+        <!-- step 2: TV Guide (first install only) -->
+        <LinearLayout android:id="@+id/guideBox" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:orientation="vertical" android:visibility="gone">
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:text="Choose your TV Guide" android:textColor="?attr/zText" android:textSize="20sp" android:textStyle="bold" />
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="6dp"
+                android:text="You can change this any time in Settings → TV Guide." android:textColor="?attr/zTextDim" android:textSize="14sp" />
+
+            <LinearLayout android:id="@+id/guideProvider" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="18dp"
+                android:background="@drawable/settings_row_bg" android:focusable="true" android:clickable="true" android:minHeight="74dp"
+                android:gravity="center_vertical" android:orientation="vertical" android:paddingStart="20dp" android:paddingEnd="20dp" android:paddingTop="12dp" android:paddingBottom="12dp">
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:duplicateParentState="true"
+                    android:text="My Provider" android:textColor="@color/setting_title" android:textSize="18sp" android:textStyle="bold" />
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="3dp" android:duplicateParentState="true"
+                    android:text="The guide that comes with your playlist" android:textColor="#CCFFFFFF" android:textSize="14sp" />
+            </LinearLayout>
+            <LinearLayout android:id="@+id/guideOwn" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="10dp"
+                android:background="@drawable/settings_row_bg" android:focusable="true" android:clickable="true" android:minHeight="74dp"
+                android:gravity="center_vertical" android:orientation="vertical" android:paddingStart="20dp" android:paddingEnd="20dp" android:paddingTop="12dp" android:paddingBottom="12dp">
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:duplicateParentState="true"
+                    android:text="My Own Links" android:textColor="@color/setting_title" android:textSize="18sp" android:textStyle="bold" />
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="3dp" android:duplicateParentState="true"
+                    android:text="Add your own guide link (.xml or .xml.gz)" android:textColor="#CCFFFFFF" android:textSize="14sp" />
+            </LinearLayout>
+            <LinearLayout android:id="@+id/guideCloud" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="10dp"
+                android:background="@drawable/settings_row_bg" android:focusable="true" android:clickable="true" android:minHeight="74dp"
+                android:gravity="center_vertical" android:orientation="vertical" android:paddingStart="20dp" android:paddingEnd="20dp" android:paddingTop="12dp" android:paddingBottom="12dp">
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:duplicateParentState="true"
+                    android:text="Zapp Cloud Guide" android:textColor="@color/setting_title" android:textSize="18sp" android:textStyle="bold" />
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="3dp" android:duplicateParentState="true"
+                    android:text="Ready-made in the cloud · updates in seconds · needs a key" android:textColor="#CCFFFFFF" android:textSize="14sp" />
+            </LinearLayout>
+        </LinearLayout>
+    </FrameLayout>
+</LinearLayout>

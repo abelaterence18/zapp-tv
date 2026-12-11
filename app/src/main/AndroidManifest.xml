@@ -1,0 +1,132 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- AI-SR: find the box's picture settings screen, and change the AI-SR level where the box allows it -->
+    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
+    <uses-permission android:name="android.permission.WRITE_SETTINGS" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <uses-permission
+        android:name="android.permission.WRITE_EXTERNAL_STORAGE"
+        android:maxSdkVersion="28" />
+    <uses-permission
+        android:name="android.permission.READ_EXTERNAL_STORAGE"
+        android:maxSdkVersion="32" />
+
+    <uses-feature android:name="android.software.leanback" android:required="false" />
+    <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+
+    <application
+        android:name=".App"
+        android:allowBackup="false"
+        android:fullBackupContent="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:banner="@drawable/banner_zapp2"
+        android:icon="@mipmap/ic_zapp"
+        android:roundIcon="@mipmap/ic_zapp"
+        android:logo="@drawable/banner_zapp2"
+        android:label="@string/app_name"
+        android:largeHeap="true"
+        android:networkSecurityConfig="@xml/network_security_config"
+        android:requestLegacyExternalStorage="true"
+        android:supportsRtl="false"
+        android:theme="@style/Theme.Zapp.Ocean"
+        android:usesCleartextTraffic="true">
+
+        <activity
+            android:name=".ui.SplashActivity"
+            android:exported="false"
+            android:screenOrientation="landscape" />
+
+        <!-- New launcher entry name: box launchers cache icons per entry, so this forces the new ZAPP icon/banner -->
+        <activity-alias
+            android:name=".ZappLauncher"
+            android:targetActivity=".ui.SplashActivity"
+            android:banner="@drawable/banner_zapp2"
+            android:icon="@mipmap/ic_zapp"
+            android:roundIcon="@mipmap/ic_zapp"
+            android:label="Zapp"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity android:name=".ui.AddPlaylistActivity" android:screenOrientation="landscape" android:windowSoftInputMode="adjustResize|stateHidden" />
+        <activity android:name=".ui.HomeActivity" android:screenOrientation="landscape" android:launchMode="singleTask" />
+        <activity
+            android:name=".ui.LiveActivity"
+            android:supportsPictureInPicture="false"
+            android:resizeableActivity="true"
+            android:configChanges="keyboard|keyboardHidden|navigation|screenSize|smallestScreenSize|screenLayout|orientation"
+            android:screenOrientation="landscape" />
+        <activity android:name=".ui.VodActivity" android:screenOrientation="landscape" />
+        <activity android:name=".ui.MovieDetailActivity" android:screenOrientation="landscape" />
+        <activity android:name=".ui.SeriesDetailActivity" android:screenOrientation="landscape" />
+        <activity
+            android:name=".ui.PlayerActivity"
+            android:configChanges="keyboard|keyboardHidden|navigation|screenSize|smallestScreenSize|screenLayout|orientation"
+            android:screenOrientation="landscape" />
+        <activity android:name=".ui.GuideActivity" android:screenOrientation="landscape" />
+        <activity android:name=".ui.FootballActivity" android:screenOrientation="landscape" />
+        <activity android:name=".ui.SearchActivity" android:screenOrientation="landscape" android:windowSoftInputMode="adjustResize|stateHidden" />
+        <!-- opens Zapp files (.zapp exports, .ztv backups) straight from a file manager or file-transfer app -->
+        <activity android:name=".ui.ImportActivity" android:screenOrientation="landscape" android:exported="true"
+            android:windowSoftInputMode="adjustResize|stateHidden">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:mimeType="application/octet-stream" />
+                <data android:mimeType="application/zip" />
+                <data android:mimeType="application/x-zip-compressed" />
+                <data android:mimeType="application/vnd.zapp" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="file" android:host="*" />
+                <data android:pathPattern=".*\\.zapp" />
+                <data android:pathPattern=".*\\..*\\.zapp" />
+                <data android:pathPattern=".*\\..*\\..*\\.zapp" />
+                <data android:pathPattern=".*\\.ztv" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" android:host="*" android:mimeType="*/*" android:pathPattern=".*\\.zapp" />
+            </intent-filter>
+        </activity>
+        <activity android:name=".ui.SettingsActivity" android:screenOrientation="landscape" android:windowSoftInputMode="adjustResize|stateHidden" />
+
+        <!-- background updater: playlist and TV Guide imports run in their own process -->
+        <service android:name=".sync.SyncService" android:process=":sync" android:exported="false" />
+        <!-- timed updates: wakes the box at the set times; books the times again after a restart of the box -->
+        <receiver android:name=".data.TimerReceiver" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.QUICKBOOT_POWERON" />
+            </intent-filter>
+        </receiver>
+        <receiver android:name=".backup.InstallReceiver" android:exported="false" />
+        <receiver android:name=".backup.UpdatedReceiver" android:exported="false">
+            <intent-filter><action android:name="android.intent.action.MY_PACKAGE_REPLACED" /></intent-filter>
+        </receiver>
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.files"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
+    </application>
+</manifest>
