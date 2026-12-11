@@ -61,6 +61,11 @@ object Bg {
     val cloudLane = Executors.newFixedThreadPool(1) { r ->
         Thread({ try { Process.setThreadPriority(Process.THREAD_PRIORITY_DEFAULT) } catch (_: Throwable) {}; r.run() }, "zapp-cloud").apply { isDaemon = true }
     }.asCoroutineDispatcher()
+    /** reading your own / your provider's guide files during an update: normal priority while it runs (like the
+     *  Cloud Guide save), 2 files at a time (1 on a low-end box) */
+    val guideLane = Executors.newFixedThreadPool(if (Prefs.liteMode) 1 else 2) { r ->
+        Thread({ try { Process.setThreadPriority(Process.THREAD_PRIORITY_DEFAULT) } catch (_: Throwable) {}; r.run() }, "zapp-guide").apply { isDaemon = true }
+    }.asCoroutineDispatcher()
     /** after the Cloud Guide save the database thread goes back to background priority (as before the save) */
     fun dbWritesLow() {
         if (com.zapptv.sync.SyncProc.isUpdater) dbWrites.execute { try { Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND + Process.THREAD_PRIORITY_LESS_FAVORABLE) } catch (_: Throwable) {} }

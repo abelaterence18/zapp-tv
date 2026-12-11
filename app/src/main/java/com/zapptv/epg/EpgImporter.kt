@@ -172,7 +172,7 @@ object EpgImporter {
                 val tidyDue = now - Prefs.epgLastFull > 86400_000L
                 if (!force && !anyChanged && sameSet && db.epg().hasProgrammes() && matchKey(results, meta) == Prefs.sig(0, "epgmatch")) {
                     // every guide file and every channel link is as before: nothing to do (a few seconds)
-                    if (tidyDue) { purgeChunked(now - 72 * 3600_000L); Prefs.epgLastFull = now }
+                    if (tidyDue) { purgeWanted = true; purgeInBackground(); Prefs.epgLastFull = now }
                     bump(0.9f)
                     EpgRepo.clearCache()
                     report = "Guide unchanged • download ${secs(tDl)}"
@@ -233,15 +233,20 @@ object EpgImporter {
                 val read = java.util.concurrent.atomic.AtomicLong(0)
                 readBytes = 0L; progress = 0f
                 val stats = Stats()
-                val writer = Writer(stats, progIdx, newProgIdx)
+                // the same fast lane as the Cloud Guide: normal priority for the reading and saving (only while it runs),
+                // big steps when Zapp is not on screen, many programmes per statement (BulkProgrammes)
+                val ui = try { com.zapptv.sync.UiState.read(Repo.appCtx) != com.zapptv.sync.UiState.BG } catch (_: Throwable) { false }
+                val writer = Writer(stats, progIdx, newProgIdx, batch = if (ui) 6000 else 20_000,
+                    pause = if (ui) maxOf(com.zapptv.core.Bg.breather, 40L) else 0L)
                 t = System.currentTimeMillis()
                 fastWrites(true)
+                com.zapptv.core.Bg.boostWrites = true
                 try {
                     _state.value = EpgState(true, (if (full) "Loading programmes" else "Refreshing programmes") + " (${toRead.size} guide${if (toRead.size == 1) "" else "s"})…")
                     // every guide file is read at the same time; one writer saves for all of them
                     coroutineScope {
                         toRead.map { (s, f, _) ->
-                            async(com.zapptv.core.Bg.io) {
+                            async(com.zapptv.core.Bg.guideLane) {
                                 val cnt: (Int) -> Unit = { n -> val r = read.addAndGet(n.toLong()); progress = (r.toFloat() / allBytes).coerceAtMost(1f); bump(0.35f + 0.55f * progress) }
                                 val sink = Sink(s.key + "|", needed, oldHash, newHash, progIdx, newProgIdx, now - 72 * 3600_000L, to, writer, stats)
                                 try {
@@ -257,7 +262,7 @@ object EpgImporter {
                         }.awaitAll()
                     }
                     writer.commit()
-                } finally { fastWrites(false) }
+                } finally { fastWrites(false); com.zapptv.core.Bg.boostWrites = false; com.zapptv.core.Bg.dbWritesLow() }
                 tProgs = System.currentTimeMillis() - t
                 progress = -1f
                 bump(0.92f)
@@ -271,7 +276,7 @@ object EpgImporter {
                         db.withTransaction { for (c in part) { db.epg().deleteChannel(c); newProgIdx.remove(c) } }
                         kotlinx.coroutines.delay(com.zapptv.core.Bg.breather)
                     }
-                    purgeChunked(now - 72 * 3600_000L)
+                    purgeWanted = true      // history older than 3 days: cleared after the update, in the background
                 }
                 bump(0.95f)
                 // channels with no programmes in the primary guide use the next source (only needed when the links were worked out again)
@@ -299,6 +304,7 @@ object EpgImporter {
                 _state.value = EpgState(false, if (stats.changed.get() == 0) "TV Guide is up to date" else "Guide updated: ${"%,d".format(stats.changed.get())} channels refreshed", err, System.currentTimeMillis())
                 // the guide table left from before the storage upgrade is cleared afterwards, in small steps (one time only)
                 com.zapptv.data.AppDb.dropOldGuideTables()
+                purgeInBackground()
                 Result.success(total)
             } catch (e: Exception) {
                 progress = -1f
