@@ -347,14 +347,13 @@ object EpgImporter {
             try {
                 kotlinx.coroutines.delay(15_000)
                 val t = System.currentTimeMillis() - 72 * 3600_000L
-                var a = Repo.db.epg().minStart() ?: return@launch
-                if (a < t - 30 * 86400_000L) a = t - 30 * 86400_000L - 1   // (older than a month: none in a normal guide)
-                if (a == t - 30 * 86400_000L - 1) lock.withLock { Repo.db.epg().deleteStartBetween(Long.MIN_VALUE, a) }
-                while (a < t) {
-                    val b = minOf(t, a + 3600_000L)
-                    lock.withLock { com.zapptv.core.Bg.lowPriority(); Repo.db.epg().deleteStartBetween(a, b) }
-                    a = b
-                    kotlinx.coroutines.delay(maxOf(150L, com.zapptv.core.Bg.breather * 2))
+                // a few hundred programmes per step: each step is over in a moment, so Zapp's own screens (which wait for
+                // the database while a step runs) never notice it – opening a folder stays instant
+                while (true) {
+                    val n = lock.withLock { com.zapptv.core.Bg.lowPriority(); Repo.db.epg().deleteOlderThan(t, 800) }
+                    if (n < 800) break
+                    val ui = try { com.zapptv.sync.UiState.read(Repo.appCtx) != com.zapptv.sync.UiState.BG } catch (_: Throwable) { false }
+                    kotlinx.coroutines.delay(if (ui) 350L else 20L)
                 }
                 purgeDone()
             } catch (e: Exception) {

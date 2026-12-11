@@ -174,6 +174,7 @@ interface EpgDao {
     @Query("DELETE FROM epg_programme WHERE channelId = :c AND start IN (:starts)") suspend fun deleteStarts(c: String, starts: List<Long>)
     @Query("SELECT MIN(start) FROM epg_programme") suspend fun minStart(): Long?
     @Query("DELETE FROM epg_programme WHERE start >= :a AND start < :b") suspend fun deleteStartBetween(a: Long, b: Long)
+    @Query("DELETE FROM epg_programme WHERE rowid IN (SELECT rowid FROM epg_programme WHERE start < :t LIMIT :n)") suspend fun deleteOlderThan(t: Long, n: Int): Int
     @Query("SELECT * FROM epg_channel") suspend fun allChannels(): List<EpgChannel>
     @Query("SELECT id FROM epg_channel") suspend fun allChannelIds(): List<String>
     @Query("SELECT COUNT(*) FROM epg_channel") suspend fun channelCount(): Int

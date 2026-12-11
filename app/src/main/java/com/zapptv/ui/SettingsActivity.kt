@@ -433,7 +433,8 @@ class SettingsActivity : BaseActivity() {
             SItem("Subtitle Position", { SubStyle.POSITIONS[Prefs.subsPosition] }) {
                 Dialogs.choose(this, "Subtitle position", SubStyle.POSITIONS, Prefs.subsPosition) { Prefs.subsPosition = it; refresh() }
             },
-            SItem("OpenSubtitles API Key", { if (Prefs.osApiKey.isEmpty()) "Not Set" else "Set" }, { "Needed for downloaded subtitles. Free at opensubtitles.com → API consumers." }) {
+            SItem("OpenSubtitles API Key", { if (Prefs.osApiKey.isEmpty()) "Not Set" else "Active" }, { "Needed for downloaded subtitles. Free at opensubtitles.com → API consumers." },
+                lit = { Prefs.osApiKey.isNotEmpty() }, good = true) {
                 Dialogs.input(this, "OpenSubtitles API key", Prefs.osApiKey) { Prefs.osApiKey = it.trim(); refresh() }
             },
             SItem("OpenSubtitles Username", { Prefs.osUser.ifEmpty { "Not Set" } }, { "Optional – raises the daily download limit." }) {

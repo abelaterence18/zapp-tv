@@ -631,7 +631,7 @@ class LiveActivity : BaseActivity() {
         arrivalPos = -1
         // the previous folder's channels never pass for this one's: if the new list takes a moment, the old one fades out
         root.removeCallbacks(dimList); root.removeCallbacks(undimList)
-        root.postDelayed(dimList, 140); root.postDelayed(undimList, 2500)
+        root.postDelayed(dimList, 140); root.postDelayed(undimList, 8000)
         val pid = pl.id
         val dao = Repo.db.live()
         val watching = if (id == playCat) playing else null
