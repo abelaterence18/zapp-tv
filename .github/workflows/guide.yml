@@ -1,10 +1,13 @@
 name: Cloud Guide
 
-# Builds the Zapp Cloud Guide a few times a day (times in UTC: 05:35, 11:35, 17:35, 23:35 Malta in winter).
-# A run where neither the playlist nor any guide changed ends in about a minute without publishing.
+# Builds the Zapp Cloud Guide four times a day (UTC 05:35, 11:35, 17:35, 23:35 = 06:35 … Malta in winter), each with a
+# second run about 2 hours later in case GitHub dropped the first (it does at busy times; on 10 Dec only 2 of 4 ran).
+# Any run where neither the playlist nor any guide changed ends without publishing.
+# The 05:35 run picks up the next day's programmes, which the sources add during the night.
 on:
   schedule:
-    - cron: '35 4,10,16,22 * * *'
+    - cron: '35 5,11,17,23 * * *'
+    - cron: '40 1,7,13,19 * * *'
   workflow_dispatch:
     inputs:
       force:

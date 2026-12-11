@@ -542,6 +542,17 @@ def main():
     aes, feed_id = key_material(code)
     STATE.mkdir(parents=True, exist_ok=True)
     OUT.mkdir(parents=True, exist_ok=True)
+    # timed runs come in pairs about 2 hours apart (GitHub sometimes drops a timed run); a timed run that starts
+    # less than ~2 hours after a published guide (a late first run, say) is not needed
+    if os.environ.get("GITHUB_EVENT_NAME") == "schedule" and not force and (STATE / "last.json").exists():
+        try:
+            made = json.loads((STATE / "last.json").read_text()).get("created", 0)
+            if made and time.time() - made < 110 * 60:
+                log(f"a guide was published {int((time.time() - made) / 60)} min ago – this timed run is not needed")
+                summary("Skipped: a guide was published less than 2 hours ago.")
+                return
+        except Exception:
+            pass
     dl_file = STATE / "downloads.json"
     dl = json.loads(dl_file.read_text()) if dl_file.exists() else {}
     report = {"started": int(T0), "test": test, "errors": []}
@@ -730,14 +741,14 @@ def main():
     # 8. remember for next time (only after a successful publish)
     hist_file.write_bytes(pickle.dumps((hist + [cur])[-HISTORY:], protocol=5))
     prev_file.unlink(missing_ok=True)
-    (STATE / "last.json").write_text(json.dumps({"sig": sig_now, "version": version, "feed": feed_id, "covered": covered}))
+    (STATE / "last.json").write_text(json.dumps({"sig": sig_now, "version": version, "feed": feed_id, "covered": covered, "created": int(time.time())}))
     summary(f"Version **{version}** published · guide for **{covered:,} of {len(chans):,}** channels "
             f"({manifest['coverage']}%) · {total_progs:,} programmes · full {files['full']['size'] / 1e6:.1f} MB"
             + (f" · changes {files['delta']['size'] / 1e6:.1f} MB" if files.get("delta") else "") + f" · {int(time.time() - T0)} s")
     log("done")
 
 
-HISTORY = 8   # changes files are made from each of the last 8 versions
+HISTORY = 10  # changes files are made from each of the last 10 versions
 
 
 def h64(*parts):

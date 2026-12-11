@@ -263,6 +263,7 @@ class HomeActivity : BaseActivity() {
 
     override fun onStart() {
         super.onStart()
+        freshenCloudGuide()
         if (pendingAutoLive) return       // the app is reopening straight on the last channel
         launchingLive = false
         // a heavy picture (4K, 50/60 fps) is shown through the box's own video layer, everything else on the rounded card
@@ -281,6 +282,28 @@ class HomeActivity : BaseActivity() {
         startPreview()
         status.removeCallbacks(previewGuard)
         if (!lite && !surfacePreview) status.postDelayed(previewGuard, 1500)
+    }
+
+    /**
+     * Cloud Guide: opening Zapp more than 3 hours after the last guide check fetches the newest guide in the background
+     * (a few seconds: only the changes). The sources add the next day's programmes during the night, so a guide from
+     * yesterday afternoon would otherwise run out the next morning until the automatic update at its set time.
+     */
+    private fun freshenCloudGuide() {
+        if (Prefs.epgMode != Prefs.GUIDE_CLOUD || !com.zapptv.epg.CloudGuide.validKey(Prefs.cloudKey)) return
+        val now = System.currentTimeMillis()
+        val lastCheck = Prefs.sig(0, "openGuideCheck").toLongOrNull() ?: 0L
+        if (now - maxOf(Prefs.epgLastUpdated, lastCheck) < 3 * 3600_000L) return
+        if (com.zapptv.sync.Updates.running) return
+        Prefs.setSig(0, "openGuideCheck", now.toString())
+        val app = applicationContext
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO).launch {
+            try {
+                kotlinx.coroutines.delay(4_000)   // let Home and the preview start first
+                if (Repo.db.playlists().all().isNotEmpty())
+                    com.zapptv.sync.Updates.run(app, playlist = 0L, guide = true, follow = true)
+            } catch (_: Exception) {}
+        }
     }
 
     override fun onStop() {
