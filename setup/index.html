@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src https://ntfy.sh; base-uri 'none'; form-action 'none'; frame-ancestors 'none'">
+<meta name="theme-color" content="#0b1530">
+<title>Zapp · Set up your TV</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+  <header>
+    <div class="logo">ZAPP<span>⚡</span></div>
+    <p class="lead" id="lead">Set up your TV from your phone</p>
+  </header>
+
+  <section id="noCode" class="card hidden">
+    <h2>Scan the code on your TV</h2>
+    <p class="dim">Open Zapp on your TV, choose <b>Set up with phone</b> and scan the QR code with your phone's camera. This page only works from that code.</p>
+  </section>
+
+  <form id="form" class="hidden" autocomplete="off" novalidate>
+    <section class="card">
+      <h2>Your playlist</h2>
+      <div class="tabs" role="tablist">
+        <button type="button" class="tab on" data-t="x" role="tab">Xtream Codes</button>
+        <button type="button" class="tab" data-t="m" role="tab">M3U Link</button>
+      </div>
+
+      <label>Playlist name <input id="n" maxlength="60" placeholder="My IPTV" autocapitalize="words"></label>
+
+      <div id="xBox">
+        <label>Server (with port) <input id="s" inputmode="url" maxlength="300" placeholder="http://example.com:8080" autocapitalize="none" spellcheck="false"></label>
+        <label>Username <input id="u" maxlength="200" autocapitalize="none" spellcheck="false"></label>
+        <label>Password
+          <span class="pw"><input id="p" type="password" maxlength="200" autocapitalize="none" spellcheck="false"><button type="button" id="eye" aria-label="Show password">Show</button></span>
+        </label>
+      </div>
+
+      <div id="mBox" class="hidden">
+        <label>M3U playlist link <input id="m" inputmode="url" maxlength="1500" placeholder="http://…/get.php?username=…&amp;type=m3u_plus" autocapitalize="none" spellcheck="false"></label>
+        <label>Its TV Guide link <span class="opt">optional</span> <input id="e" inputmode="url" maxlength="1500" placeholder="http://…/xmltv.php or .xml.gz" autocapitalize="none" spellcheck="false"></label>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2 id="gTitle">TV Guide</h2>
+      <p class="dim" id="gSub"></p>
+      <div id="choices" class="choices"></div>
+      <label id="keyBox" class="hidden">Zapp Cloud Guide key <input id="k" maxlength="40" placeholder="ZAPP-XXXXX-XXXXX-XXXXX-XXXXX" autocapitalize="characters" spellcheck="false"></label>
+      <label id="linkBox" class="hidden">Guide link <input id="l" inputmode="url" maxlength="1500" placeholder="https://…/guide.xml.gz" autocapitalize="none" spellcheck="false"></label>
+    </section>
+
+    <p id="err" class="err" role="alert"></p>
+    <button id="send" class="primary" type="submit">Send to my TV</button>
+    <p class="safe">🔒 Locked on this phone with a key only your TV has. Nobody else can read it, and it works once.</p>
+  </form>
+
+  <section id="done" class="card hidden">
+    <div class="tick">✓</div>
+    <h2>Sent to your TV</h2>
+    <p class="dim">Look at your TV and press <b>OK</b> to add the playlist. You can close this page.</p>
+  </section>
+</main>
+<script src="app.js"></script>
+</body>
+</html>
