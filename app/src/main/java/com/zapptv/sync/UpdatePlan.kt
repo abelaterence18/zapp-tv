@@ -96,6 +96,7 @@ object UpdatePlan {
         pids = list.map { it.id }; withGuide = guide; best = 0f
         Importer.resetProgress(pids); EpgImporter.overall = 0f
         val t0 = System.currentTimeMillis()
+        val a0 = com.zapptv.core.Awake.now()          // durations: awake time only (a sleeping box does not count)
         _state.value = PlanState(true, 0f, _state.value.finishedAt, "", t0)
         val errs = StringBuffer()
         var tPl = 0L
@@ -106,11 +107,11 @@ object UpdatePlan {
                 try {
                     // the guide downloads while the playlists load (it is read once they are in)
                     val g = if (guide && list.isNotEmpty()) async { EpgImporter.prefetchLocal(ctx) } else null
-                    val tp = System.currentTimeMillis()
+                    val tp = com.zapptv.core.Awake.now()
                     list.map { p ->
                         async { Importer.refreshLocal(ctx, p.id).exceptionOrNull()?.let { errs.append(p.name).append(": ").append(it.message).append('\n') } }
                     }.awaitAll()
-                    tPl = System.currentTimeMillis() - tp
+                    tPl = com.zapptv.core.Awake.now() - tp
                     g?.await()
                     if (guide) EpgImporter.importAllLocal(ctx, force).exceptionOrNull()?.let { errs.append("TV Guide: ").append(it.message).append('\n') }
                 } finally { ticker.cancel() }
@@ -120,8 +121,11 @@ object UpdatePlan {
             errs.append(e.message ?: "Update failed")
         } finally {
             val end = System.currentTimeMillis()
+            val work = com.zapptv.core.Awake.now() - a0
+            val asleep = (end - t0) - work
             val rep = buildString {
-                append("Total ").append(EpgImporter.secs(end - t0))
+                append("Total ").append(EpgImporter.secs(work))
+                if (asleep > 60_000) append(" (box asleep ").append(EpgImporter.secs(asleep)).append(", not counted)")
                 if (list.isNotEmpty()) append(" • Playlists ").append(EpgImporter.secs(tPl))
                 if (guide && EpgImporter.report.isNotEmpty()) append("\n").append(EpgImporter.report)
             }

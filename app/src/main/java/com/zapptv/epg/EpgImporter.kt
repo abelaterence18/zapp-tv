@@ -110,7 +110,7 @@ object EpgImporter {
             Prefs.setSig(0, "cloudpids", "")
             return importAllInner(ctx, force)
         }
-        val t0 = System.currentTimeMillis()
+        val t0 = com.zapptv.core.Awake.now()
         var covered: Set<Long> = emptySet()
         var kept: String? = null
         try {
@@ -120,7 +120,7 @@ object EpgImporter {
             EpgRepo.clearCache()
             Prefs.epgLastUpdated = System.currentTimeMillis()
             val st = CloudGuide.status(ctx)
-            report = "Cloud Guide ${st?.mode ?: ""} ${st?.version ?: ""} • ${secs(System.currentTimeMillis() - t0)}" +
+            report = "Cloud Guide ${st?.mode ?: ""} ${st?.version ?: ""} • ${secs(com.zapptv.core.Awake.now() - t0)}" +
                 (if ((st?.bytes ?: 0) > 0) " • ${"%.1f".format(st!!.bytes / 1e6)} MB" else "") +
                 (if (CloudGuide.lastSteps.isNotEmpty()) " (${CloudGuide.lastSteps})" else "")
         } catch (e: Exception) {

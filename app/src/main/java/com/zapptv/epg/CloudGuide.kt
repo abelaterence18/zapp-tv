@@ -122,7 +122,7 @@ object CloudGuide {
      */
     suspend fun update(ctx: Context, force: Boolean, onProgress: (Float, String) -> Unit): Set<Long> {
         val code = Prefs.cloudKey
-        val t0 = System.currentTimeMillis()
+        val t0 = com.zapptv.core.Awake.now()
         val (aes, feed) = material(code)
         val st = loadState(ctx)
         val keyTag = hex(sha256(normKey(code).toByteArray())).take(12)
@@ -158,7 +158,7 @@ object CloudGuide {
                 onProgress(0.05f, if (useDelta) "Downloading the guide changes…" else "Downloading the guide…")
                 download(feed, name, spec.getLong("size"), spec.getString("sha256"), tmp) { f -> onProgress(0.05f + 0.25f * f, if (useDelta) "Downloading the guide changes…" else "Downloading the guide…") }
                 bytes = tmp.length()
-                val tDl = System.currentTimeMillis()
+                val tDl = com.zapptv.core.Awake.now()
                 onProgress(0.3f, "Saving the guide…")
                 try { mine = apply(ctx, tmp, aes, feed, name, useDelta, have, pls.map { it.id }.toSet(), sameServer, wipeOld) { f -> onProgress(0.3f + 0.65f * f, "Saving the guide…") } }
                 finally { tmp.delete() }
@@ -290,11 +290,11 @@ object CloudGuide {
     private suspend fun applyInner(ctx: Context, f: File, aes: ByteArray, feed: String, name: String, delta: Boolean, base: String,
                               pids: Set<Long>, sameServer: Set<Long>, wipeOld: Boolean, onFrac: (Float) -> Unit): Set<Long> {
         val db = Repo.db
-        val tStart = System.currentTimeMillis()
+        val tStart = com.zapptv.core.Awake.now()
         // first full guide on this box: the old guide is removed BEFORE saving (writing into a smaller table is much faster)
         var tOld = 0L
         if (!delta && wipeOld) {
-            val t = System.currentTimeMillis()
+            val t = com.zapptv.core.Awake.now()
             var gone = 0
             while (true) {
                 val n = deleteNonCloudStep(db)
@@ -303,7 +303,7 @@ object CloudGuide {
                 kotlinx.coroutines.delay(minOf(com.zapptv.core.Bg.breather, 30L))
             }
             if (gone > 0) File(ctx.filesDir, "epgcache").listFiles()?.forEach { if (it.name == "progidx.bin" || it.name == "chanhash.bin") it.delete() }
-            tOld = System.currentTimeMillis() - t
+            tOld = com.zapptv.core.Awake.now() - t
         }
         val now = System.currentTimeMillis()
         // everything in the file is saved (the cloud keeps it to a few days): "changes" files build on exactly that
@@ -349,13 +349,13 @@ object CloudGuide {
                 ups.clear(); dels.clear(); pendingDels = 0
                 nRows += u.size + d.values.sumOf { it.size }
                 inflight = async(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
-                    val t0 = System.currentTimeMillis()
+                    val t0 = com.zapptv.core.Awake.now()
                     db.withTransaction {
                         com.zapptv.core.Bg.normalPriority()
                         for ((c, l) in d) for (part in l.chunked(400)) db.epg().deleteStarts(c, part)
                         if (u.isNotEmpty()) com.zapptv.data.BulkProgrammes.insert(u)
                     }
-                    tDb += System.currentTimeMillis() - t0
+                    tDb += com.zapptv.core.Awake.now() - t0
                     kotlinx.coroutines.delay(shortPause())
                 }
             }
@@ -387,11 +387,11 @@ object CloudGuide {
             if (delta) { flushDelta(true); awaitSaved() } else { flushChannel(); writer.commit() }
         } }
         mapTmp.renameTo(mapFile(ctx))
-        val tSave = System.currentTimeMillis()
+        val tSave = com.zapptv.core.Awake.now()
         onFrac(0.98f)
         // the channel links
         val covered = linkAll(ctx, pids, sameServer)
-        val tLink = System.currentTimeMillis()
+        val tLink = com.zapptv.core.Awake.now()
         // guide channels no longer in the cloud guide go (a full file lists all of them)
         if (!delta && !wipeOld && covered.size == db.playlists().all().size) {
             // the cloud guide turned out to cover everything: the old guide still stored is removed now (one time only)
@@ -418,7 +418,7 @@ object CloudGuide {
         // minutes on a slow box that you no longer wait for – and days of them on a box that was off for a while)
         EpgImporter.purgeWanted = true
         Prefs.epgLastSources = "cloud"
-        val end = System.currentTimeMillis()
+        val end = com.zapptv.core.Awake.now()
         lastSteps = (if (tOld > 500) "old guide removed ${EpgImporter.secs(tOld)}, " else "") +
             "save ${EpgImporter.secs(tSave - tStart - tOld)}" +
             (if (delta && nRows > 0) " (${"%,d".format(nRows)} changes, writing ${EpgImporter.secs(tDb)})" else "") + ", links ${EpgImporter.secs(tLink - tSave)}, tidy ${EpgImporter.secs(end - tLink)}"
