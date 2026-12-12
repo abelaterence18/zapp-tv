@@ -93,7 +93,9 @@ object PlayerHub {
         val renderers = (if (Prefs.safeVideoSwitch) SafeRenderersFactory(app) else DefaultRenderersFactory(app))
             .setEnableDecoderFallback(true)
             .setMediaCodecSelector(selector)
-            .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
+            // the box's own decoders first (hardware, passthrough to a soundbar); FFmpeg only for what the box cannot
+            // decode – e.g. Dolby AC3 / E-AC3 or DTS sound on a box without a licence for it: no more silent channels
+            .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
 
         // Automatic: the buffer follows your real internet speed (measured on playlist / guide downloads):
         // a fast line starts channels quicker, a slower one gets a deeper cushion against stutter
@@ -324,7 +326,12 @@ object PlayerHub {
     private fun hasVideo(p: ExoPlayer) = try { p.currentTracks.isTypeSelected(C.TRACK_TYPE_VIDEO) } catch (_: Exception) { false }
 
     private val listener = object : Player.Listener {
-        override fun onRenderedFirstFrame() { frameSeen = true; onFrame?.invoke() }
+        override fun onRenderedFirstFrame() {
+            frameSeen = true
+            val t = tuneAt
+            if (t > 0) { tuneAt = 0; ZapStats.add(android.os.SystemClock.elapsedRealtime() - t) }
+            onFrame?.invoke()
+        }
 
         override fun onPlaybackStateChanged(state: Int) {
             when (state) {
@@ -636,6 +643,8 @@ object PlayerHub {
         }
     }
 
+    @Volatile private var tuneAt = 0L
+
     /** logo of the live channel playing (shown on the Home card while the picture comes back) */
     @Volatile var currentLogo = ""
     /** black looks in a row before the stream is re-opened (2 while the Home card is covered: quicker, and hidden) */
@@ -650,6 +659,7 @@ object PlayerHub {
         }
         val item = MediaItem.Builder().setUri(Uri.parse(url)).setMimeType(mimeFor(url)).setMediaId(url).build()
         if (current?.mediaId != url) resetCushion()
+        tuneAt = android.os.SystemClock.elapsedRealtime()      // channel start time: until its first picture
         start(item, true, title, 0)
     }
 

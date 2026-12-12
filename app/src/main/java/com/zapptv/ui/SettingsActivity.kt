@@ -489,7 +489,9 @@ class SettingsActivity : BaseActivity() {
                 val crash = if (f.exists()) f.readText().take(3000) else "No errors recorded."
                 val b = androidx.appcompat.app.AlertDialog.Builder(this).setTitle(if (f.exists()) "Last error" else "Diagnostics")
                     .setMessage(crash + (if (u.isNotEmpty()) "\n\n— Last update —\n$u" else "") +
-                        "\n\n— Zapp Cloud Guide —\n" + com.zapptv.epg.CloudGuide.statusLine(this))
+                        "\n\n— Zapp Cloud Guide —\n" + com.zapptv.epg.CloudGuide.statusLine(this) +
+                        "\n\n— Channel start —\n" + com.zapptv.player.ZapStats.line() +
+                        "\n\n— Sound —\n" + soundLine())
                     .setPositiveButton("Close", null)
                 if (f.exists()) b.setNegativeButton("Clear") { _, _ -> f.delete(); refresh() }
                 b.show()
@@ -628,6 +630,13 @@ class SettingsActivity : BaseActivity() {
             refresh(); askEpgUpdate()
         }
     }
+
+    /** whether the FFmpeg sound safety net is loaded on this box */
+    private fun soundLine(): String = try {
+        if (androidx.media3.decoder.ffmpeg.FfmpegLibrary.isAvailable())
+            "Dolby / DTS safety net ready (FFmpeg ${androidx.media3.decoder.ffmpeg.FfmpegLibrary.getVersion() ?: ""})".replace(" )", ")")
+        else "Box decoders only (safety net not available on this box)"
+    } catch (_: Throwable) { "Box decoders only" }
 
     private fun playlistMenu(p: com.zapptv.data.Playlist) {
         Dialogs.choose(this, p.name, listOf("Use this playlist", "Update now", "Edit login",

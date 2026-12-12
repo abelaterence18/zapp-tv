@@ -16,6 +16,8 @@ android {
     defaultConfig {
         applicationId = "com.zapptv"
         minSdk = 21
+        // TV boxes are ARM: the FFmpeg sound decoder is packed for these only (keeps the app small)
+        ndk { abiFilters += listOf("armeabi-v7a", "arm64-v8a") }
         targetSdk = 35
         versionCode = vCode
         versionName = vName
@@ -80,6 +82,8 @@ dependencies {
     implementation("androidx.media3:media3-exoplayer-dash:1.5.1")
     implementation("androidx.media3:media3-ui:1.5.1")
     implementation("androidx.media3:media3-datasource-okhttp:1.5.1")
+    // sound safety net: FFmpeg decodes the audio a box cannot (Dolby AC3 / E-AC3, DTS, MP2 …); used only then
+    implementation("org.jellyfin.media3:media3-ffmpeg-decoder:1.5.0+1")
 
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     // QR code for "Set up with phone" (encoder only, pure Java)
