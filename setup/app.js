@@ -12,14 +12,14 @@
   var ok = parts.length === 4 && parts[0] === '1' && /^zapp[a-z2-7]{26}$/.test(parts[1]) && /^[A-Za-z0-9_-]{43}$/.test(parts[2]) && /^[fa]$/.test(parts[3]);
   if (!ok || !window.crypto || !crypto.subtle) { $('noCode').classList.remove('hidden'); return; }
   var topic = parts[1], keyB64 = parts[2], first = parts[3] === 'f';
-  var type = 'x', guide = first ? 'provider' : 'same';
+  var type = 'x', guide = 'provider';
 
   function b64uDec(s) { s = s.replace(/-/g, '+').replace(/_/g, '/'); while (s.length % 4) s += '='; var b = atob(s), a = new Uint8Array(b.length); for (var i = 0; i < b.length; i++) a[i] = b.charCodeAt(i); return a; }
   function b64uEnc(a) { var s = ''; for (var i = 0; i < a.length; i++) s += String.fromCharCode(a[i]); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); }
   var keyBytes = b64uDec(keyB64);
 
   $('form').classList.remove('hidden');
-  if (!first) $('head').textContent = 'Add A Playlist';
+  if (!first) $('head').textContent = 'Add a Playlist';
 
   // ---- playlist type
   Array.prototype.forEach.call(document.querySelectorAll('.seg:not(.three) button'), function (t) {
@@ -33,14 +33,11 @@
   $('eye').addEventListener('click', function () { var p = $('p'); var show = p.type === 'password'; p.type = show ? 'text' : 'password'; this.classList.toggle('on', show); });
 
   // ---- TV Guide (a new TV: where the guide comes from; a further playlist: its own guide)
-  var choices = first ? [
-    ['provider', 'Provider', 'Supplied with your playlist'],
-    ['cloud', 'Zapp Cloud', 'Updates in seconds · needs your key'],
-    ['own', 'Custom URL', 'Your own XMLTV link']
-  ] : [
-    ['same', 'Same As TV', 'Uses your current TV Guide'],
-    ['provider', 'Provider', 'Supplied with this playlist'],
-    ['link', 'Custom URL', 'An XMLTV link for this playlist']
+  // the same three choices everywhere: the playlist's provider, a custom link, or the Zapp Cloud Guide
+  var choices = [
+    ['provider', 'Provider', first ? 'Supplied with your playlist' : 'Supplied with this playlist'],
+    ['own', 'Custom URL', 'Your own XMLTV guide link'],
+    ['cloud', 'Zapp Cloud', first ? 'Updates in seconds · needs your key' : 'Your Zapp Cloud Guide']
   ];
   $('gTitle').textContent = first ? 'TV Guide' : 'TV Guide For This Playlist';
   function pick(id) {
@@ -48,7 +45,9 @@
     choices.forEach(function (c) { if (c[0] === id) $('gHint').textContent = c[2]; });
     Array.prototype.forEach.call(document.querySelectorAll('#choices button'), function (o) { o.classList.toggle('on', o.getAttribute('data-g') === id); o.setAttribute('aria-checked', o.getAttribute('data-g') === id); });
     $('keyBox').classList.toggle('hidden', id !== 'cloud');
-    $('linkBox').classList.toggle('hidden', id !== 'own' && id !== 'link');
+    $('linkBox').classList.toggle('hidden', id !== 'own');
+    $('keyLbl').textContent = first ? 'Cloud Guide Key' : 'Cloud Guide Key';
+    $('keyOpt').classList.toggle('hidden', first);
   }
   choices.forEach(function (c) {
     var b = document.createElement('button');
@@ -78,10 +77,13 @@
     d.g = guide;
     if (guide === 'cloud') {
       var k = val('k').toUpperCase().replace(/[^A-Z0-9]/g, '');
-      if (!/^ZAPP[A-Z0-9]{20}$/.test(k)) return err('Enter the full Cloud Guide key: ZAPP and 4 groups of 5.');
-      d.k = val('k').toUpperCase();
+      // a TV that already has a playlist usually has the key already: then it may stay empty
+      if (k || first) {
+        if (!/^ZAPP[A-Z0-9]{20}$/.test(k)) return err('Enter the full Cloud Guide key: ZAPP and 4 groups of 5.');
+        d.k = val('k').toUpperCase();
+      }
     }
-    if (guide === 'own' || guide === 'link') {
+    if (guide === 'own') {
       if (!isLink(val('l'))) return err('Enter a valid guide URL starting with http:// or https://');
       d.l = val('l');
     }

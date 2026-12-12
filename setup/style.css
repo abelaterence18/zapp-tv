@@ -51,3 +51,4 @@ input:focus{border-color:var(--acc);box-shadow:0 0 0 3px rgba(59,124,255,.22)}
 .ok svg{width:34px;height:34px;fill:#fff}
 .hidden{display:none!important}
 @media (max-height:640px){h1{font-size:21px;margin-bottom:8px}.top{margin-bottom:6px}input{height:40px}.cta{height:48px}.guide{margin-top:12px}}
+.kl{font-weight:600}
