@@ -90,7 +90,7 @@ class AddPlaylistActivity : BaseActivity() {
         // step 2 cards. A new box: My Provider / My Own Links / Zapp Cloud Guide.
         // A further playlist: Same as my other playlists / One particular guide link / This playlist's own guide.
         findViewById<android.view.View>(R.id.guideProvider).setOnClickListener {
-            if (extraPlaylist) finishPlaylistGuide(com.zapptv.epg.PlaylistGuide.FOLLOW) else finishWithGuide(Prefs.GUIDE_PROVIDER)
+            if (extraPlaylist) finishPlaylistGuide(com.zapptv.epg.PlaylistGuide.PROVIDER) else finishWithGuide(Prefs.GUIDE_PROVIDER)
         }
         findViewById<android.view.View>(R.id.guideOwn).setOnClickListener {
             Dialogs.input(this, if (extraPlaylist) "Guide link for this playlist" else "Your TV Guide link", "", hint = "https://…/guide.xml.gz") { link ->
@@ -100,9 +100,11 @@ class AddPlaylistActivity : BaseActivity() {
             }
         }
         findViewById<android.view.View>(R.id.guideCloud).setOnClickListener {
-            if (extraPlaylist) { finishPlaylistGuide(com.zapptv.epg.PlaylistGuide.PROVIDER); return@setOnClickListener }
+            // a further playlist on the Zapp Cloud Guide: no new key needed when the box already has one
+            if (extraPlaylist && com.zapptv.epg.CloudGuide.validKey(Prefs.cloudKey)) { finishPlaylistCloud(""); return@setOnClickListener }
             Dialogs.input(this, "Zapp Cloud Guide key", "", hint = "ZAPP-XXXXX-XXXXX-XXXXX-XXXXX") { k ->
                 if (!com.zapptv.epg.CloudGuide.validKey(k)) { toast("That key is not complete – it has 4 groups of 5 after ZAPP"); return@input }
+                if (extraPlaylist) { finishPlaylistCloud(k); return@input }
                 Prefs.cloudKey = k.trim().uppercase()
                 finishWithGuide(Prefs.GUIDE_CLOUD)
             }
@@ -171,12 +173,13 @@ class AddPlaylistActivity : BaseActivity() {
         if (extraPlaylist) {
             findViewById<TextView>(R.id.gTitle).text = "TV Guide For This Playlist"
             findViewById<TextView>(R.id.gSub).text = "Your other playlists keep their guide. You can change this later in Settings → Playlists."
-            findViewById<TextView>(R.id.gProvT).text = "Same As My Other Playlists"
-            findViewById<TextView>(R.id.gProvS).text = "Uses your TV Guide setting: ${com.zapptv.epg.PlaylistGuide.boxSetting()}"
-            findViewById<TextView>(R.id.gOwnT).text = "Custom Guide URL"
+            findViewById<TextView>(R.id.gProvT).text = "Provider"
+            findViewById<TextView>(R.id.gProvS).text = "The guide that comes with this playlist's login"
+            findViewById<TextView>(R.id.gOwnT).text = "Custom URL"
             findViewById<TextView>(R.id.gOwnS).text = "An XMLTV link just for this playlist (.xml or .xml.gz)"
-            findViewById<TextView>(R.id.gCloudT).text = "This Playlist's Provider"
-            findViewById<TextView>(R.id.gCloudS).text = "The guide that comes with this playlist's login"
+            findViewById<TextView>(R.id.gCloudT).text = "Zapp Cloud Guide"
+            findViewById<TextView>(R.id.gCloudS).text = if (com.zapptv.epg.CloudGuide.validKey(Prefs.cloudKey)) "Your Zapp Cloud Guide · key already on this TV"
+                else "Ready-made in the cloud · updates in seconds · needs a key"
         }
         findViewById<android.view.View>(R.id.formScroll).show(false)
         findViewById<android.view.View>(R.id.guideBox).show(true)
@@ -203,6 +206,16 @@ class AddPlaylistActivity : BaseActivity() {
         goHome()
     }
 
+    /**
+     * A further playlist on the Zapp Cloud Guide: it follows the box's TV Guide setting, which becomes the Cloud Guide
+     * (the cloud covers every playlist of your provider; one from elsewhere keeps its guide from your other sources).
+     */
+    private fun finishPlaylistCloud(key: String) {
+        if (key.isNotBlank()) Prefs.cloudKey = key.trim().uppercase()
+        Prefs.epgMode = Prefs.GUIDE_CLOUD
+        finishPlaylistGuide(com.zapptv.epg.PlaylistGuide.FOLLOW)
+    }
+
     private fun addOwnLink(u: String) {
         val l = com.zapptv.epg.EpgSources.list().filter { it.type != com.zapptv.epg.EpgSources.URL || it.value != u }.toMutableList()
         l.add(com.zapptv.epg.EpgSources.Entry(com.zapptv.epg.EpgSources.URL, u))
@@ -215,7 +228,12 @@ class AddPlaylistActivity : BaseActivity() {
             when (d.guide) {
                 "same" -> finishPlaylistGuide(com.zapptv.epg.PlaylistGuide.FOLLOW)
                 "provider" -> finishPlaylistGuide(com.zapptv.epg.PlaylistGuide.PROVIDER)
-                "link" -> if (d.link.startsWith("http")) finishPlaylistGuide(com.zapptv.epg.PlaylistGuide.link(d.link)) else return false
+                "own", "link" -> if (d.link.startsWith("http")) finishPlaylistGuide(com.zapptv.epg.PlaylistGuide.link(d.link)) else return false
+                "cloud" -> when {
+                    com.zapptv.epg.CloudGuide.validKey(d.cloudKey) -> finishPlaylistCloud(d.cloudKey)
+                    com.zapptv.epg.CloudGuide.validKey(Prefs.cloudKey) -> finishPlaylistCloud("")
+                    else -> return false        // no key anywhere: step 2 asks for it
+                }
                 else -> return false
             }
             return true
@@ -268,10 +286,10 @@ class AddPlaylistActivity : BaseActivity() {
         val host = try { java.net.URI(if (d.xtream) d.server else d.m3u).host.orEmpty() } catch (_: Exception) { "" }
         val what = if (d.xtream) "Xtream Codes  ·  $host\nUsername:  ${d.user}" else "M3U URL  ·  $host"
         val guide = when (d.guide) {
-            "provider" -> if (extraPlaylist) "This Playlist's Provider" else "Provider Guide"
+            "provider" -> "Provider"
             "cloud" -> "Zapp Cloud Guide"
-            "own" -> "Custom Guide URL"
-            "link" -> "Custom Guide URL"
+            "own" -> "Custom URL"
+            "link" -> "Custom URL"
             else -> "Same As My Other Playlists"
         }
         AlertDialog.Builder(this)
