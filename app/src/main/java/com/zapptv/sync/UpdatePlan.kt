@@ -66,6 +66,7 @@ object UpdatePlan {
     }
 
     @Volatile private var runJob: kotlinx.coroutines.Job? = null
+    private val tuneScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO)
 
     /**
      * The TV Guide source was changed (own links, provider, Cloud Guide, a new key): whatever update runs now is
@@ -132,6 +133,8 @@ object UpdatePlan {
             _state.value = PlanState(false, 1f, end, errs.toString().trim(), t0, rep)
             // kept for diagnosis only (Settings → About → Error Report), never shown after an update
             try { java.io.File(ctx.filesDir, "last_update.txt").writeText(java.util.Date(end).toString() + "\n" + rep) } catch (_: Throwable) {}
+            // a minute later, in the background: the database tune-up (keeps folders, guide and lists quick)
+            tuneScope.launch { kotlinx.coroutines.delay(60_000); com.zapptv.data.AppDb.tuneUp() }
         }
         return errs.toString().trim()
     }

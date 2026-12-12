@@ -15,6 +15,14 @@ import com.zapptv.data.Scheduler
 import com.zapptv.player.PlayerHub
 
 class App : Application(), ImageLoaderFactory {
+    /** the box is short of memory: the instant search index is let go (it is made again at the next search) */
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_BACKGROUND ||
+            level == android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW ||
+            level == android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL) com.zapptv.data.SearchIndex.clear()
+    }
+
     override fun onCreate() {
         super.onCreate()
         try {

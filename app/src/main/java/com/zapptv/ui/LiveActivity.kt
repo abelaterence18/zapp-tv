@@ -1696,6 +1696,7 @@ class LiveActivity : BaseActivity() {
 
     // ------------------------------------------------------------------ channel search
     private fun openSearch() {
+        if (::pl.isInitialized) com.zapptv.data.SearchIndex.prepare(pl.id, live = true, movies = false, series = false)
         if (mode != BROWSE) setMode(BROWSE)
         searching = true
         findViewById<View>(R.id.searchBar).show(true)
@@ -1730,7 +1731,7 @@ class LiveActivity : BaseActivity() {
             val num = text.trim().toIntOrNull()
             val res = ArrayList<LiveChannel>()
             if (num != null) Repo.db.live().byNum(pl.id, num)?.let { res.add(it) }
-            res.addAll(Repo.db.live().search(pl.id, "%" + key.replace(" ", "%") + "%", 300).filter { r -> res.none { it.streamId == r.streamId } })
+            res.addAll(com.zapptv.data.SearchIndex.live(pl.id, key, 300).filter { r -> res.none { it.streamId == r.streamId } })
             searchAdapter.items = res
             searchAdapter.notifyDataSetChanged()
             countV.text = if (res.size >= 300) "300+" else "${res.size} found"

@@ -140,7 +140,7 @@ class FootballActivity : BaseActivity() {
     private fun pickChannel(m: Football.Match) {
         Dialogs.input(this, "Search your channels for ${m.home} v ${m.away}", "", "e.g. sky sport, dazn, tnt") { q ->
             lifecycleScope.launch {
-                val res = Repo.db.live().search(pl.id, "%" + Norm.searchKey(q).replace(" ", "%") + "%", 150)
+                val res = com.zapptv.data.SearchIndex.live(pl.id, Norm.searchKey(q), 150)
                 if (res.isEmpty()) { toast("No channel matches \"$q\""); return@launch }
                 Dialogs.choose(this@FootballActivity, "Pin channel for this match", res.map { it.name }) { w ->
                     lifecycleScope.launch {

@@ -128,7 +128,11 @@ class SearchActivity : BaseActivity() {
         }
         q.requestFocus()
         showHistory()
-        lifecycleScope.launch { pl = Repo.active() ?: run { finish(); return@launch } }
+        lifecycleScope.launch {
+            pl = Repo.active() ?: run { finish(); return@launch }
+            // the instant search index is made while you start typing
+            com.zapptv.data.SearchIndex.prepare(pl.id, only == -1 || only == Kind.LIVE, only == -1 || only == Kind.MOVIE, only == -1 || only == Kind.SERIES)
+        }
     }
 
     private fun search(text: String) {
@@ -137,14 +141,12 @@ class SearchActivity : BaseActivity() {
         val hint = findViewById<TextView>(R.id.hint)
         if (key.length < 2) { hint.text = "Type at least 2 letters"; show(emptyList(), emptyList(), emptyList()); showHistory(); return }
         job = lifecycleScope.launch {
-            delay(350)
+            delay(150)            // instant search: only a short pause so a fast typist is not searched letter by letter
             if (!::pl.isInitialized) return@launch
-            hint.text = "Searching…"
-            val like = "%" + key.replace(" ", "%") + "%"
-            val db = Repo.db
-            val live = if (only == -1 || only == Kind.LIVE) db.live().search(pl.id, like, 80).map { Item(it.streamId, it.name, it.logo) } else emptyList()
-            val movies = if (only == -1 || only == Kind.MOVIE) db.movies().search(pl.id, like, 80).map { Item(it.streamId, it.name, it.cover) } else emptyList()
-            val series = if (only == -1 || only == Kind.SERIES) db.series().search(pl.id, like, 80).map { Item(it.seriesId, it.name, it.cover) } else emptyList()
+            val SI = com.zapptv.data.SearchIndex
+            val live = if (only == -1 || only == Kind.LIVE) SI.live(pl.id, key, 80).map { Item(it.streamId, it.name, it.logo) } else emptyList()
+            val movies = if (only == -1 || only == Kind.MOVIE) SI.movies(pl.id, key, 80).map { Item(it.streamId, it.name, it.cover) } else emptyList()
+            val series = if (only == -1 || only == Kind.SERIES) SI.series(pl.id, key, 80).map { Item(it.seriesId, it.name, it.cover) } else emptyList()
             show(live, movies, series)
             showSuggestions((live.take(4) + movies.take(3) + series.take(3)).map { it.name }, text.trim())
             hint.text = if (live.isEmpty() && movies.isEmpty() && series.isEmpty()) "Nothing found" else "${live.size} channels • ${movies.size} movies • ${series.size} series"

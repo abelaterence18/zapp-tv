@@ -69,6 +69,30 @@ abstract class AppDb : RoomDatabase() {
             }
         }
 
+        /**
+         * Tune-up after an update: SQLite refreshes its knowledge of the tables (how many channels, programmes, …), so
+         * it keeps choosing the quickest way to read folders, the guide and Continue Watching as the data changes every
+         * day. Bounded to a small sample per index, so it takes about a second even on a slow box; older Android
+         * versions simply ignore it. The settings, data and guide are not touched.
+         */
+        @Volatile private var tunedAt = 0L
+        fun tuneUp() {
+            val now = System.currentTimeMillis()
+            if (now - tunedAt < 30 * 60_000L) return
+            tunedAt = now
+            try {
+                val db = inst?.openHelper?.writableDatabase ?: return
+                // only where SQLite can keep it short (3.32+, Android 12 and newer): older versions would read whole
+                // tables of a million programmes for it, and the screens would wait – there it is simply not done
+                val v = db.query("SELECT sqlite_version()").use { if (it.moveToFirst()) it.getString(0) else "" }
+                    .split('.').mapNotNull { it.toIntOrNull() }
+                if (v.size < 2 || v[0] < 3 || (v[0] == 3 && v[1] < 32)) return
+                db.query("PRAGMA analysis_limit = 400").use { it.moveToFirst() }
+                db.query("PRAGMA optimize").use { while (it.moveToNext()) {} }
+                db.query("PRAGMA wal_checkpoint(PASSIVE)").use { it.moveToFirst() }
+            } catch (_: Throwable) {}
+        }
+
         /** an imported database replaces this one: close it; the next Repo.init opens the new file */
         fun closeForSwap() = synchronized(this) { try { inst?.close() } catch (_: Throwable) {}; inst = null }
 
@@ -92,6 +116,9 @@ abstract class AppDb : RoomDatabase() {
                         val sync = if (com.zapptv.sync.SyncProc.isUpdater) "NORMAL" else "FULL"
                         try { db.query("PRAGMA synchronous = $sync").use { it.moveToFirst() } } catch (_: Throwable) {}
                         try { db.query("PRAGMA temp_store = MEMORY").use { it.moveToFirst() } } catch (_: Throwable) {}
+                        // the write-ahead file shrinks back to 32 MB after each big save (instead of staying as large as the
+                        // biggest guide update ever was), so reading the database stays quick
+                        try { db.query("PRAGMA journal_size_limit = 33554432").use { it.moveToFirst() } } catch (_: Throwable) {}
                     }
                 })
                 .build().also { inst = it }

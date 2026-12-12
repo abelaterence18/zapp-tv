@@ -46,6 +46,9 @@ interface LiveDao {
     @Query("SELECT * FROM live WHERE playlistId = :p AND num = :num LIMIT 1") suspend fun byNum(p: Long, num: Int): LiveChannel?
     @Query("SELECT * FROM live WHERE playlistId = :p AND search LIKE :q ORDER BY sortIdx LIMIT :limit")
     suspend fun search(p: Long, q: String, limit: Int): List<LiveChannel>
+    // instant search (SearchIndex): every name key in list order, then the found rows by their row number
+    @Query("SELECT rowid AS rid, search AS s FROM live WHERE playlistId = :p ORDER BY sortIdx") suspend fun searchKeys(p: Long): List<SearchRow>
+    @Query("SELECT * FROM live WHERE rowid IN (:ids)") suspend fun byRowids(ids: List<Long>): List<LiveChannel>
 
     // zapping neighbours (index backed, constant time even with 100k channels)
     @Query("SELECT * FROM live WHERE playlistId = :p AND streamId NOT IN (SELECT itemId FROM favorite WHERE playlistId = :p AND kind = 9) AND categoryId = :c AND sortIdx > :idx ORDER BY sortIdx LIMIT 1") suspend fun nextInCat(p: Long, c: String, idx: Int): LiveChannel?
@@ -86,6 +89,9 @@ interface MovieDao {
     @Query("SELECT m.* FROM movie m INNER JOIN history h ON h.playlistId = m.playlistId AND h.itemId = m.streamId AND h.kind = 1 WHERE m.playlistId = :p ORDER BY h.updatedAt DESC")
     fun pageContinue(p: Long): PagingSource<Int, Movie>
     @Query("SELECT * FROM movie WHERE playlistId = :p AND search LIKE :q ORDER BY sortIdx LIMIT :limit") suspend fun search(p: Long, q: String, limit: Int): List<Movie>
+    // instant search (SearchIndex): every name key in list order, then the found rows by their row number
+    @Query("SELECT rowid AS rid, search AS s FROM movie WHERE playlistId = :p ORDER BY sortIdx") suspend fun searchKeys(p: Long): List<SearchRow>
+    @Query("SELECT * FROM movie WHERE rowid IN (:ids)") suspend fun byRowids(ids: List<Long>): List<Movie>
     @Query("SELECT * FROM movie WHERE playlistId = :p AND streamId = :id") suspend fun get(p: Long, id: String): Movie?
     @Query("SELECT * FROM movie WHERE playlistId = :p AND cover != '' ORDER BY added DESC LIMIT :n") suspend fun latest(p: Long, n: Int): List<Movie>
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertAll(list: List<Movie>)
@@ -105,6 +111,9 @@ interface SeriesDao {
     @Query("SELECT s.* FROM series s INNER JOIN history h ON h.playlistId = s.playlistId AND h.itemId = s.seriesId AND h.kind = 2 WHERE s.playlistId = :p ORDER BY h.updatedAt DESC")
     fun pageContinue(p: Long): PagingSource<Int, Series>
     @Query("SELECT * FROM series WHERE playlistId = :p AND search LIKE :q ORDER BY sortIdx LIMIT :limit") suspend fun search(p: Long, q: String, limit: Int): List<Series>
+    // instant search (SearchIndex): every name key in list order, then the found rows by their row number
+    @Query("SELECT rowid AS rid, search AS s FROM series WHERE playlistId = :p ORDER BY sortIdx") suspend fun searchKeys(p: Long): List<SearchRow>
+    @Query("SELECT * FROM series WHERE rowid IN (:ids)") suspend fun byRowids(ids: List<Long>): List<Series>
     @Query("SELECT * FROM series WHERE playlistId = :p AND seriesId = :id") suspend fun get(p: Long, id: String): Series?
     @Query("SELECT * FROM series WHERE playlistId = :p AND cover != '' ORDER BY added DESC LIMIT :n") suspend fun latest(p: Long, n: Int): List<Series>
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertAll(list: List<Series>)
@@ -194,3 +203,6 @@ interface EpgDao {
     @Query("DELETE FROM epg_programme WHERE rowid IN (SELECT rowid FROM epg_programme WHERE channelId < 'z|' LIMIT :n)") suspend fun deleteNonCloudLow(n: Int): Int
     @Query("DELETE FROM epg_programme WHERE rowid IN (SELECT rowid FROM epg_programme WHERE channelId >= 'z}' LIMIT :n)") suspend fun deleteNonCloudHigh(n: Int): Int
 }
+
+/** one name key of a channel, film or series with its row number (instant search) */
+data class SearchRow(val rid: Long, val s: String)
