@@ -294,6 +294,12 @@ class HomeActivity : BaseActivity() {
         val now = System.currentTimeMillis()
         val lastCheck = Prefs.sig(0, "openGuideCheck").toLongOrNull() ?: 0L
         if (now - maxOf(Prefs.epgLastUpdated, lastCheck) < 3 * 3600_000L) return
+        // only when the guide on this box is about to run out: the sources list about one day ahead, so a guide that was
+        // made less than 20 hours ago still covers today – then nothing happens and your daily update time is all there is
+        val made = com.zapptv.epg.CloudGuide.status(this)?.version?.let {
+            try { java.text.SimpleDateFormat("yyyyMMddHHmm", java.util.Locale.US).apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }.parse(it)?.time } catch (_: Exception) { null }
+        } ?: 0L
+        if (made > 0 && now - made < 20 * 3600_000L) return
         if (com.zapptv.sync.Updates.running) return
         Prefs.setSig(0, "openGuideCheck", now.toString())
         val app = applicationContext
