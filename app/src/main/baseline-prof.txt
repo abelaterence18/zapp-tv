@@ -1,12 +1,15 @@
-# Compile all of Zapp ahead of time (small app): no warm-up stutter in lists, zapping and menus on slow boxes
+# Zapp baseline profile: Android compiles these ahead of time when Zapp is installed or updated, so the first
+# start, opening Live TV, scrolling lists and zapping run at full speed straight away instead of warming up first.
+# All of Zapp's own code, and the libraries it uses on every screen (network, pictures, database, coroutines).
 HSPLcom/zapptv/**;->**(**)**
 Lcom/zapptv/**;
-HSPLandroidx/recyclerview/widget/**;->**(**)**
-Landroidx/recyclerview/widget/**;
-HSPLandroidx/paging/**;->**(**)**
-Landroidx/paging/**;
-HSPLandroidx/media3/exoplayer/**;->**(**)**
-Landroidx/media3/exoplayer/**;
-HSPLandroidx/media3/ui/**;->**(**)**
+HSPLokhttp3/**;->**(**)**
+Lokhttp3/**;
+HSPLokio/**;->**(**)**
+Lokio/**;
 HSPLcoil/**;->**(**)**
 Lcoil/**;
+HSPLandroidx/room/**;->**(**)**
+Landroidx/room/**;
+HSPLkotlinx/coroutines/**;->**(**)**
+Lkotlinx/coroutines/**;
