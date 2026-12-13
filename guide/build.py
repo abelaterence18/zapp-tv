@@ -521,6 +521,14 @@ def steady_filler(lst, now_ts, win_from):
     return out
 
 
+SEPARATOR = re.compile(r"^\s*([#=*~\-–—_|•●◆★]{2,}).*\1?\s*$|^\s*[#=*~\-–—_|•●◆★]{2,}|[#=*~\-–—_|•●◆★]{2,}\s*$")
+
+
+def is_separator(name):
+    """folder title rows that providers put between channels, e.g. "## NOW TV SPORT HD/RAW ##" or "===== UK ====" """
+    return bool(SEPARATOR.search(name or ""))
+
+
 def stable_key(src, cid):
     h = hashlib.sha1((src.sid + "|" + cid).encode()).digest()
     return base64.b32encode(h).decode().rstrip("=").lower()[:12]
@@ -608,8 +616,11 @@ def main():
     cands = {}
     needed = {s.sid: set() for s in srcs}
     for ch in chans:
-        parsed = norm.parse(ch["name"], ch["cat"])
         lst = []
+        if is_separator(ch["name"]):
+            cands[ch["sid"]] = lst          # a folder title row ("## NOW TV SPORT ##"), not a channel: never a guide
+            continue
+        parsed = norm.parse(ch["name"], ch["cat"])
         for ix in idx:
             cid, how = ix.resolve(ch, parsed)
             if cid:

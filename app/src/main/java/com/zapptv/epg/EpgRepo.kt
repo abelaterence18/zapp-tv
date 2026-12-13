@@ -9,7 +9,13 @@ object EpgRepo {
     private class Entry(val at: Long, val list: List<EpgProgramme>)
     private val cache = LruCache<String, Entry>(800)
 
-    fun clearCache() = cache.evictAll()
+    /**
+     * After a guide update: every entry is looked up again on its next use, but until the new answer is there the
+     * rows keep showing what they showed (no blank names while the box is busy saving or re-reading the guide).
+     */
+    fun clearCache() {
+        for ((k, e) in cache.snapshot()) cache.put(k, Entry(0L, e.list))
+    }
 
     suspend fun upcoming(epgId: String, n: Int = 4): List<EpgProgramme> {
         if (epgId.isEmpty()) return emptyList()
