@@ -252,30 +252,48 @@ class AddPlaylistActivity : BaseActivity() {
         stopPhoneSetup()
         val ps = PhoneSetup(firstBox = !extraPlaylist)
         findViewById<android.widget.ImageView>(R.id.qr).setImageBitmap(ps.qr(400))
-        findViewById<android.view.View>(R.id.phoneSpin).show(true)
+        val dot = findViewById<android.view.View>(R.id.phoneSpin)
+        dot.setBackgroundResource(R.drawable.wait_dot)
+        dot.animate().cancel()
+        dotPulse?.cancel()
+        dotPulse = android.animation.ObjectAnimator.ofFloat(dot, android.view.View.ALPHA, 1f, 0.25f).apply {
+            duration = 900; repeatMode = android.animation.ValueAnimator.REVERSE; repeatCount = android.animation.ValueAnimator.INFINITE; start()
+        }
+        val bar = findViewById<android.view.View>(R.id.qrTimer)
+        bar.pivotX = 0f
+        qrRun?.cancel()
+        qrRun = android.animation.ObjectAnimator.ofFloat(bar, android.view.View.SCALE_X, 1f, 0f).apply {
+            duration = (ps.endsAt - System.currentTimeMillis()).coerceAtLeast(1000L)
+            interpolator = android.view.animation.LinearInterpolator(); start()
+        }
         findViewById<android.view.View>(R.id.formScroll).show(false)
         findViewById<android.view.View>(R.id.phoneBox).show(true)
         val st = findViewById<TextView>(R.id.phoneStatus)
+        st.text = "Waiting For Your Phone"
         findViewById<android.view.View>(R.id.phoneBack).requestFocus()
         phoneJob = lifecycleScope.launch {
-            val tick = launch {
-                while (true) {
-                    val left = ((ps.endsAt - System.currentTimeMillis()) / 1000).coerceAtLeast(0)
-                    st.text = "Waiting For Your Phone  ·  ${"%d:%02d".format(left / 60, left % 60)}"
-                    kotlinx.coroutines.delay(1000)
-                }
-            }
             val d = ps.await()
-            tick.cancel()
             if (d == null) { startPhoneSetup(); return@launch }   // 10 minutes over: a fresh code (new name and key)
-            findViewById<android.view.View>(R.id.phoneSpin).show(false)
-            st.text = "✓  Details Received"
+            dotPulse?.cancel(); dot.alpha = 1f
+            dot.setBackgroundResource(R.drawable.status_dot)
+            qrRun?.cancel()
+            st.text = "Details Received"
             confirmPhone(d)
         }
     }
 
+    override fun onDestroy() {
+        dotPulse?.cancel(); qrRun?.cancel()
+        super.onDestroy()
+    }
+
+    private var dotPulse: android.animation.Animator? = null
+    private var qrRun: android.animation.Animator? = null
+
     private fun stopPhoneSetup() {
         phoneJob?.cancel(); phoneJob = null
+        dotPulse?.cancel(); dotPulse = null
+        qrRun?.cancel(); qrRun = null
         findViewById<android.view.View>(R.id.phoneBox)?.show(false)
         findViewById<android.view.View>(R.id.formScroll)?.show(true)
         findViewById<android.widget.ImageView>(R.id.qr)?.setImageDrawable(null)

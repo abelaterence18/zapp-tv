@@ -107,13 +107,20 @@
             <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
                 android:text="Set Up With Your Phone" android:textColor="?attr/zText" android:textSize="22sp" android:textStyle="bold" />
             <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="4dp"
-                android:text="Your details are encrypted on your phone and only this TV can read them."
+                android:text="Your details are encrypted on your phone. Only this TV can read them."
                 android:textColor="?attr/zTextDim" android:textSize="13.5sp" />
             <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="18dp"
                 android:orientation="horizontal" android:gravity="center_vertical">
-                <FrameLayout android:layout_width="184dp" android:layout_height="184dp" android:background="@drawable/qr_frame" android:padding="10dp">
-                    <ImageView android:id="@+id/qr" android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="fitXY" />
-                </FrameLayout>
+                <LinearLayout android:layout_width="184dp" android:layout_height="wrap_content" android:orientation="vertical">
+                    <FrameLayout android:layout_width="184dp" android:layout_height="184dp" android:background="@drawable/qr_frame" android:padding="10dp">
+                        <ImageView android:id="@+id/qr" android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="fitXY" />
+                    </FrameLayout>
+                    <!-- how long this code is valid: a quiet line that runs down; a new code appears by itself -->
+                    <FrameLayout android:layout_width="140dp" android:layout_height="3dp" android:layout_gravity="center_horizontal" android:layout_marginTop="10dp"
+                        android:background="@drawable/timer_track">
+                        <View android:id="@+id/qrTimer" android:layout_width="match_parent" android:layout_height="match_parent" android:background="@drawable/timer_fill" />
+                    </FrameLayout>
+                </LinearLayout>
                 <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginStart="22dp" android:orientation="vertical">
                     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
                         <TextView android:layout_width="26dp" android:layout_height="26dp" android:background="@drawable/num_dot" android:gravity="center" android:text="1" android:textColor="#FFFFFFFF" android:textSize="13sp" android:textStyle="bold" />
@@ -138,18 +145,16 @@
                     </LinearLayout>
                 </LinearLayout>
             </LinearLayout>
-            <!-- status on its own line (fixed-width digits, so nothing moves while it counts down) -->
-            <LinearLayout android:layout_width="wrap_content" android:layout_height="36dp" android:layout_marginTop="18dp" android:background="@drawable/status_pill"
-                android:gravity="center_vertical" android:orientation="horizontal" android:paddingStart="12dp" android:paddingEnd="16dp">
-                <ProgressBar android:id="@+id/phoneSpin" android:layout_width="16dp" android:layout_height="16dp" />
-                <TextView android:id="@+id/phoneStatus" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="10dp"
-                    android:fontFeatureSettings="tnum" android:text="Waiting For Your Phone" android:textColor="?attr/zText" android:textSize="14sp" android:textStyle="bold" />
-            </LinearLayout>
-            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="14dp"
+            <!-- one calm row: live status on the left, the way back on the right -->
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="20dp"
                 android:orientation="horizontal" android:gravity="center_vertical">
-                <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginEnd="16dp"
-                    android:text="🔒  End-to-End Encrypted  ·  Single Use  ·  Expires In 10 Minutes"
-                    android:textColor="?attr/zTextDim" android:textSize="12.5sp" />
+                <LinearLayout android:layout_width="wrap_content" android:layout_height="40dp" android:background="@drawable/status_pill"
+                    android:gravity="center_vertical" android:orientation="horizontal" android:paddingStart="16dp" android:paddingEnd="18dp">
+                    <View android:id="@+id/phoneSpin" android:layout_width="9dp" android:layout_height="9dp" android:background="@drawable/wait_dot" />
+                    <TextView android:id="@+id/phoneStatus" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="11dp"
+                        android:singleLine="true" android:text="Waiting For Your Phone" android:textColor="?attr/zText" android:textSize="14sp" android:textStyle="bold" />
+                </LinearLayout>
+                <View android:layout_width="0dp" android:layout_height="1dp" android:layout_weight="1" />
                 <Button android:id="@+id/phoneBack" style="@style/ZButton" android:layout_width="wrap_content" android:layout_height="44dp"
                     android:singleLine="true" android:text="Use The Remote" />
             </LinearLayout>
