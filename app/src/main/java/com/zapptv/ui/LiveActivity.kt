@@ -217,14 +217,19 @@ class LiveActivity : BaseActivity() {
             watchUpdates()
             val startCat = intent.getStringExtra("cat") ?: CAT_ALL
             val directId = intent.getStringExtra("streamId")
-            selectCategory(startCat, focusList = false)
+            val direct = directId?.let { Repo.db.live().get(pl.id, it) }
+            if (direct != null) {
+                // a channel opened from Home or Search: the menu shows the folder it is in (small, opens at once),
+                // not the whole channel list; a folder that is locked or missing falls back to All Channels
+                val given = intent.getStringExtra("playCat")
+                val own = direct.categoryId.takeIf { c -> cats.any { it.catId == c && !isLocked(it) } }
+                val ctxCat = given?.takeIf { g -> g == CAT_ALL || cats.any { it.catId == g } } ?: own ?: CAT_ALL
+                play(direct, ctxCat)
+                selectCategory(ctxCat, focusList = false)
+                if (intent.getBooleanExtra("full", true)) setMode(FULL)
+            } else selectCategory(startCat, focusList = false)
             if (directId != null) {
-                Repo.db.live().get(pl.id, directId)?.let { ch ->
-                    val ctxCat = intent.getStringExtra("playCat") ?: CAT_ALL
-                    if (ctxCat != CAT_ALL && cats.any { it.catId == ctxCat }) selectCategory(ctxCat, focusList = false)
-                    play(ch, ctxCat)
-                    if (intent.getBooleanExtra("full", true)) setMode(FULL)
-                }
+                // the channel is gone from the list: nothing to play
             } else if (Prefs.resumeLastChannel && Prefs.lastChannel.isNotEmpty()) {
                 Repo.db.live().get(pl.id, Prefs.lastChannel)?.let { ch ->
                     val c = Prefs.lastCat.takeIf { lc -> cats.any { it.catId == lc } } ?: CAT_ALL
