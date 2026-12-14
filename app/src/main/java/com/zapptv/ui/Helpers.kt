@@ -4,6 +4,8 @@ import android.app.Activity
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
+import android.widget.TextView
+import android.view.View
 import androidx.appcompat.app.AlertDialog
 import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.lifecycle.lifecycleScope
@@ -266,38 +268,72 @@ object BackupUi {
 object SpeedTestUi {
     fun show(a: BaseActivity) {
         val vpn = com.zapptv.core.NetInfo.isVpn(a)
-        val d = AlertDialog.Builder(a).setTitle(if (vpn) "VPN connected – speed test" else "Internet speed test")
-            .setMessage("Testing…").setPositiveButton("Close", null).show()
-        val lines = linkedMapOf<String, String>()
-        fun render() { d.setMessage(lines.entries.joinToString("\n") { "${it.key}:  ${it.value}" }) }
-        val job = a.lifecycleScope.launch {
-            lines["Connection"] = if (vpn) "VPN active" else "No VPN"
-            lines["Public IP"] = "…"; render()
-            val ip = com.zapptv.core.NetInfo.ipInfo()
-            lines["Public IP"] = ip?.let { "${it.ip}  (${it.country}, via ${it.datacenter})" } ?: "unavailable"
-            lines["Latency (internet)"] = "…"; render()
-            val l1 = com.zapptv.core.NetInfo.latency("https://www.cloudflare.com/cdn-cgi/trace")
-            lines["Latency (internet)"] = if (l1 >= 0) "$l1 ms" else "failed"
-            val pl = Repo.active()
-            val server = pl?.let { Repo.creds(it).server }.orEmpty()
-            if (server.isNotEmpty()) {
-                lines["Latency (IPTV server)"] = "…"; render()
-                val l2 = com.zapptv.core.NetInfo.latency(server)
-                lines["Latency (IPTV server)"] = if (l2 >= 0) "$l2 ms" else "no answer"
+        val v = a.layoutInflater.inflate(com.zapptv.R.layout.dialog_speed, null)
+        val icon = v.findViewById<android.widget.ImageView>(com.zapptv.R.id.spIcon)
+        icon.setImageResource(if (vpn) com.zapptv.R.drawable.ic_shield else com.zapptv.R.drawable.ic_globe)
+        androidx.core.widget.ImageViewCompat.setImageTintList(icon, android.content.res.ColorStateList.valueOf(if (vpn) 0xFF2ECC71.toInt() else 0xFFFFFFFF.toInt()))
+        val where = v.findViewById<TextView>(com.zapptv.R.id.spWhere)
+        val speed = v.findViewById<TextView>(com.zapptv.R.id.spSpeed)
+        val phase = v.findViewById<TextView>(com.zapptv.R.id.spPhase)
+        val ping = v.findViewById<TextView>(com.zapptv.R.id.spPing)
+        val server = v.findViewById<TextView>(com.zapptv.R.id.spServer)
+        val ipV = v.findViewById<TextView>(com.zapptv.R.id.spIp)
+        val vBox = v.findViewById<View>(com.zapptv.R.id.spVerdictBox)
+        val vDot = v.findViewById<View>(com.zapptv.R.id.spDot)
+        val vText = v.findViewById<TextView>(com.zapptv.R.id.spVerdict)
+        val bar = SmoothBar(a, a.attrColor(com.zapptv.R.attr.zAccent))
+        v.findViewById<android.widget.FrameLayout>(com.zapptv.R.id.spBar).addView(bar, android.widget.FrameLayout.LayoutParams(-1, -1))
+        val d = AlertDialog.Builder(a).setView(v).setPositiveButton("Test Again", null).setNegativeButton("Close", null).show()
+        val sw = a.resources.displayMetrics.widthPixels
+        d.window?.setLayout(minOf(a.dp(600), (sw * 0.9).toInt()), android.view.ViewGroup.LayoutParams.WRAP_CONTENT)
+        val again = d.getButton(android.content.DialogInterface.BUTTON_POSITIVE)
+        fun ms(x: Long) = if (x >= 0) "$x ms" else "No answer"
+        var job: kotlinx.coroutines.Job? = null
+        fun run() {
+            job?.cancel()
+            again.isEnabled = false; again.alpha = 0.4f
+            speed.text = "–"; ping.text = "–"; server.text = "–"; ipV.text = "–"
+            phase.text = "Measuring…"; vBox.visibility = View.INVISIBLE
+            bar.set(-1f)
+            job = a.lifecycleScope.launch {
+                val head = if (vpn) "VPN Active" else "Direct Connection"
+                where.text = "$head  ·  finding your location…"
+                val ip = com.zapptv.core.NetInfo.ipInfo()
+                where.text = listOfNotNull(head, ip?.let { "${countryName(it.country)} via ${it.datacenter}" }).joinToString("  ·  ")
+                ipV.text = ip?.ip ?: "Unknown"
+                ping.text = ms(com.zapptv.core.NetInfo.latency("https://www.cloudflare.com/cdn-cgi/trace"))
+                val host = Repo.active()?.let { Repo.creds(it).server }.orEmpty()
+                server.text = if (host.isEmpty()) "–" else ms(com.zapptv.core.NetInfo.latency(host))
+                phase.text = "Download"
+                val t0 = System.currentTimeMillis()
+                bar.set(0f)
+                val mbps = com.zapptv.core.NetInfo.downloadMbps { cur ->
+                    a.runOnUiThread {
+                        speed.text = String.format(java.util.Locale.US, "%.1f", cur)
+                        bar.set(((System.currentTimeMillis() - t0) / 10_000f).coerceAtMost(0.98f))
+                    }
+                }
+                speed.text = String.format(java.util.Locale.US, "%.1f", mbps)
+                bar.set(1f)
+                val (c, t) = when {
+                    mbps >= 25 -> 0xFF2ECC71.toInt() to "Excellent  ·  4K and Full HD play smoothly"
+                    mbps >= 10 -> 0xFF2ECC71.toInt() to "Good  ·  HD plays smoothly"
+                    mbps >= 5 -> 0xFFFFB020.toInt() to "Fair  ·  choose the Stable buffer in Settings → Player"
+                    else -> 0xFFFF5252.toInt() to "Slow  ·  expect buffering, try another VPN server"
+                }
+                androidx.core.view.ViewCompat.setBackgroundTintList(vDot, android.content.res.ColorStateList.valueOf(c))
+                vText.text = t; vBox.visibility = View.VISIBLE
+                phase.text = "Download speed"
+                again.isEnabled = true; again.alpha = 1f
             }
-            lines["Download"] = "…"; render()
-            val mbps = com.zapptv.core.NetInfo.downloadMbps { cur -> a.runOnUiThread { lines["Download"] = String.format("%.1f Mbit/s…", cur); render() } }
-            lines["Download"] = String.format("%.1f Mbit/s", mbps)
-            lines["Verdict"] = when {
-                mbps >= 25 -> "Great – 4K / FHD streams should be smooth"
-                mbps >= 10 -> "Good – HD streams OK"
-                mbps >= 5 -> "OK for SD/HD; use the \"Stable\" buffer in Settings → Player"
-                else -> "Slow – expect buffering; try another VPN server"
-            }
-            render()
         }
-        d.setOnDismissListener { job.cancel() }
+        again.setOnClickListener { run() }
+        d.setOnDismissListener { job?.cancel() }
+        run()
     }
+
+    private fun countryName(code: String): String =
+        if (code.length == 2) java.util.Locale("", code).getDisplayCountry(java.util.Locale.ENGLISH).ifEmpty { code } else code
 }
 
 object AppExit {

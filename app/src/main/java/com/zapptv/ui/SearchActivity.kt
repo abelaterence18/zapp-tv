@@ -91,13 +91,13 @@ class SearchActivity : BaseActivity() {
     private val gridAd = Grid()
 
     // ------------------------------------------------------------------ recent searches & suggestions
-    private fun history(): List<String> = Prefs.searchHistory.split('\n').filter { it.isNotBlank() }
+    private fun history(): List<String> = Prefs.searchHistory.split('\n').filter { it.isNotBlank() }.take(8)
 
     /** Saves what was typed (exactly as typed) at the top of the recent searches. */
     private fun remember() {
         val t = findViewById<EditText>(R.id.query).text.toString().trim()
         if (t.length < 2) return
-        Prefs.searchHistory = (listOf(t) + history().filter { !it.equals(t, true) }).take(15).joinToString("\n")
+        Prefs.searchHistory = (listOf(t) + history().filter { !it.equals(t, true) }).take(8).joinToString("\n")
     }
 
     private fun chip(text: String, onClick: () -> Unit, onLong: (() -> Unit)? = null): TextView = TextView(this).apply {

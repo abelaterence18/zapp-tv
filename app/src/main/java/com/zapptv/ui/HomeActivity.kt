@@ -431,9 +431,15 @@ class HomeActivity : BaseActivity() {
     private fun refreshMenu() {
         com.zapptv.sync.Updates.poll(this)
         if (com.zapptv.sync.Updates.running) { RefreshUi.run(this, false, false); return }
-        Dialogs.choose(this, "Update now", listOf("Update playlist + TV Guide", "Update playlist only", "Update TV Guide only")) { w ->
-            RefreshUi.run(this, playlist = w != 2, guide = w != 1)
-        }
+        // three clear choices as cards, the usual one first and marked
+        val v = layoutInflater.inflate(R.layout.dialog_update, null)
+        v.findViewById<TextView>(R.id.updWhen).text = statusIdle().replace("  •  ", "  ·  ")
+        val d = androidx.appcompat.app.AlertDialog.Builder(this).setView(v).setNegativeButton("Cancel", null).show()
+        fun pick(id: Int, playlist: Boolean, guide: Boolean) = v.findViewById<View>(id).setOnClickListener { d.dismiss(); RefreshUi.run(this, playlist = playlist, guide = guide) }
+        pick(R.id.updAll, true, true); pick(R.id.updList, true, false); pick(R.id.updGuide, false, true)
+        val sw = resources.displayMetrics.widthPixels
+        d.window?.setLayout(minOf(dp(720), (sw * 0.9).toInt()), android.view.ViewGroup.LayoutParams.WRAP_CONTENT)
+        v.findViewById<View>(R.id.updAll).requestFocus()
     }
 
     private fun switchPlaylist() {

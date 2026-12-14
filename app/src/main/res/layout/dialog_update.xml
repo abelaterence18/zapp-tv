@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="wrap_content"
+    android:orientation="vertical" android:paddingStart="22dp" android:paddingTop="22dp" android:paddingEnd="22dp" android:paddingBottom="6dp">
+    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="6dp" android:text="Update Now"
+        android:textColor="#FFFFFFFF" android:textSize="22sp" android:textStyle="bold" />
+    <TextView android:id="@+id/updWhen" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginStart="6dp" android:layout_marginTop="4dp"
+        android:singleLine="true" android:ellipsize="end" android:textColor="#B3FFFFFF" android:textSize="13.5sp" />
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="18dp" android:orientation="horizontal">
+        <LinearLayout android:id="@+id/updAll" android:layout_width="0dp" android:layout_height="196dp" android:layout_weight="1" android:layout_marginStart="6dp" android:layout_marginEnd="6dp"
+            android:background="@drawable/upd_card" android:clickable="true" android:focusable="true" android:orientation="vertical" android:padding="18dp">
+            <FrameLayout android:layout_width="match_parent" android:layout_height="wrap_content">
+                <ImageView android:layout_width="52dp" android:layout_height="52dp" android:background="@drawable/icon_circle" android:padding="13dp" android:src="@drawable/ic_upd_all" />
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_gravity="top|end" android:background="@drawable/rec_badge"
+                    android:paddingStart="8dp" android:paddingTop="2dp" android:paddingEnd="8dp" android:paddingBottom="2dp" android:text="Recommended"
+                    android:textColor="#FFFFFFFF" android:textSize="11sp" android:textStyle="bold" />
+            </FrameLayout>
+            <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="16dp" android:singleLine="true"
+                android:text="Everything" android:textColor="#FFFFFFFF" android:textSize="17sp" android:textStyle="bold" />
+            <TextView android:id="@+id/updAllSub" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="5dp" android:maxLines="3"
+                android:text="Channels, movies, series and the TV Guide" android:textColor="#D9FFFFFF" android:textSize="13sp" />
+        </LinearLayout>
+        <LinearLayout android:id="@+id/updList" android:layout_width="0dp" android:layout_height="196dp" android:layout_weight="1" android:layout_marginStart="6dp" android:layout_marginEnd="6dp"
+            android:background="@drawable/upd_card" android:clickable="true" android:focusable="true" android:orientation="vertical" android:padding="18dp">
+            <FrameLayout android:layout_width="match_parent" android:layout_height="wrap_content">
+                <ImageView android:layout_width="52dp" android:layout_height="52dp" android:background="@drawable/icon_circle" android:padding="13dp" android:src="@drawable/ic_upd_list" />
+
+            </FrameLayout>
+            <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="16dp" android:singleLine="true"
+                android:text="Playlist Only" android:textColor="#FFFFFFFF" android:textSize="17sp" android:textStyle="bold" />
+            <TextView android:id="@+id/updListSub" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="5dp" android:maxLines="3"
+                android:text="Channels, movies and series" android:textColor="#D9FFFFFF" android:textSize="13sp" />
+        </LinearLayout>
+        <LinearLayout android:id="@+id/updGuide" android:layout_width="0dp" android:layout_height="196dp" android:layout_weight="1" android:layout_marginStart="6dp" android:layout_marginEnd="6dp"
+            android:background="@drawable/upd_card" android:clickable="true" android:focusable="true" android:orientation="vertical" android:padding="18dp">
+            <FrameLayout android:layout_width="match_parent" android:layout_height="wrap_content">
+                <ImageView android:layout_width="52dp" android:layout_height="52dp" android:background="@drawable/icon_circle" android:padding="13dp" android:src="@drawable/ic_upd_guide" />
+
+            </FrameLayout>
+            <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="16dp" android:singleLine="true"
+                android:text="TV Guide Only" android:textColor="#FFFFFFFF" android:textSize="17sp" android:textStyle="bold" />
+            <TextView android:id="@+id/updGuideSub" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="5dp" android:maxLines="3"
+                android:text="Programme names and times" android:textColor="#D9FFFFFF" android:textSize="13sp" />
+        </LinearLayout>
+    </LinearLayout>
+</LinearLayout>
