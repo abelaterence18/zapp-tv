@@ -32,7 +32,7 @@
             <FrameLayout android:id="@+id/pvFrame" android:layout_width="380dp" android:layout_height="214dp" android:background="@drawable/preview_frame" android:padding="1dp">
                 <!-- the box draws the video itself: fluid on every TV, also low-end ones -->
                 <androidx.media3.ui.PlayerView android:id="@+id/pvPlayer" android:layout_width="match_parent" android:layout_height="match_parent"
-                    android:focusable="false" android:visibility="invisible" app:use_controller="false" app:surface_type="surface_view" app:resize_mode="fit"
+                    android:focusable="false" app:use_controller="false" app:surface_type="surface_view" app:resize_mode="fit"
                     app:shutter_background_color="#00000000" />
                 <ImageView android:id="@+id/pvCover" android:layout_width="match_parent" android:layout_height="match_parent"
                     android:background="#FF070B16" android:importantForAccessibility="no" android:padding="40dp" android:scaleType="fitCenter" />

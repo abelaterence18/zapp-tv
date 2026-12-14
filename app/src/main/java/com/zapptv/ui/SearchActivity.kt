@@ -228,7 +228,8 @@ class SearchActivity : BaseActivity() {
     private val pv by lazy { findViewById<PlayerView>(R.id.pvPlayer) }
 
     private val frameListener = object : Player.Listener {
-        override fun onRenderedFirstFrame() { pv.visibility = View.VISIBLE; findViewById<View>(R.id.pvCover).show(false) }
+        // the video layer is always there (a hidden one would get no picture): the cover simply lifts off it
+        override fun onRenderedFirstFrame() { findViewById<View>(R.id.pvCover).show(false) }
     }
 
     /** OK: preview it here. OK on what is already in the preview: open it. */
@@ -265,7 +266,10 @@ class SearchActivity : BaseActivity() {
         PlayerHub.attach(pv)
         when (val o = it.obj) {
             is LiveChannel -> {
-                PlayerHub.playLive(Repo.liveUrl(pl, o), o.name, o.logo)
+                val url = Repo.liveUrl(pl, o)
+                // already playing this very stream: there is no new first picture to wait for
+                if (PlayerHub.current?.mediaId == url && PlayerHub.player().playbackState == Player.STATE_READY) { cover.show(false); setBusy(null) }
+                PlayerHub.playLive(url, o.name, o.logo)
                 infoJob = lifecycleScope.launch {
                     while (true) {
                         val t = System.currentTimeMillis()
@@ -368,7 +372,6 @@ class SearchActivity : BaseActivity() {
         PlayerHub.stopIfOwner(this)
         previewing = null
         pv.player = null
-        pv.visibility = View.INVISIBLE
         findViewById<View>(R.id.pvCover).show(true)
         setBusy(null)
     }
