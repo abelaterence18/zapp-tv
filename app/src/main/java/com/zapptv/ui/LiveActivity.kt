@@ -1757,12 +1757,22 @@ class LiveActivity : BaseActivity() {
             h.num.text = ch.num.toString(); h.num.show(false); h.name.text = ch.name
             h.now.text = catName(ch.categoryId); h.prog.show(false)
             h.logo.load(ch.logo.ifEmpty { null }) { crossfade(false); size(116 * 2, 76 * 2); scale(coil.size.Scale.FIT); precision(coil.size.Precision.INEXACT); error(R.drawable.ic_tv) }
+            h.itemView.findViewById<View>(R.id.playing)?.show(ch.streamId == playing?.streamId)
             h.itemView.setOnClickListener {
+                val ctx = if (cats.any { it.catId == ch.categoryId }) ch.categoryId else CAT_ALL
+                if (ch.streamId != playing?.streamId) {
+                    // first OK: it plays in the preview, the results stay (OK again for full screen)
+                    val before = items.indexOfFirst { it.streamId == playing?.streamId }
+                    play(ch, ctx)
+                    if (before >= 0) notifyItemChanged(before)
+                    notifyItemChanged(h.bindingAdapterPosition)
+                    return@setOnClickListener
+                }
                 searching = false
                 findViewById<View>(R.id.searchBar).show(false)
                 chView.adapter = chAdapter
-                if (ch.categoryId.isNotEmpty() && cats.any { it.catId == ch.categoryId }) selectCategory(ch.categoryId, focusList = false)
-                play(ch, if (cats.any { it.catId == ch.categoryId }) ch.categoryId else CAT_ALL)
+                if (ctx != CAT_ALL) selectCategory(ctx, focusList = false)
+                if (playCat != ctx) play(ch, ctx)
                 setMode(FULL)
             }
             h.itemView.setOnFocusChangeListener { _, has -> if (has) updateEpgPanel(ch) }

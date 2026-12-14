@@ -7,6 +7,6 @@
     <TextView android:id="@+id/name" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginStart="8dp"
         android:layout_weight="1" android:ellipsize="end" android:maxLines="2" android:textColor="?attr/zText" android:textSize="13sp" />
     <!-- the result playing in the preview -->
-    <View android:id="@+id/playDot" android:layout_width="10dp" android:layout_height="10dp" android:layout_marginStart="6dp" android:layout_marginEnd="6dp"
-        android:background="@drawable/play_dot" android:visibility="gone" />
+    <View android:id="@+id/playDot" android:layout_width="9dp" android:layout_height="9dp" android:layout_marginStart="6dp" android:layout_marginEnd="6dp"
+        android:background="@drawable/green_dot" android:visibility="gone" />
 </LinearLayout>
