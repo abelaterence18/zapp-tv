@@ -125,13 +125,11 @@ object EpgImporter {
                 (if (CloudGuide.lastSteps.isNotEmpty()) " (${CloudGuide.lastSteps})" else "")
         } catch (e: Exception) {
             if (e is kotlinx.coroutines.CancellationException) throw e
-            if (!CloudGuide.hasRecent(ctx)) {
-                Prefs.setSig(0, "cloudpids", "")
-                return importAllInner(ctx, force)
-            }
-            // the saved cloud guide is recent: it stays, nothing slow happens for it (the other playlists still update)
+            // Cloud was chosen: the playlists that follow the box stay on it. The guide on the box is kept and the next
+            // update tries the cloud again – never a switch to the slow guide update behind your back.
             kept = "TV Guide kept (Cloud Guide: ${e.message})"
-            covered = CloudGuide.pids()
+            covered = Repo.db.playlists().all().filter { PlaylistGuide.followsBox(it.id) }.map { it.id }.toSet()
+            Prefs.setSig(0, "cloudpids", covered.joinToString(","))
         }
         val all = Repo.db.playlists().all()
         val rest = all.filter { it.id !in covered }

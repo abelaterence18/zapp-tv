@@ -26,8 +26,8 @@ import javax.crypto.spec.SecretKeySpec
  *  - one key opens it (Settings → TV Guide → Zapp Cloud Guide, or it arrives with an "Export Everything" file)
  *  - every file is checked (size + SHA-256) and authenticated chunk by chunk before anything is saved
  *  - "changes" are only applied on top of exactly the version they were made from, otherwise the full file is used
- *  - if the cloud cannot be reached, the guide already saved stays; only when it is more than 36 hours old does Zapp
- *    fall back to its normal guide update
+ *  - if the cloud cannot be reached, the guide already saved stays and the next update tries again; a box set to the
+ *    Cloud Guide never switches to the slow guide update by itself
  */
 object CloudGuide {
     private const val FEED = "https://raw.githubusercontent.com/abelaterence18/zapp-tv/guide-feed/"
@@ -77,7 +77,7 @@ object CloudGuide {
         return when {
             s.at > 0 && s.errorAt <= s.at -> line
             s.at > 0 && fresh -> "$line · last check: ${s.error}"
-            s.error.isNotEmpty() -> s.error + " · using the normal guide update"
+            s.error.isNotEmpty() -> s.error + " · guide kept, tries again at the next update"
             else -> "Connecting at the next update"
         }
     }
@@ -136,9 +136,7 @@ object CloudGuide {
             val allPls = Repo.db.playlists().all()
             val pls = allPls.filter { PlaylistGuide.followsBox(it.id) }
             val sameServer = pls.filter { hostHash(hostOf(it)) == want }.map { it.id }.toSet()
-            val known = Prefs.sig(0, "cloudpids").split(',').mapNotNull { it.toLongOrNull() }.toSet()
-            // the old guide is removed only when the cloud guide is known to cover every playlist
-            val wipeOld = pls.isNotEmpty() && pls.size == allPls.size && pls.all { it.id in sameServer || it.id in known }
+            val wipeOld = pls.isNotEmpty() && pls.size == allPls.size
             var mine: Set<Long>
             lastSteps = ""
             val version = man.optString("version")
@@ -276,15 +274,11 @@ object CloudGuide {
         finally { EpgImporter.fastWritesIn(false); com.zapptv.core.Bg.boostWrites = false; com.zapptv.core.Bg.lowPriority(); com.zapptv.core.Bg.dbWritesLow() }
     }
 
-    /** the guide's channels link to your playlists; a playlist counts as covered when it is on the guide's server or at
-     *  least half of its channels were found */
+    /** the guide's channels link to your playlists. Cloud was chosen for these playlists, so they stay on the Cloud Guide
+     *  whatever share of their channels it has (no silent switch to the slow guide update, ever) */
     private suspend fun linkAll(ctx: Context, pids: Set<Long>, sameServer: Set<Long>): Set<Long> {
-        val out = HashSet<Long>()
-        for (pid in pids) {
-            val (got, total) = applyMapping(ctx, pid)
-            if (pid in sameServer || (total > 0 && got * 2 >= total)) out.add(pid)
-        }
-        return out
+        for (pid in pids) applyMapping(ctx, pid)
+        return pids
     }
 
     private suspend fun applyInner(ctx: Context, f: File, aes: ByteArray, feed: String, name: String, delta: Boolean, base: String,
