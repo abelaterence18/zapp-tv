@@ -210,6 +210,38 @@ class HomeActivity : BaseActivity() {
         super.onResume()
         loadInfo()
         findViewById<View>(R.id.footballBtn).show(Prefs.showFootball)
+        askAllowUpdates()
+    }
+
+    // ------------------------------------------------------------------ app updates allowed (Android 8 and newer)
+    private var allowAsked = false
+    private var allowWaiting = false
+
+    /**
+     * A box set up through Downloader cannot install Zapp's own updates until "Install unknown apps" is on for Zapp.
+     * New users are asked once, with the two steps spelled out; "Not Now" asks again after a week.
+     */
+    private fun askAllowUpdates() {
+        if (android.os.Build.VERSION.SDK_INT < 26) return
+        if (com.zapptv.backup.AppUpdater.canInstall(this)) {
+            if (allowWaiting) { allowWaiting = false; toast("Done – Zapp can now update itself") }
+            return
+        }
+        if (allowWaiting) { allowWaiting = false; return }   // back without switching it on: no nagging now
+        if (allowAsked) return
+        val last = Prefs.sig(0, "allowUpdatesAsk").toLongOrNull() ?: 0L
+        if (System.currentTimeMillis() - last < 7 * 86_400_000L) return
+        allowAsked = true
+        window.decorView.postDelayed({
+            if (isFinishing || !hasWindowFocus()) { allowAsked = false; return@postDelayed }   // another window is open: next time
+            Prefs.setSig(0, "allowUpdatesAsk", System.currentTimeMillis().toString())
+            val v = layoutInflater.inflate(R.layout.dialog_allow_updates, null)
+            val d = androidx.appcompat.app.AlertDialog.Builder(this).setView(v)
+                .setPositiveButton("Allow Updates") { _, _ -> allowWaiting = true; com.zapptv.backup.AppUpdater.openInstallPermission(this) }
+                .setNegativeButton("Not Now", null).show()
+            d.window?.setLayout(minOf(dp(560), (resources.displayMetrics.widthPixels * 0.9).toInt()), android.view.ViewGroup.LayoutParams.WRAP_CONTENT)
+            d.getButton(android.content.DialogInterface.BUTTON_POSITIVE).requestFocus()
+        }, 1500)
     }
 
     // ------------------------------------------------------------------ live preview inside the Live card
