@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="wrap_content"
-    android:orientation="vertical" android:paddingStart="22dp" android:paddingTop="22dp" android:paddingEnd="22dp" android:paddingBottom="4dp">
+    android:orientation="vertical" android:paddingStart="18dp" android:paddingTop="18dp" android:paddingEnd="18dp" android:paddingBottom="4dp">
     <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="4dp" android:text="Playlists"
-        android:textColor="#FFFFFFFF" android:textSize="22sp" android:textStyle="bold" />
+        android:textColor="#FFFFFFFF" android:textSize="18sp" android:textStyle="bold" />
     <TextView android:id="@+id/plsSub" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="4dp" android:layout_marginTop="3dp"
-        android:text="Choose what to watch" android:textColor="#B3FFFFFF" android:textSize="13.5sp" />
+        android:text="Choose what to watch" android:textColor="#B3FFFFFF" android:textSize="12.5sp" />
     <ScrollView android:id="@+id/plsScroll" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="6dp"
         android:clipToPadding="false" android:fadingEdgeLength="16dp" android:paddingBottom="4dp" android:requiresFadingEdge="vertical" android:scrollbars="none">
         <LinearLayout android:id="@+id/plsList" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" />

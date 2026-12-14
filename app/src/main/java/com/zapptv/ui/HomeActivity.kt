@@ -528,7 +528,7 @@ class HomeActivity : BaseActivity() {
             val maxH = (resources.displayMetrics.heightPixels * 0.58).toInt()
             sc.post { if (sc.height > maxH) sc.layoutParams = sc.layoutParams.apply { height = maxH } }
             d = androidx.appcompat.app.AlertDialog.Builder(this@HomeActivity).setView(v).setNegativeButton("Close", null).show()
-            d.window?.setLayout(minOf(dp(620), (resources.displayMetrics.widthPixels * 0.9).toInt()), android.view.ViewGroup.LayoutParams.WRAP_CONTENT)
+            d.window?.setLayout(minOf(dp(460), (resources.displayMetrics.widthPixels * 0.9).toInt()), android.view.ViewGroup.LayoutParams.WRAP_CONTENT)
             // lands on the playlist you are watching (after the window is up, so the system does not move it)
             val target = focus ?: list.getChildAt(0)
             list.post { target?.requestFocus() }
