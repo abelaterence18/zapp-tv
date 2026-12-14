@@ -9,6 +9,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.EditText
 import android.widget.ImageView
+import android.widget.ProgressBar
 import android.widget.TextView
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
@@ -74,7 +75,17 @@ class SearchActivity : BaseActivity() {
             h.itemView.findViewById<TextView>(R.id.name).text = it.name
             h.itemView.findViewById<ImageView>(R.id.img).load(it.image.ifEmpty { null }) { size(200, 300); error(if (poster) R.drawable.ic_movie else R.drawable.ic_tv) }
             h.itemView.findViewById<View>(R.id.rating)?.show(false)
+            mark(h, it)
             h.itemView.setOnClickListener { _ -> pick(it) }
+        }
+        override fun onBindViewHolder(h: RecyclerView.ViewHolder, pos: Int, payloads: MutableList<Any>) {
+            if (payloads.isNotEmpty()) mark(h, items[pos]) else onBindViewHolder(h, pos)
+        }
+        /** the result playing in the preview: a red dot (channels) or a "Playing" tag (posters) */
+        private fun mark(h: RecyclerView.ViewHolder, it: Item) {
+            val on = previewing?.let { p -> p.kind == it.kind && p.id == it.id } == true
+            h.itemView.findViewById<View>(R.id.playDot)?.show(on)
+            h.itemView.findViewById<TextView>(R.id.epLabel)?.apply { text = "▶  Playing"; show(on) }
         }
     }
     private val gridAd = Grid()
@@ -204,7 +215,13 @@ class SearchActivity : BaseActivity() {
         findViewById<View>(R.id.tabs).show(any && only == -1)
         for (i in 0..2) findViewById<TextView>(tabIds[i]).apply {
             val n = results[i].size
-            text = if (n > 0) "${tabNames[i]}  ${if (n >= 80) "80+" else n}" else tabNames[i]
+            text = if (n > 0) {
+                val c = if (n >= 80) "80+" else n.toString()
+                android.text.SpannableString("${tabNames[i]}   $c").apply {
+                    setSpan(android.text.style.ForegroundColorSpan(0xB3FFFFFF.toInt()), length - c.length, length, 0)
+                    setSpan(android.text.style.RelativeSizeSpan(0.86f), length - c.length, length, 0)
+                }
+            } else tabNames[i]
             isActivated = i == tab
             alpha = if (n > 0 || i == tab) 1f else 0.55f
         }
@@ -229,7 +246,22 @@ class SearchActivity : BaseActivity() {
 
     private val frameListener = object : Player.Listener {
         // the video layer is always there (a hidden one would get no picture): the cover simply lifts off it
-        override fun onRenderedFirstFrame() { findViewById<View>(R.id.pvCover).show(false) }
+        override fun onRenderedFirstFrame() { liftCover() }
+    }
+
+    private fun liftCover() {
+        val c = findViewById<View>(R.id.pvCover)
+        if (c.visibility != View.VISIBLE) return
+        // a short fade where the box has the power for it; low-end mode simply shows the picture
+        if (Prefs.animations && !Prefs.liteMode) c.animate().alpha(0f).setDuration(160).withEndAction { c.visibility = View.GONE; c.alpha = 1f }.start()
+        else c.visibility = View.GONE
+    }
+
+    private fun markPlaying(old: Item?, new: Item?) {
+        for (x in listOfNotNull(old, new)) {
+            val i = gridAd.items.indexOfFirst { it.kind == x.kind && it.id == x.id }
+            if (i >= 0) gridAd.notifyItemChanged(i, "playing")
+        }
     }
 
     /** OK: preview it here. OK on what is already in the preview: open it. */
@@ -242,21 +274,32 @@ class SearchActivity : BaseActivity() {
 
     private fun preview(it: Item) {
         if (!::pl.isInitialized) return
+        val before = previewing
         previewing = it
+        markPlaying(before, it)
         infoJob?.cancel()
         val cover = findViewById<ImageView>(R.id.pvCover)
         // until the first picture: the logo or poster, never a black box
+        cover.animate().cancel(); cover.alpha = 1f
         cover.visibility = View.VISIBLE
         val live = it.kind == Kind.LIVE
-        cover.setPadding(if (live) dp(48) else 0, if (live) dp(40) else 0, if (live) dp(48) else 0, if (live) dp(40) else 0)
+        cover.setPadding(if (live) dp(64) else 0, if (live) dp(44) else 0, if (live) dp(64) else 0, if (live) dp(44) else 0)
         cover.scaleType = if (live) ImageView.ScaleType.FIT_CENTER else ImageView.ScaleType.CENTER_CROP
         cover.load(it.image.ifEmpty { null }) { crossfade(false); size(640, 360); error(if (live) R.drawable.ic_tv else R.drawable.ic_movie) }
+        findViewById<TextView>(R.id.pvKind).text = when (it.kind) { Kind.LIVE -> "LIVE TV"; Kind.MOVIE -> "MOVIE"; else -> "SERIES" }
         findViewById<TextView>(R.id.pvTitle).text = it.name
         findViewById<TextView>(R.id.pvSub).text = ""
+        findViewById<View>(R.id.pvProg).show(false)
+        findViewById<View>(R.id.pvNext).show(false)
+        findViewById<TextView>(R.id.pvBadge).apply {
+            text = "● LIVE"; show(live)
+            setBackgroundResource(if (live) R.drawable.live_badge else R.drawable.status_pill)
+            val h = dp(if (live) 0 else 4); setPadding(dp(if (live) 7 else 10), h, dp(if (live) 7 else 10), h)
+        }
         findViewById<TextView>(R.id.pvKeys).text = when (it.kind) {
-            Kind.LIVE -> "OK Again  ·  Full Screen"
-            Kind.MOVIE -> "OK Again  ·  Watch Full Screen"
-            else -> "OK Again  ·  Episodes"
+            Kind.LIVE -> "Again for Full Screen"
+            Kind.MOVIE -> "Again to Watch Full Screen"
+            else -> "Again for All Episodes"
         }
         setBusy("Loading")
         PlayerHub.claim(this)
@@ -276,9 +319,9 @@ class SearchActivity : BaseActivity() {
                         val l = com.zapptv.epg.EpgRepo.upcoming(o.epgId, 3)
                         val now = l.firstOrNull { e -> e.start <= t && e.stop > t }
                         val next = l.firstOrNull { e -> e.start > t }
-                        findViewById<TextView>(R.id.pvSub).text = listOfNotNull(
-                            now?.let { n -> "Now: ${n.title}  ·  until ${Fmt.time(n.stop)}" },
-                            next?.let { n -> "Next: ${n.title}  ·  ${Fmt.time(n.start)}" }).joinToString("\n")
+                        findViewById<TextView>(R.id.pvSub).text = now?.let { n -> "${Fmt.time(n.start)} – ${Fmt.time(n.stop)}   ${n.title}" } ?: ""
+                        findViewById<ProgressBar>(R.id.pvProg).apply { show(now != null); progress = now?.let { n -> com.zapptv.epg.EpgRepo.progress(n) } ?: 0 }
+                        findViewById<TextView>(R.id.pvNext).apply { text = next?.let { n -> "Next  ${Fmt.time(n.start)}   ${n.title}" } ?: ""; show(next != null) }
                         delay(30_000)
                     }
                 }
@@ -289,6 +332,8 @@ class SearchActivity : BaseActivity() {
                     // where you left off, if you started it before
                     val h = try { Repo.db.user().history(pl.id, Kind.MOVIE, o.streamId) } catch (_: Exception) { null }
                     if (previewing !== it) return@launch
+                    val at = h?.positionMs?.takeIf { ms -> ms > 60_000 }
+                    findViewById<TextView>(R.id.pvBadge).apply { text = at?.let { ms -> "Resumes at ${ms / 3600_000}:${"%02d".format(ms / 60_000 % 60)}" } ?: ""; show(at != null) }
                     PlayerHub.playVod(Repo.movieUrl(pl, o), o.name, h?.positionMs?.takeIf { ms -> ms > 0 } ?: 0L)
                 }
             }
@@ -299,7 +344,9 @@ class SearchActivity : BaseActivity() {
                     val ep = try { episodeToPreview(o) } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e; null }
                     if (previewing !== it) return@launch
                     if (ep == null) { PlayerHub.stop(); setBusy(null); findViewById<TextView>(R.id.pvSub).text = listOf(base, "No episodes to preview").filter { s -> s.isNotEmpty() }.joinToString("\n"); return@launch }
-                    findViewById<TextView>(R.id.pvSub).text = listOf(base, ep.second).filter { s -> s.isNotEmpty() }.joinToString("\n")
+                    findViewById<TextView>(R.id.pvSub).text = base
+                    findViewById<TextView>(R.id.pvNext).apply { text = ep.second.substringAfter("·").trim(); show(text.isNotEmpty()) }
+                    findViewById<TextView>(R.id.pvBadge).apply { text = ep.second.substringBefore("·").trim(); show(true) }
                     PlayerHub.playVod(ep.first, o.name, 0L)
                 }
             }
@@ -370,6 +417,7 @@ class SearchActivity : BaseActivity() {
         if (previewing == null) return
         PlayerHub.player().removeListener(frameListener)
         PlayerHub.stopIfOwner(this)
+        markPlaying(previewing, null)
         previewing = null
         pv.player = null
         findViewById<View>(R.id.pvCover).show(true)
@@ -381,10 +429,12 @@ class SearchActivity : BaseActivity() {
         launching = false
         // back from a film or a series: the preview shows what was last chosen, ready for OK
         if (previewing == null) {
-            findViewById<TextView>(R.id.pvTitle).text = "Preview"
-            findViewById<TextView>(R.id.pvSub).text = "Press OK on any result to watch it here."
-            findViewById<TextView>(R.id.pvKeys).text = "OK  Preview"
-            findViewById<ImageView>(R.id.pvCover).apply { setImageResource(R.drawable.ic_tv); scaleType = ImageView.ScaleType.CENTER; setPadding(0, 0, 0, 0) }
+            findViewById<TextView>(R.id.pvKind).text = "PREVIEW"
+            findViewById<TextView>(R.id.pvTitle).text = "Nothing Playing Yet"
+            findViewById<TextView>(R.id.pvSub).text = "Choose a result and press OK to watch it here."
+            findViewById<View>(R.id.pvProg).show(false); findViewById<View>(R.id.pvNext).show(false); findViewById<View>(R.id.pvBadge).show(false)
+            findViewById<TextView>(R.id.pvKeys).text = "Preview"
+            findViewById<ImageView>(R.id.pvCover).apply { animate().cancel(); alpha = 0.5f; visibility = View.VISIBLE; setImageResource(R.drawable.live_play_big); scaleType = ImageView.ScaleType.CENTER; setPadding(0, 0, 0, 0) }
         }
     }
 
