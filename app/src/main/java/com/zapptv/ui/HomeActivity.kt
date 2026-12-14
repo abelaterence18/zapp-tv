@@ -477,11 +477,52 @@ class HomeActivity : BaseActivity() {
     private fun switchPlaylist() {
         lifecycleScope.launch {
             val all = Repo.db.playlists().all()
-            val names = all.map { it.name + if (it.id == Prefs.activePlaylist) "  ✓" else "" } + "+ Add playlist"
-            Dialogs.choose(this@HomeActivity, "Playlists", names) { w ->
-                if (w == all.size) startActivity(Intent(this@HomeActivity, AddPlaylistActivity::class.java))
-                else { Prefs.activePlaylist = all[w].id; loadInfo() }
+            val v = layoutInflater.inflate(R.layout.dialog_playlists, null)
+            val list = v.findViewById<android.widget.LinearLayout>(R.id.plsList)
+            v.findViewById<TextView>(R.id.plsSub).text =
+                if (all.size > 1) "${all.size} playlists  ·  choose what to watch" else "Add another playlist to switch between them"
+            var d: androidx.appcompat.app.AlertDialog? = null
+            var focus: View? = null
+            for (p in all) {
+                val c = layoutInflater.inflate(R.layout.item_playlist_card, list, false)
+                c.findViewById<TextView>(R.id.pcAvatar).text = p.name.trim().take(1).uppercase().ifEmpty { "P" }
+                c.findViewById<TextView>(R.id.pcName).text = p.name
+                c.findViewById<TextView>(R.id.pcCounts).text =
+                    "${"%,d".format(p.liveCount)} channels  ·  ${"%,d".format(p.movieCount)} movies  ·  ${"%,d".format(p.seriesCount)} series"
+                val days = if (p.expiry > 0) (p.expiry - System.currentTimeMillis()) / 86_400_000L else -1L
+                c.findViewById<TextView>(R.id.pcExpiry).apply {
+                    text = listOfNotNull(
+                        when { p.expiry <= 0 -> null; days < 0 -> "Expired"; days == 0L -> "Expires today"; else -> "Expires ${Fmt.date(p.expiry)}  ·  $days days" },
+                        if (p.maxConn > 0) "${p.maxConn} connection${if (p.maxConn == 1) "" else "s"}" else null,
+                        if (p.lastUpdated > 0) "Updated ${Fmt.whenAt(p.lastUpdated)}" else null
+                    ).joinToString("  ·  ")
+                    show(text.isNotEmpty())
+                    if (days in 0..7 || (p.expiry > 0 && days < 0)) setTextColor(0xFFFFB74D.toInt())
+                }
+                val active = p.id == Prefs.activePlaylist
+                c.findViewById<View>(R.id.pcActive).show(active)
+                if (active) focus = c
+                c.setOnClickListener {
+                    d?.dismiss()
+                    if (!active) { Prefs.activePlaylist = p.id; loadInfo(); toast("Now watching ${p.name}") }
+                }
+                list.addView(c)
             }
+            val add = layoutInflater.inflate(R.layout.item_playlist_card, list, false)
+            add.findViewById<View>(R.id.pcAvatar).show(false)
+            add.findViewById<View>(R.id.pcIcon).show(true)
+            add.findViewById<TextView>(R.id.pcName).text = "Add Playlist"
+            add.findViewById<TextView>(R.id.pcCounts).text = "Xtream login, M3U link or set up with your phone"
+            add.findViewById<View>(R.id.pcExpiry).show(false)
+            add.setOnClickListener { d?.dismiss(); startActivity(Intent(this@HomeActivity, AddPlaylistActivity::class.java)) }
+            list.addView(add)
+            // the list never runs off the screen: it scrolls inside the window
+            val sc = v.findViewById<View>(R.id.plsScroll)
+            val maxH = (resources.displayMetrics.heightPixels * 0.58).toInt()
+            sc.post { if (sc.height > maxH) sc.layoutParams = sc.layoutParams.apply { height = maxH } }
+            d = androidx.appcompat.app.AlertDialog.Builder(this@HomeActivity).setView(v).setNegativeButton("Close", null).show()
+            d.window?.setLayout(minOf(dp(620), (resources.displayMetrics.widthPixels * 0.9).toInt()), android.view.ViewGroup.LayoutParams.WRAP_CONTENT)
+            (focus ?: list.getChildAt(0))?.requestFocus()
         }
     }
 
