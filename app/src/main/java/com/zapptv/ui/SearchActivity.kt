@@ -23,36 +23,61 @@ import com.zapptv.data.Repo
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.media3.common.Player
+import androidx.media3.ui.PlayerView
+import androidx.recyclerview.widget.GridLayoutManager
+import com.zapptv.data.LiveChannel
+import com.zapptv.data.Movie
+import com.zapptv.data.Series
+import com.zapptv.player.PStatus
+import com.zapptv.player.PlayerHub
 
-/** Instant search across up to 300k items (indexed, normalised names; accents and symbols ignored). */
+/**
+ * Instant search across up to 300k items (indexed, normalised names; accents and symbols ignored).
+ *
+ * Results are split into Live TV, Movies and Series. OK on a result plays it in the preview on the right; OK on the
+ * same result again opens it (a channel full screen, a film in the player, a series on its episodes page). Moving
+ * to another result and pressing OK previews that one – no going back and forth to see if something works.
+ */
 class SearchActivity : BaseActivity() {
     override val hasTextFields = true
-    private class Item(val id: String, val name: String, val image: String)
+    private class Item(val kind: Int, val id: String, val name: String, val image: String, val obj: Any)
     private lateinit var pl: Playlist
     private var job: Job? = null
     private var only = -1
 
-    private inner class ResAdapter(val layout: Int, val onClick: (Item) -> Unit) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
+    private var results = arrayOf<List<Item>>(emptyList(), emptyList(), emptyList())   // live, movies, series
+    private var tab = 0
+    private lateinit var grid: RecyclerView
+    private lateinit var gridLm: GridLayoutManager
+    private val tabIds = intArrayOf(R.id.tabLive, R.id.tabMovies, R.id.tabSeries)
+    private val tabNames = arrayOf("Live TV", "Movies", "Series")
+
+    // ------------------------------------------------------------------ results grid
+    private inner class Grid : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
         var items: List<Item> = emptyList()
+        override fun getItemViewType(position: Int) = if (items[position].kind == Kind.LIVE) 0 else 1
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
-            val v = LayoutInflater.from(parent.context).inflate(layout, parent, false)
-            if (layout == R.layout.item_poster) { v.layoutParams = v.layoutParams.apply { width = dp(132) }; v.findViewById<View>(R.id.posterFrame)?.clipToOutline = true }
+            val v = LayoutInflater.from(parent.context).inflate(if (viewType == 0) R.layout.item_search_live else R.layout.item_poster, parent, false)
+            if (viewType == 0) v.layoutParams = RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(58)).apply { setMargins(dp(4), dp(4), dp(4), dp(4)) }
+            else v.findViewById<View>(R.id.posterFrame)?.clipToOutline = true
             return object : RecyclerView.ViewHolder(v) {}
         }
         override fun getItemCount() = items.size
         override fun onBindViewHolder(h: RecyclerView.ViewHolder, pos: Int) {
             val it = items[pos]
+            val poster = it.kind != Kind.LIVE
             h.itemView.findViewById<TextView>(R.id.name).text = it.name
-            h.itemView.findViewById<ImageView>(R.id.img).load(it.image.ifEmpty { null }) { size(200, 300); error(if (layout == R.layout.item_poster) R.drawable.ic_movie else R.drawable.ic_tv) }
+            h.itemView.findViewById<ImageView>(R.id.img).load(it.image.ifEmpty { null }) { size(200, 300); error(if (poster) R.drawable.ic_movie else R.drawable.ic_tv) }
             h.itemView.findViewById<View>(R.id.rating)?.show(false)
-            h.itemView.setOnClickListener { _ -> onClick(it) }
+            h.itemView.setOnClickListener { _ -> pick(it) }
         }
     }
-
-    // a channel opened from search replaces the search screen: BACK from Live TV goes home, not back here
-    private val liveAd by lazy { ResAdapter(R.layout.item_search_live) { remember(); startActivity(Intent(this, LiveActivity::class.java).putExtra("streamId", it.id).putExtra("full", true)); finish() } }
-    private val movieAd by lazy { ResAdapter(R.layout.item_poster) { remember(); startActivity(Intent(this, MovieDetailActivity::class.java).putExtra("id", it.id)) } }
-    private val seriesAd by lazy { ResAdapter(R.layout.item_poster) { remember(); startActivity(Intent(this, SeriesDetailActivity::class.java).putExtra("id", it.id)) } }
+    private val gridAd = Grid()
 
     // ------------------------------------------------------------------ recent searches & suggestions
     private fun history(): List<String> = Prefs.searchHistory.split('\n').filter { it.isNotBlank() }
@@ -94,27 +119,28 @@ class SearchActivity : BaseActivity() {
         }))
     }
 
-    /** While typing: names that match, as suggestions you can pick – the text you typed is never altered. */
-    private fun showSuggestions(names: List<String>, typed: String) {
-        val row = findViewById<android.widget.LinearLayout>(R.id.sugRow)
-        row.removeAllViews()
-        val pick = names.map { it.trim() }.filter { it.isNotEmpty() && !it.equals(typed, true) }.distinctBy { it.lowercase() }.take(8)
-        findViewById<TextView>(R.id.sugLabel).apply { text = "Suggestions"; show(pick.isNotEmpty()) }
-        findViewById<View>(R.id.sugScroll).show(pick.isNotEmpty())
-        for (n in pick) row.addView(chip(n, { setQuery(n) }))
-    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_search)
         only = intent.getIntExtra("kind", -1)
-        fun setup(id: Int, ad: RecyclerView.Adapter<*>) {
-            val rv = findViewById<RecyclerView>(id)
-            rv.layoutManager = LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false)
-            rv.adapter = ad
-            rv.itemAnimator = null
+        grid = findViewById(R.id.grid)
+        gridLm = GridLayoutManager(this, 2)
+        grid.layoutManager = gridLm
+        grid.adapter = gridAd
+        grid.itemAnimator = null
+        grid.setHasFixedSize(true)
+        // columns follow the room there is: two channel rows side by side, or as many posters as fit
+        grid.addOnLayoutChangeListener { _, l, _, r, _, ol, _, or_, _ -> if (r - l != or_ - ol) applySpan() }
+        for (i in 0..2) findViewById<TextView>(tabIds[i]).setOnClickListener { selectTab(i) }
+        // LEFT / RIGHT between the tabs changes the list; arriving on the tabs from elsewhere lands on the one shown
+        window.decorView.viewTreeObserver.addOnGlobalFocusChangeListener { old, new ->
+            val ni = tabIds.indexOf(new?.id ?: 0)
+            if (ni < 0) return@addOnGlobalFocusChangeListener
+            val oi = tabIds.indexOf(old?.id ?: 0)
+            if (oi >= 0) { if (ni != tab) selectTab(ni) }
+            else if (ni != tab) findViewById<View>(tabIds[tab]).requestFocus()
         }
-        setup(R.id.live, liveAd); setup(R.id.movies, movieAd); setup(R.id.series, seriesAd)
         val q = findViewById<EditText>(R.id.query)
         q.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
@@ -124,6 +150,8 @@ class SearchActivity : BaseActivity() {
         q.setOnEditorActionListener { _, _, _ ->
             remember()
             (getSystemService(INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager).hideSoftInputFromWindow(q.windowToken, 0)
+            // straight to the results
+            if (gridAd.itemCount > 0) grid.post { (gridLm.findViewByPosition(0) ?: grid).requestFocus() }
             true
         }
         q.requestFocus()
@@ -133,32 +161,237 @@ class SearchActivity : BaseActivity() {
             // the instant search index is made while you start typing
             com.zapptv.data.SearchIndex.prepare(pl.id, only == -1 || only == Kind.LIVE, only == -1 || only == Kind.MOVIE, only == -1 || only == Kind.SERIES)
         }
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) { PlayerHub.status.collect { renderStatus(it) } }
+        }
+    }
+
+    private fun applySpan() {
+        val w = grid.width - grid.paddingLeft - grid.paddingRight
+        if (w <= 0) return
+        val span = if (tab == 0) maxOf(1, w / dp(240)) else maxOf(2, w / dp(126))
+        if (gridLm.spanCount != span) gridLm.spanCount = span
     }
 
     private fun search(text: String) {
         job?.cancel()
         val key = Norm.searchKey(text)
         val hint = findViewById<TextView>(R.id.hint)
-        if (key.length < 2) { hint.text = "Type at least 2 letters"; show(emptyList(), emptyList(), emptyList()); showHistory(); return }
+        if (key.length < 2) {
+            hint.text = "Type at least 2 letters"; hint.show(true)
+            results = arrayOf(emptyList(), emptyList(), emptyList()); showResults(); showHistory(); return
+        }
         job = lifecycleScope.launch {
             delay(150)            // instant search: only a short pause so a fast typist is not searched letter by letter
             if (!::pl.isInitialized) return@launch
             val SI = com.zapptv.data.SearchIndex
-            val live = if (only == -1 || only == Kind.LIVE) SI.live(pl.id, key, 80).map { Item(it.streamId, it.name, it.logo) } else emptyList()
-            val movies = if (only == -1 || only == Kind.MOVIE) SI.movies(pl.id, key, 80).map { Item(it.streamId, it.name, it.cover) } else emptyList()
-            val series = if (only == -1 || only == Kind.SERIES) SI.series(pl.id, key, 80).map { Item(it.seriesId, it.name, it.cover) } else emptyList()
-            show(live, movies, series)
-            showSuggestions((live.take(4) + movies.take(3) + series.take(3)).map { it.name }, text.trim())
-            hint.text = if (live.isEmpty() && movies.isEmpty() && series.isEmpty()) "Nothing found" else "${live.size} channels • ${movies.size} movies • ${series.size} series"
+            val live = if (only == -1 || only == Kind.LIVE) SI.live(pl.id, key, 80).map { Item(Kind.LIVE, it.streamId, it.name, it.logo, it) } else emptyList()
+            val movies = if (only == -1 || only == Kind.MOVIE) SI.movies(pl.id, key, 80).map { Item(Kind.MOVIE, it.streamId, it.name, it.cover, it) } else emptyList()
+            val series = if (only == -1 || only == Kind.SERIES) SI.series(pl.id, key, 80).map { Item(Kind.SERIES, it.seriesId, it.name, it.cover, it) } else emptyList()
+            results = arrayOf(live, movies, series)
+            findViewById<View>(R.id.sugLabel).show(false); findViewById<View>(R.id.sugScroll).show(false)
+            val none = live.isEmpty() && movies.isEmpty() && series.isEmpty()
+            hint.text = "Nothing found"; hint.show(none)
+            // while you type, the list shown is the first one with results (your choice of tab is kept once you browse)
+            if (!grid.hasFocus() && results[tab].isEmpty()) results.indexOfFirst { it.isNotEmpty() }.takeIf { it >= 0 }?.let { tab = it }
+            showResults()
         }
     }
 
-    private fun show(live: List<Item>, movies: List<Item>, series: List<Item>) {
-        liveAd.items = live; liveAd.notifyDataSetChanged()
-        movieAd.items = movies; movieAd.notifyDataSetChanged()
-        seriesAd.items = series; seriesAd.notifyDataSetChanged()
-        findViewById<View>(R.id.labelLive).show(live.isNotEmpty()); findViewById<View>(R.id.live).show(live.isNotEmpty())
-        findViewById<View>(R.id.labelMovies).show(movies.isNotEmpty()); findViewById<View>(R.id.movies).show(movies.isNotEmpty())
-        findViewById<View>(R.id.labelSeries).show(series.isNotEmpty()); findViewById<View>(R.id.series).show(series.isNotEmpty())
+    private fun showResults() {
+        val any = results.any { it.isNotEmpty() }
+        findViewById<View>(R.id.body).show(any)
+        findViewById<View>(R.id.tabs).show(any && only == -1)
+        for (i in 0..2) findViewById<TextView>(tabIds[i]).apply {
+            val n = results[i].size
+            text = if (n > 0) "${tabNames[i]}  ${if (n >= 80) "80+" else n}" else tabNames[i]
+            isActivated = i == tab
+            alpha = if (n > 0 || i == tab) 1f else 0.55f
+        }
+        findViewById<View>(R.id.query).nextFocusDownId = if (only == -1) tabIds[tab] else R.id.grid
+        gridAd.items = results[tab]
+        applySpan()
+        gridAd.notifyDataSetChanged()
+        grid.scrollToPosition(0)
+    }
+
+    private fun selectTab(i: Int) {
+        if (i == tab) return
+        tab = i
+        showResults()
+    }
+
+    // ------------------------------------------------------------------ preview
+    private var previewing: Item? = null
+    private var launching = false
+    private var infoJob: Job? = null
+    private val pv by lazy { findViewById<PlayerView>(R.id.pvPlayer) }
+
+    private val frameListener = object : Player.Listener {
+        override fun onRenderedFirstFrame() { pv.visibility = View.VISIBLE; findViewById<View>(R.id.pvCover).show(false) }
+    }
+
+    /** OK: preview it here. OK on what is already in the preview: open it. */
+    private fun pick(it: Item) {
+        remember()
+        val cur = previewing
+        if (cur != null && cur.kind == it.kind && cur.id == it.id) { open(it); return }
+        preview(it)
+    }
+
+    private fun preview(it: Item) {
+        if (!::pl.isInitialized) return
+        previewing = it
+        infoJob?.cancel()
+        val cover = findViewById<ImageView>(R.id.pvCover)
+        // until the first picture: the logo or poster, never a black box
+        cover.visibility = View.VISIBLE
+        val live = it.kind == Kind.LIVE
+        cover.setPadding(if (live) dp(48) else 0, if (live) dp(40) else 0, if (live) dp(48) else 0, if (live) dp(40) else 0)
+        cover.scaleType = if (live) ImageView.ScaleType.FIT_CENTER else ImageView.ScaleType.CENTER_CROP
+        cover.load(it.image.ifEmpty { null }) { crossfade(false); size(640, 360); error(if (live) R.drawable.ic_tv else R.drawable.ic_movie) }
+        findViewById<TextView>(R.id.pvTitle).text = it.name
+        findViewById<TextView>(R.id.pvSub).text = ""
+        findViewById<TextView>(R.id.pvKeys).text = when (it.kind) {
+            Kind.LIVE -> "OK Again  ·  Full Screen"
+            Kind.MOVIE -> "OK Again  ·  Watch Full Screen"
+            else -> "OK Again  ·  Episodes"
+        }
+        setBusy("Loading")
+        PlayerHub.claim(this)
+        val p = PlayerHub.player()
+        p.removeListener(frameListener); p.addListener(frameListener)
+        p.volume = 1f
+        PlayerHub.attach(pv)
+        when (val o = it.obj) {
+            is LiveChannel -> {
+                PlayerHub.playLive(Repo.liveUrl(pl, o), o.name, o.logo)
+                infoJob = lifecycleScope.launch {
+                    while (true) {
+                        val t = System.currentTimeMillis()
+                        val l = com.zapptv.epg.EpgRepo.upcoming(o.epgId, 3)
+                        val now = l.firstOrNull { e -> e.start <= t && e.stop > t }
+                        val next = l.firstOrNull { e -> e.start > t }
+                        findViewById<TextView>(R.id.pvSub).text = listOfNotNull(
+                            now?.let { n -> "Now: ${n.title}  ·  until ${Fmt.time(n.stop)}" },
+                            next?.let { n -> "Next: ${n.title}  ·  ${Fmt.time(n.start)}" }).joinToString("\n")
+                        delay(30_000)
+                    }
+                }
+            }
+            is Movie -> {
+                findViewById<TextView>(R.id.pvSub).text = listOf(o.year, if (o.rating.isNotEmpty() && o.rating != "0") "★ ${o.rating}" else "").filter { s -> s.isNotEmpty() }.joinToString("  ·  ")
+                infoJob = lifecycleScope.launch {
+                    // where you left off, if you started it before
+                    val h = try { Repo.db.user().history(pl.id, Kind.MOVIE, o.streamId) } catch (_: Exception) { null }
+                    if (previewing !== it) return@launch
+                    PlayerHub.playVod(Repo.movieUrl(pl, o), o.name, h?.positionMs?.takeIf { ms -> ms > 0 } ?: 0L)
+                }
+            }
+            is Series -> {
+                val base = listOf(o.year, if (o.rating.isNotEmpty() && o.rating != "0") "★ ${o.rating}" else "").filter { s -> s.isNotEmpty() }.joinToString("  ·  ")
+                findViewById<TextView>(R.id.pvSub).text = base
+                infoJob = lifecycleScope.launch {
+                    val ep = try { episodeToPreview(o) } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e; null }
+                    if (previewing !== it) return@launch
+                    if (ep == null) { PlayerHub.stop(); setBusy(null); findViewById<TextView>(R.id.pvSub).text = listOf(base, "No episodes to preview").filter { s -> s.isNotEmpty() }.joinToString("\n"); return@launch }
+                    findViewById<TextView>(R.id.pvSub).text = listOf(base, ep.second).filter { s -> s.isNotEmpty() }.joinToString("\n")
+                    PlayerHub.playVod(ep.first, o.name, 0L)
+                }
+            }
+        }
+    }
+
+    /** the episode you would continue with (or the first one): its address and a label */
+    private suspend fun episodeToPreview(s: Series): Pair<String, String>? {
+        val last = Repo.db.user().history(pl.id, Kind.SERIES, s.seriesId)?.extra.orEmpty()
+        val local = Repo.db.series().episodes(pl.id, s.seriesId)
+        if (local.isNotEmpty() || !Repo.hasXtreamApi(pl)) {
+            if (local.isEmpty()) return null
+            val e = local.firstOrNull { "${s.seriesId}_${it.season}_${it.episode}" == last } ?: local.first()
+            val ext = e.url.substringAfterLast('.', "mp4").substringBefore('?')
+            return Repo.episodeUrl(pl, "${s.seriesId}_${e.season}_${e.episode}", ext, e.url) to "S${e.season} E${e.episode}  ·  ${e.title}"
+        }
+        val o = withContext(Dispatchers.IO) { org.json.JSONObject(com.zapptv.core.Net.getString(Repo.api(pl, "get_series_info", "&series_id=${s.seriesId}"))) }
+        class E(val id: String, val season: Int, val num: Int, val title: String, val ext: String)
+        val out = ArrayList<E>()
+        fun addArr(arr: org.json.JSONArray, seasonHint: Int) {
+            for (i in 0 until arr.length()) {
+                val e = arr.optJSONObject(i) ?: continue
+                out.add(E(e.optString("id"), e.optString("season").toIntOrNull() ?: seasonHint, e.optString("episode_num").toIntOrNull() ?: (i + 1),
+                    e.optString("title").ifEmpty { "Episode ${i + 1}" }, e.optString("container_extension").ifEmpty { "mp4" }))
+            }
+        }
+        when (val eps = o.opt("episodes")) {
+            is org.json.JSONObject -> { val k = eps.keys(); while (k.hasNext()) { val n = k.next(); eps.optJSONArray(n)?.let { a -> addArr(a, n.toIntOrNull() ?: 1) } } }
+            is org.json.JSONArray -> for (i in 0 until eps.length()) { eps.optJSONArray(i)?.let { a -> addArr(a, i + 1) } }
+        }
+        if (out.isEmpty()) return null
+        out.sortWith(compareBy<E>({ it.season }, { it.num }))
+        val e = out.firstOrNull { it.id == last } ?: out.first()
+        return Repo.episodeUrl(pl, e.id, e.ext) to "S${e.season} E${e.num}  ·  ${e.title}"
+    }
+
+    private fun open(it: Item) {
+        when (val o = it.obj) {
+            is LiveChannel -> {
+                // the channel keeps playing: full screen takes over the same stream (no new start)
+                launching = true
+                startActivity(Intent(this, LiveActivity::class.java).putExtra("streamId", o.streamId).putExtra("full", true))
+                finish()
+            }
+            is Movie -> PlayerActivity.start(this, listOf(VodItem.movie(pl, o)), 0, 1)
+            is Series -> { stopPreview(); startActivity(Intent(this, SeriesDetailActivity::class.java).putExtra("id", o.seriesId)) }
+        }
+    }
+
+    private fun setBusy(text: String?) {
+        findViewById<View>(R.id.pvBusy).show(text != null)
+        if (text != null) findViewById<TextView>(R.id.pvBusyText).text = text
+    }
+
+    private fun renderStatus(s: PStatus) {
+        if (previewing == null) return
+        when (s.state) {
+            PStatus.LOADING -> setBusy("Loading")
+            PStatus.RECONNECTING -> setBusy("Reconnecting")
+            PStatus.ERROR -> setBusy("Not Available Right Now")
+            PStatus.PLAYING -> setBusy(null)
+            else -> {}
+        }
+    }
+
+    private fun stopPreview() {
+        infoJob?.cancel()
+        if (previewing == null) return
+        PlayerHub.player().removeListener(frameListener)
+        PlayerHub.stopIfOwner(this)
+        previewing = null
+        pv.player = null
+        pv.visibility = View.INVISIBLE
+        findViewById<View>(R.id.pvCover).show(true)
+        setBusy(null)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        launching = false
+        // back from a film or a series: the preview shows what was last chosen, ready for OK
+        if (previewing == null) {
+            findViewById<TextView>(R.id.pvTitle).text = "Preview"
+            findViewById<TextView>(R.id.pvSub).text = "Press OK on any result to watch it here."
+            findViewById<TextView>(R.id.pvKeys).text = "OK  Preview"
+            findViewById<ImageView>(R.id.pvCover).apply { setImageResource(R.drawable.ic_tv); scaleType = ImageView.ScaleType.CENTER; setPadding(0, 0, 0, 0) }
+        }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (launching) {
+            infoJob?.cancel()
+            if (previewing != null) PlayerHub.player().removeListener(frameListener)
+            pv.player = null
+            previewing = null
+        } else stopPreview()
     }
 }
