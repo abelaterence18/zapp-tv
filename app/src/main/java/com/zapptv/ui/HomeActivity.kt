@@ -487,17 +487,23 @@ class HomeActivity : BaseActivity() {
                 val c = layoutInflater.inflate(R.layout.item_playlist_card, list, false)
                 c.findViewById<TextView>(R.id.pcAvatar).text = p.name.trim().take(1).uppercase().ifEmpty { "P" }
                 c.findViewById<TextView>(R.id.pcName).text = p.name
-                c.findViewById<TextView>(R.id.pcCounts).text =
-                    "${"%,d".format(p.liveCount)} channels  ·  ${"%,d".format(p.movieCount)} movies  ·  ${"%,d".format(p.seriesCount)} series"
+                c.findViewById<TextView>(R.id.pcLive).text = "%,d".format(p.liveCount)
+                c.findViewById<TextView>(R.id.pcMovies).text = "%,d".format(p.movieCount)
+                c.findViewById<TextView>(R.id.pcSeries).text = "%,d".format(p.seriesCount)
                 val days = if (p.expiry > 0) (p.expiry - System.currentTimeMillis()) / 86_400_000L else -1L
                 c.findViewById<TextView>(R.id.pcExpiry).apply {
-                    text = listOfNotNull(
-                        when { p.expiry <= 0 -> null; days < 0 -> "Expired"; days == 0L -> "Expires today"; else -> "Expires ${Fmt.date(p.expiry)}  ·  $days days" },
-                        if (p.maxConn > 0) "${p.maxConn} connection${if (p.maxConn == 1) "" else "s"}" else null,
-                        if (p.lastUpdated > 0) "Updated ${Fmt.whenAt(p.lastUpdated)}" else null
-                    ).joinToString("  ·  ")
+                    text = when {
+                        p.expiry <= 0 -> ""
+                        days < 0 -> "Expired"
+                        days == 0L -> "Expires Today"
+                        else -> "Expires ${Fmt.date(p.expiry)}  ·  $days ${if (days == 1L) "Day" else "Days"} Left"
+                    }
                     show(text.isNotEmpty())
-                    if (days in 0..7 || (p.expiry > 0 && days < 0)) setTextColor(0xFFFFB74D.toInt())
+                    if (p.expiry > 0 && days <= 7) setTextColor(0xFFFFB74D.toInt())
+                }
+                c.findViewById<TextView>(R.id.pcConn).apply {
+                    text = if (p.maxConn > 0) "${p.maxConn} ${if (p.maxConn == 1) "Connection" else "Connections"}" else ""
+                    show(text.isNotEmpty())
                 }
                 val active = p.id == Prefs.activePlaylist
                 c.findViewById<View>(R.id.pcActive).show(active)
@@ -512,8 +518,9 @@ class HomeActivity : BaseActivity() {
             add.findViewById<View>(R.id.pcAvatar).show(false)
             add.findViewById<View>(R.id.pcIcon).show(true)
             add.findViewById<TextView>(R.id.pcName).text = "Add Playlist"
-            add.findViewById<TextView>(R.id.pcCounts).text = "Xtream login, M3U link or set up with your phone"
-            add.findViewById<View>(R.id.pcExpiry).show(false)
+            add.findViewById<TextView>(R.id.pcCounts).apply { text = "Xtream login, M3U link or set up with your phone"; show(true) }
+            add.findViewById<View>(R.id.pcStats).show(false)
+            add.findViewById<View>(R.id.pcMeta).show(false)
             add.setOnClickListener { d?.dismiss(); startActivity(Intent(this@HomeActivity, AddPlaylistActivity::class.java)) }
             list.addView(add)
             // the list never runs off the screen: it scrolls inside the window
@@ -522,7 +529,9 @@ class HomeActivity : BaseActivity() {
             sc.post { if (sc.height > maxH) sc.layoutParams = sc.layoutParams.apply { height = maxH } }
             d = androidx.appcompat.app.AlertDialog.Builder(this@HomeActivity).setView(v).setNegativeButton("Close", null).show()
             d.window?.setLayout(minOf(dp(620), (resources.displayMetrics.widthPixels * 0.9).toInt()), android.view.ViewGroup.LayoutParams.WRAP_CONTENT)
-            (focus ?: list.getChildAt(0))?.requestFocus()
+            // lands on the playlist you are watching (after the window is up, so the system does not move it)
+            val target = focus ?: list.getChildAt(0)
+            list.post { target?.requestFocus() }
         }
     }
 
