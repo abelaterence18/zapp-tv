@@ -84,6 +84,9 @@ object SearchIndex {
         if (words.isEmpty()) return emptyList()
         val text = t.text
         val out = ArrayList<Long>(minOf(limit, 64))
+        // where each further word is next found: the search only moves forward, so every word's place is found once
+        // and reused (no scan to the end of the list for every name – that made a search with no results freeze)
+        val nxt = IntArray(words.size) { -2 }
         var pos = 0
         while (out.size < limit) {
             val hit = text.indexOf(words[0], pos)
@@ -95,12 +98,16 @@ object SearchIndex {
             // the other words after it, in order, inside the same name
             var at = hit + words[0].length
             var ok = true
+            var stop = false
             for (w in 1 until words.size) {
-                val f = text.indexOf(words[w], at)
-                if (f < 0 || f + words[w].length > end) { ok = false; break }
+                if (nxt[w] != -1 && nxt[w] < at) nxt[w] = text.indexOf(words[w], at)
+                val f = nxt[w]
+                if (f < 0) { ok = false; stop = true; break }      // not anywhere further on: no more results
+                if (f + words[w].length > end) { ok = false; break }
                 at = f + words[w].length
             }
             if (ok) out.add(t.rids[i])
+            if (stop) break
             // the first place a name has the first word leaves the most room for the others: nothing more to try in it
             pos = end + 1
         }
@@ -111,7 +118,7 @@ object SearchIndex {
                                 fetch: suspend (List<Long>) -> List<T>, keyOf: (T) -> String, orderOf: (T) -> Int,
                                 fallback: suspend () -> List<T>): List<T> {
         val t = try { table(kind, pid, token(pid)) } catch (_: Exception) { null } ?: return fallback()
-        val ids = find(t, key, limit)
+        val ids = withContext(Dispatchers.Default) { find(t, key, limit) }   // never on the screen's thread
         if (ids.isEmpty()) return emptyList()
         val rows = try { fetch(ids) } catch (_: Exception) { return fallback() }
         // list order, exactly like the database search (ORDER BY sortIdx)
