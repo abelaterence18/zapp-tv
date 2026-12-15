@@ -547,6 +547,7 @@ STANDINS_DROP_FROM = datetime(2026, 12, 12, 5, 0, tzinfo=timezone.utc)
 # from this build on, guide channels sharing a name key are told apart by the exact name (Sky Sports News UK vs
 # Sky Sport News DE); dated so the change arrives with the morning build, not the moment it is saved
 PREFER_EXACT_FROM = datetime(2026, 12, 15, 11, 0, tzinfo=timezone.utc)
+DEBUG_NAME = os.environ.get("DEBUG_NAME", "SKY SPORTS NEWS").upper()
 PREFER_EXACT = datetime.now(timezone.utc) >= PREFER_EXACT_FROM or os.environ.get("PREFER_EXACT") == "1"
 
 
@@ -678,6 +679,8 @@ def main():
                     break
         if PREFER_EXACT and len(lst) > 1:
             lst = exact_first(lst, ch["name"])
+        if DEBUG_NAME and DEBUG_NAME in ch["name"].upper():
+            log(f"debug {ch['name']!r} tvg={ch['tvg']!r} -> " + "; ".join(f"{c[0].label}:{c[1]}:{c[2]}:{c[0].channels.get(c[1], [''])[0]!r}" for c in lst))
         cands[ch["sid"]] = lst
     log(f"linked: {sum(1 for v in cands.values() if v):,} channels have a guide candidate")
 
