@@ -499,7 +499,7 @@ class Index:
         if country:
             hit = self.exact.get(country + "|" + key)
             if hit:
-                return hit, "name"
+                return self.prefer(key, hit, ch["name"]), "name"
         hit = self.exact.get("|" + key)
         if hit:
             return self.prefer(key, hit, ch["name"]), "name"
