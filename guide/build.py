@@ -424,6 +424,28 @@ def _raw(name):
     return re.sub(r"[^0-9a-z]", "", (name or "").lower())
 
 
+def exact_first(lst, name):
+    """Candidates from different guides that are the same name to the matcher ("Sky Sport News" DE and "Sky Sports
+    News" UK): the one whose own name is written inside the playlist name goes first. Different names keep their order."""
+    raw = _raw(name)
+    def fits(c):
+        return any(r and r in raw for r in (_raw(n) for n in c[0].channels.get(c[1], [])))
+    def key(c):
+        names = c[0].channels.get(c[1], [])
+        return norm.parse(names[0])[1] if names else ""
+    def rawlen(c):
+        names = c[0].channels.get(c[1], [])
+        return len(_raw(names[0])) if names else 0
+    k0 = key(lst[0])
+    if fits(lst[0]):
+        return lst
+    for i in range(1, len(lst)):
+        # only a real difference in the name itself (sport / sports), not a plain "HD" more or less
+        if fits(lst[i]) and key(lst[i]) == k0 and rawlen(lst[i]) >= rawlen(lst[0]):
+            return [lst[i]] + lst[:i] + lst[i + 1:]
+    return lst
+
+
 class Index:
     def __init__(self, src):
         self.src = src
@@ -654,6 +676,8 @@ def main():
                 needed[ix.src.sid].add(cid)
                 if len(lst) >= 3:
                     break
+        if PREFER_EXACT and len(lst) > 1:
+            lst = exact_first(lst, ch["name"])
         cands[ch["sid"]] = lst
     log(f"linked: {sum(1 for v in cands.values() if v):,} channels have a guide candidate")
 
