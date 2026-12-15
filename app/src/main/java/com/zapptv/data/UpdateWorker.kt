@@ -133,6 +133,7 @@ object Scheduler {
     fun schedule(ctx: Context, force: Boolean = false) {
         val wm = WorkManager.getInstance(ctx)
         try { bookAlarm(ctx) } catch (_: Exception) {}
+        try { GuideTopUp.book(ctx) } catch (_: Exception) {}
         if (times().isNotEmpty()) {
             wm.cancelUniqueWork(PERIODIC)
             if (force) { wm.cancelUniqueWork(TIMER + "b"); bookNext(ctx, "a") }
