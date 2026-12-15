@@ -448,7 +448,8 @@ object RefreshUi {
  * (or take it out of) Favourites. Confirms in place and closes by itself.
  */
 object FavSheet {
-    fun show(a: BaseActivity, playlistId: Long, kind: Int, id: String, name: String, image: String, onChanged: ((Boolean) -> Unit)? = null) {
+    fun show(a: BaseActivity, playlistId: Long, kind: Int, id: String, name: String, image: String,
+             extras: List<Pair<String, () -> Unit>> = emptyList(), onChanged: ((Boolean) -> Unit)? = null) {
         a.lifecycleScope.launch {
             val fav = try { Repo.db.user().isFav(playlistId, kind, id) > 0 } catch (_: Exception) { false }
             val v = a.layoutInflater.inflate(com.zapptv.R.layout.dialog_fav, null)
@@ -471,6 +472,14 @@ object FavSheet {
             val d = AlertDialog.Builder(a).setView(v).show()
             d.window?.setLayout(minOf(a.dp(440), (a.resources.displayMetrics.widthPixels * 0.9).toInt()), android.view.ViewGroup.LayoutParams.WRAP_CONTENT)
             v.findViewById<View>(com.zapptv.R.id.favCancel).setOnClickListener { d.dismiss() }
+            // the other things you can do with it, as quieter buttons under the main one
+            val box = v.findViewById<android.widget.LinearLayout>(com.zapptv.R.id.favExtras)
+            for ((label, act) in extras) {
+                val b = a.layoutInflater.inflate(com.zapptv.R.layout.item_fav_extra, box, false) as TextView
+                b.text = label
+                b.setOnClickListener { d.dismiss(); act() }
+                box.addView(b)
+            }
             val btn = v.findViewById<View>(com.zapptv.R.id.favBtn)
             btn.setOnClickListener {
                 btn.isEnabled = false

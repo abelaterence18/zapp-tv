@@ -1518,6 +1518,17 @@ class LiveActivity : BaseActivity() {
         }
     }
 
+    /** long press OK on a channel: the Favourites card (the full channel menu one press away) */
+    private fun favCard(ch: LiveChannel) {
+        if (!::pl.isInitialized) return
+        FavSheet.show(this, pl.id, Kind.LIVE, ch.streamId, ch.name, ch.logo, listOf("More Options" to { channelMenu(ch) })) { now ->
+            if (now) favIds.add(ch.streamId) else favIds.remove(ch.streamId)
+            chAdapter.notifyItemRangeChanged(0, chAdapter.itemCount, "fav")
+            // in ★ Favourites the list follows at once
+            if (!now && browseCat == CAT_FAV && !searching) chAdapter.refresh()
+        }
+    }
+
     // ------------------------------------------------------------------ channel menu
     private fun channelMenu(ch: LiveChannel) {
         val isFav = ch.streamId in favIds
@@ -1758,6 +1769,7 @@ class LiveActivity : BaseActivity() {
             h.now.text = catName(ch.categoryId); h.prog.show(false)
             h.logo.load(ch.logo.ifEmpty { null }) { crossfade(false); size(116 * 2, 76 * 2); scale(coil.size.Scale.FIT); precision(coil.size.Precision.INEXACT); error(R.drawable.ic_tv) }
             h.itemView.findViewById<View>(R.id.playing)?.show(ch.streamId == playing?.streamId)
+            h.itemView.setOnLongClickListener { favCard(ch); true }
             h.itemView.setOnClickListener {
                 val ctx = if (cats.any { it.catId == ch.categoryId }) ch.categoryId else CAT_ALL
                 if (ch.streamId != playing?.streamId) {
@@ -1893,6 +1905,7 @@ class LiveActivity : BaseActivity() {
             vh.itemView.setOnFocusChangeListener { _, has ->
                 if (has) (vh.itemView.getTag(R.id.name) as? LiveChannel)?.let { if (mode == BROWSE) updateEpgPanel(it) }
             }
+            vh.itemView.setOnLongClickListener { (vh.itemView.getTag(R.id.name) as? LiveChannel)?.let { favCard(it) }; true }
             vh.itemView.setOnKeyListener { _, k, e ->
                 if (e.action != KeyEvent.ACTION_DOWN) return@setOnKeyListener false
                 val pos = vh.bindingAdapterPosition

@@ -58,35 +58,48 @@ class VodActivity : BaseActivity() {
     private val movieAdapter by lazy {
         PosterAdapter(MOVIE_DIFF, { PosterInfo(it.streamId, it.name, it.cover, it.rating) }, { openMovie(it) }, { focusCats() }, { span }).also { a ->
             // hold OK on a film: mark it watched / not watched (and in Continue Watching also remove it)
-            a.onLongPress = { m -> movieOptions(m); true }
+            a.onLongPress = { m -> movieOptions(m); true }   // Favourites card, with watched / Continue Watching under it
         }
     }
     private val seriesAdapter by lazy {
         PosterAdapter(SERIES_DIFF, { PosterInfo(it.seriesId, it.name, it.cover, it.rating) }, { openSeries(it) }, { focusCats() }, { span }).also { a ->
-            a.onLongPress = { s -> if (catAdapter.selected == CONT) { askRemove(s.name) {
-                Repo.db.user().removeHistory(pl.id, Kind.SERIES, s.seriesId)
-                Repo.db.user().removeEpisodeHistory(pl.id, "${s.seriesId}|%")
-            }; true } else false }
+            a.onLongPress = { s -> seriesOptions(s); true }
         }
     }
 
+    /** hold OK on a film: the Favourites card, with watched / Continue Watching under it */
     private fun movieOptions(m: Movie) {
         if (!::pl.isInitialized) return
         val seen = movieAdapter.marks[m.streamId]?.pct == -1
-        val opts = mutableListOf(if (seen) "Mark as Not Watched" else "✓  Mark as Watched")
-        if (catAdapter.selected == CONT) opts.add("Remove from Continue Watching")
-        opts.add("Cancel")
-        Dialogs.choose(this, m.name, opts) { w ->
-            when (opts[w]) {
-                "Remove from Continue Watching" -> askRemove(m.name, confirm = false) { Repo.db.user().removeHistory(pl.id, Kind.MOVIE, m.streamId) }
-                "Cancel" -> {}
-                else -> lifecycleScope.launch {
-                    Watched.setMovie(pl.id, m.streamId, m.name, m.cover, !seen)
-                    refreshMarks()
-                    toast(if (seen) "Marked as not watched" else "Marked as watched")
-                }
+        val extras = ArrayList<Pair<String, () -> Unit>>()
+        extras.add((if (seen) "Mark as Not Watched" else "✓  Mark as Watched") to {
+            lifecycleScope.launch {
+                Watched.setMovie(pl.id, m.streamId, m.name, m.cover, !seen)
+                refreshMarks()
+                toast(if (seen) "Marked as not watched" else "Marked as watched")
+            }; Unit
+        })
+        if (catAdapter.selected == CONT) extras.add("Remove from Continue Watching" to {
+            askRemove(m.name, confirm = false) { Repo.db.user().removeHistory(pl.id, Kind.MOVIE, m.streamId) }
+        })
+        FavSheet.show(this, pl.id, Kind.MOVIE, m.streamId, m.name, m.cover, extras) { now -> favChanged(now) }
+    }
+
+    private fun seriesOptions(s: Series) {
+        if (!::pl.isInitialized) return
+        val extras = ArrayList<Pair<String, () -> Unit>>()
+        if (catAdapter.selected == CONT) extras.add("Remove from Continue Watching" to {
+            askRemove(s.name, confirm = false) {
+                Repo.db.user().removeHistory(pl.id, Kind.SERIES, s.seriesId)
+                Repo.db.user().removeEpisodeHistory(pl.id, "${s.seriesId}|%")
             }
-        }
+        })
+        FavSheet.show(this, pl.id, Kind.SERIES, s.seriesId, s.name, s.cover, extras) { now -> favChanged(now) }
+    }
+
+    /** taken out while looking at ★ Favourites: the grid follows at once (focus stays in place) */
+    private fun favChanged(now: Boolean) {
+        if (!now && catAdapter.selected == FAV) doRemove { }
     }
 
     /** the ✓ / progress marks on the posters, read again whenever you come back to this screen */
