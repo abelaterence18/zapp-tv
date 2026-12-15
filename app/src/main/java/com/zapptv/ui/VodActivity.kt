@@ -99,7 +99,7 @@ class VodActivity : BaseActivity() {
 
     /** taken out while looking at ★ Favourites: the grid follows at once (focus stays in place) */
     private fun favChanged(now: Boolean) {
-        if (!now && catAdapter.selected == FAV) doRemove { }
+        if (!now && catAdapter.selected == FAV) doRemove(null) { }
     }
 
     /** the ✓ / progress marks on the posters, read again whenever you come back to this screen */
@@ -120,7 +120,7 @@ class VodActivity : BaseActivity() {
         }
     }
 
-    private fun doRemove(remove: suspend () -> Unit) {
+    private fun doRemove(note: String? = "Removed – it will start from the beginning next time", remove: suspend () -> Unit) {
         run {
             val pos = grid.focusedChild?.let { grid.getChildAdapterPosition(it) }?.takeIf { it >= 0 } ?: 0
             lifecycleScope.launch {
@@ -143,7 +143,7 @@ class VodActivity : BaseActivity() {
                 grid.requestFocus()
                 a.refresh()
                 refreshMarks()
-                toast("Removed – it will start from the beginning next time")
+                note?.let { toast(it) }
             }
         }
     }
