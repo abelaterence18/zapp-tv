@@ -77,6 +77,11 @@ class SearchActivity : BaseActivity() {
             h.itemView.findViewById<View>(R.id.rating)?.show(false)
             mark(h, it)
             h.itemView.setOnClickListener { _ -> pick(it) }
+            // long press OK: add to / remove from Favourites
+            h.itemView.setOnLongClickListener { _ ->
+                if (::pl.isInitialized) FavSheet.show(this@SearchActivity, pl.id, it.kind, it.id, it.name, it.image)
+                true
+            }
         }
         override fun onBindViewHolder(h: RecyclerView.ViewHolder, pos: Int, payloads: MutableList<Any>) {
             if (payloads.isNotEmpty()) mark(h, items[pos]) else onBindViewHolder(h, pos)

@@ -26,6 +26,7 @@ import com.zapptv.epg.EpgImporter
 import com.zapptv.epg.EpgRepo
 import com.zapptv.player.PlayerHub
 import kotlinx.coroutines.launch
+import coil.load
 import java.util.Locale
 import kotlin.random.Random
 
@@ -438,6 +439,55 @@ object RefreshUi {
                     d.getButton(android.content.DialogInterface.BUTTON_POSITIVE).apply { visibility = android.view.View.VISIBLE; requestFocus() }
                 }, 600)
             }
+        }
+    }
+}
+
+/**
+ * Long press OK on a channel, film or series: one clear card – picture, name, and a single big button to add it to
+ * (or take it out of) Favourites. Confirms in place and closes by itself.
+ */
+object FavSheet {
+    fun show(a: BaseActivity, playlistId: Long, kind: Int, id: String, name: String, image: String, onChanged: ((Boolean) -> Unit)? = null) {
+        a.lifecycleScope.launch {
+            val fav = try { Repo.db.user().isFav(playlistId, kind, id) > 0 } catch (_: Exception) { false }
+            val v = a.layoutInflater.inflate(com.zapptv.R.layout.dialog_fav, null)
+            val live = kind == com.zapptv.data.Kind.LIVE
+            v.findViewById<View>(com.zapptv.R.id.favArtBox).layoutParams.apply { width = a.dp(if (live) 96 else 64); height = a.dp(if (live) 60 else 92) }
+            v.findViewById<android.widget.ImageView>(com.zapptv.R.id.favArt).apply {
+                scaleType = if (live) android.widget.ImageView.ScaleType.FIT_CENTER else android.widget.ImageView.ScaleType.CENTER_CROP
+                if (live) setPadding(a.dp(8), a.dp(6), a.dp(8), a.dp(6))
+                clipToOutline = true
+                load(image.ifEmpty { null }) { size(240, 360); error(if (live) com.zapptv.R.drawable.ic_tv else com.zapptv.R.drawable.ic_movie) }
+            }
+            v.findViewById<TextView>(com.zapptv.R.id.favKind).text = when (kind) { com.zapptv.data.Kind.LIVE -> "CHANNEL"; com.zapptv.data.Kind.MOVIE -> "MOVIE"; else -> "SERIES" }
+            v.findViewById<TextView>(com.zapptv.R.id.favName).text = name
+            val state = v.findViewById<TextView>(com.zapptv.R.id.favState)
+            val icon = v.findViewById<android.widget.ImageView>(com.zapptv.R.id.favIcon)
+            val text = v.findViewById<TextView>(com.zapptv.R.id.favBtnText)
+            state.text = if (fav) "★  In your Favourites" else "Not in your Favourites yet"
+            icon.setImageResource(if (fav) com.zapptv.R.drawable.ic_star_outline else com.zapptv.R.drawable.ic_star)
+            text.text = if (fav) "Remove from Favourites" else "Add to Favourites"
+            val d = AlertDialog.Builder(a).setView(v).show()
+            d.window?.setLayout(minOf(a.dp(440), (a.resources.displayMetrics.widthPixels * 0.9).toInt()), android.view.ViewGroup.LayoutParams.WRAP_CONTENT)
+            v.findViewById<View>(com.zapptv.R.id.favCancel).setOnClickListener { d.dismiss() }
+            val btn = v.findViewById<View>(com.zapptv.R.id.favBtn)
+            btn.setOnClickListener {
+                btn.isEnabled = false
+                a.lifecycleScope.launch {
+                    try {
+                        if (fav) Repo.db.user().removeFav(playlistId, kind, id)
+                        else Repo.db.user().addFav(com.zapptv.data.Favorite(playlistId, kind, id, name, image, System.currentTimeMillis()))
+                    } catch (_: Exception) { btn.isEnabled = true; return@launch }
+                    onChanged?.invoke(!fav)
+                    // confirmed in place, then the card closes by itself
+                    icon.setImageResource(if (fav) com.zapptv.R.drawable.ic_star_outline else com.zapptv.R.drawable.ic_star)
+                    text.text = if (fav) "Removed from Favourites" else "Added to Favourites"
+                    state.text = if (fav) "Not in your Favourites" else "★  In your Favourites"
+                    v.postDelayed({ if (d.isShowing) d.dismiss() }, 700)
+                }
+            }
+            btn.requestFocus()
         }
     }
 }
