@@ -419,10 +419,16 @@ def callsign(text):
     return m.group(1) if m else None
 
 
+def _raw(name):
+    """letters and digits only, nothing else changed: "Sky Sports News" -> "skysportsnews" (keeps sport/sports apart)"""
+    return re.sub(r"[^0-9a-z]", "", (name or "").lower())
+
+
 class Index:
     def __init__(self, src):
         self.src = src
         self.by_raw, self.exact, self.any_key, self.tok, self.calls = {}, {}, {}, {}, {}
+        self.same = {}     # name key -> every guide channel with that key (the first one is not always the right one)
         self.entries = []
         for cid, names in src.channels.items():
             self.by_raw.setdefault(cid.lower(), cid)
@@ -430,10 +436,11 @@ class Index:
             idc = norm.split_country(cid)[0]
             country = c0 or idc or src.country
             keys = [key0] + [norm.parse(n)[1] for n in names[1:]]
-            for k in keys:
+            for k, n in zip(keys, names):
                 if k:
                     self.exact.setdefault(country + "|" + k, cid)
                     self.any_key.setdefault(k, cid)
+                    self.same.setdefault(k, []).append((cid, _raw(n)))
             for txt in [cid] + names:
                 for m in _CALL.finditer(txt.upper()):
                     self.calls.setdefault(m.group(1), cid)
@@ -443,6 +450,21 @@ class Index:
                 self.entries.append((cid, country, ts, {t for t in ts if t.isdigit()}))
                 for t in ts:
                     self.tok.setdefault(t, []).append(i)
+
+    def prefer(self, key, hit, name):
+        """Several guide channels share a name key ("Sky Sport News" in Germany, "Sky Sports News" in the UK): the one
+        whose name is written exactly inside the playlist name wins, the longest such name first."""
+        if not PREFER_EXACT or not hit:
+            return hit
+        lst = self.same.get(key)
+        if not lst or len(lst) < 2:
+            return hit
+        raw = _raw(name)
+        best, best_len = None, 0
+        for cid, r in lst:
+            if r and r in raw and len(r) > best_len:
+                best, best_len = cid, len(r)
+        return best or hit
 
     def resolve(self, ch, parsed):
         if ch["tvg"]:
@@ -458,11 +480,11 @@ class Index:
                 return hit, "name"
         hit = self.exact.get("|" + key)
         if hit:
-            return hit, "name"
+            return self.prefer(key, hit, ch["name"]), "name"
         if not country:
             hit = self.any_key.get(key)
             if hit:
-                return hit, "name"
+                return self.prefer(key, hit, ch["name"]), "name"
         cs = callsign(ch["name"])
         if cs and country in ("", "US", "CA") and cs in self.calls:
             return self.calls[cs], "name"
@@ -500,6 +522,10 @@ FILL_STEP = 6 * 3600
 # from this build on, stand-in schedules are left out completely: such a channel gets no guide (Zapp shows nothing for it)
 # instead of its own name as a "programme" every 6 hours. Starts with the morning build of 12 Dec (announced to the owner).
 STANDINS_DROP_FROM = datetime(2026, 12, 12, 5, 0, tzinfo=timezone.utc)
+# from this build on, guide channels sharing a name key are told apart by the exact name (Sky Sports News UK vs
+# Sky Sport News DE); dated so the change arrives with the morning build, not the moment it is saved
+PREFER_EXACT_FROM = datetime(2026, 12, 16, 5, 0, tzinfo=timezone.utc)
+PREFER_EXACT = datetime.now(timezone.utc) >= PREFER_EXACT_FROM or os.environ.get("PREFER_EXACT") == "1"
 
 
 def is_filler(lst):
