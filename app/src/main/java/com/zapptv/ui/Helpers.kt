@@ -454,10 +454,10 @@ object FavSheet {
             val fav = try { Repo.db.user().isFav(playlistId, kind, id) > 0 } catch (_: Exception) { false }
             val v = a.layoutInflater.inflate(com.zapptv.R.layout.dialog_fav, null)
             val live = kind == com.zapptv.data.Kind.LIVE
-            v.findViewById<View>(com.zapptv.R.id.favArtBox).layoutParams.apply { width = a.dp(if (live) 96 else 64); height = a.dp(if (live) 60 else 92) }
+            v.findViewById<View>(com.zapptv.R.id.favArtBox).layoutParams.apply { width = a.dp(if (live) 64 else 44); height = a.dp(if (live) 40 else 64) }
             v.findViewById<android.widget.ImageView>(com.zapptv.R.id.favArt).apply {
                 scaleType = if (live) android.widget.ImageView.ScaleType.FIT_CENTER else android.widget.ImageView.ScaleType.CENTER_CROP
-                if (live) setPadding(a.dp(8), a.dp(6), a.dp(8), a.dp(6))
+                if (live) setPadding(a.dp(5), a.dp(4), a.dp(5), a.dp(4))
                 clipToOutline = true
                 load(image.ifEmpty { null }) { size(240, 360); error(if (live) com.zapptv.R.drawable.ic_tv else com.zapptv.R.drawable.ic_movie) }
             }
@@ -470,8 +470,7 @@ object FavSheet {
             icon.setImageResource(if (fav) com.zapptv.R.drawable.ic_star_outline else com.zapptv.R.drawable.ic_star)
             text.text = if (fav) "Remove from Favourites" else "Add to Favourites"
             val d = AlertDialog.Builder(a).setView(v).show()
-            d.window?.setLayout(minOf(a.dp(440), (a.resources.displayMetrics.widthPixels * 0.9).toInt()), android.view.ViewGroup.LayoutParams.WRAP_CONTENT)
-            v.findViewById<View>(com.zapptv.R.id.favCancel).setOnClickListener { d.dismiss() }
+            d.window?.setLayout(minOf(a.dp(360), (a.resources.displayMetrics.widthPixels * 0.9).toInt()), android.view.ViewGroup.LayoutParams.WRAP_CONTENT)
             // the other things you can do with it, as quieter buttons under the main one
             val box = v.findViewById<android.widget.LinearLayout>(com.zapptv.R.id.favExtras)
             for ((label, act) in extras) {

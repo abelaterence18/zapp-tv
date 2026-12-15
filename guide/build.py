@@ -524,7 +524,7 @@ FILL_STEP = 6 * 3600
 STANDINS_DROP_FROM = datetime(2026, 12, 12, 5, 0, tzinfo=timezone.utc)
 # from this build on, guide channels sharing a name key are told apart by the exact name (Sky Sports News UK vs
 # Sky Sport News DE); dated so the change arrives with the morning build, not the moment it is saved
-PREFER_EXACT_FROM = datetime(2026, 12, 16, 5, 0, tzinfo=timezone.utc)
+PREFER_EXACT_FROM = datetime(2026, 12, 15, 11, 0, tzinfo=timezone.utc)
 PREFER_EXACT = datetime.now(timezone.utc) >= PREFER_EXACT_FROM or os.environ.get("PREFER_EXACT") == "1"
 
 
