@@ -114,9 +114,9 @@ class VodActivity : BaseActivity() {
 
     /** Long press in Continue watching: remove the title and forget where you stopped. */
     private fun askRemove(name: String, confirm: Boolean = true, remove: suspend () -> Unit) {
-        if (!confirm) { doRemove(remove); return }
+        if (!confirm) { doRemove(remove = remove); return }
         Dialogs.choose(this, name, listOf("Remove from Continue Watching", "Cancel")) { w ->
-            if (w == 0) doRemove(remove)
+            if (w == 0) doRemove(remove = remove)
         }
     }
 
