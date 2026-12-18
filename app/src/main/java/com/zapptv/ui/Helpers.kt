@@ -499,3 +499,38 @@ object FavSheet {
         }
     }
 }
+
+/**
+ * Options as one page of small tiles (icon + name), so everything is seen at once – no scrolling through a list.
+ * Each item: label, icon, action. Four per row; the first tile has the focus.
+ */
+object OptionGrid {
+    class Item(val label: String, val icon: Int, val action: () -> Unit)
+
+    fun show(a: BaseActivity, title: String, sub: String?, logo: String?, items: List<Item>, cols: Int = 4) {
+        val v = a.layoutInflater.inflate(com.zapptv.R.layout.dialog_options, null)
+        v.findViewById<TextView>(com.zapptv.R.id.optTitle).text = title
+        v.findViewById<TextView>(com.zapptv.R.id.optSub).apply { text = sub.orEmpty(); show(!sub.isNullOrEmpty()) }
+        v.findViewById<android.widget.ImageView>(com.zapptv.R.id.optLogo).load(logo?.ifEmpty { null }) { size(160, 100); error(com.zapptv.R.drawable.ic_tv) }
+        val grid = v.findViewById<android.widget.LinearLayout>(com.zapptv.R.id.optGrid)
+        val d = AlertDialog.Builder(a).setView(v).create()
+        var first: View? = null
+        items.chunked(cols).forEach { rowItems ->
+            val row = android.widget.LinearLayout(a).apply { orientation = android.widget.LinearLayout.HORIZONTAL }
+            for (it in rowItems) {
+                val t = a.layoutInflater.inflate(com.zapptv.R.layout.item_option_tile, row, false)
+                t.findViewById<android.widget.ImageView>(com.zapptv.R.id.tileIcon).setImageResource(it.icon)
+                t.findViewById<TextView>(com.zapptv.R.id.tileText).text = it.label
+                t.setOnClickListener { _ -> d.dismiss(); it.action() }
+                row.addView(t)
+                if (first == null) first = t
+            }
+            // a short last row keeps the same tile size
+            repeat(cols - rowItems.size) { row.addView(View(a), android.widget.LinearLayout.LayoutParams(0, 1, 1f).apply { setMargins(a.dp(4), 0, a.dp(4), 0) }) }
+            grid.addView(row)
+        }
+        d.show()
+        d.window?.setLayout(minOf(a.dp(cols * 132 + 44), (a.resources.displayMetrics.widthPixels * 0.92).toInt()), android.view.ViewGroup.LayoutParams.WRAP_CONTENT)
+        grid.post { first?.requestFocus() }
+    }
+}

@@ -1566,7 +1566,23 @@ class LiveActivity : BaseActivity() {
                 toast("${ch.name} hidden (show it again in Settings → Live TV)")
             }; Unit
         })
-        Dialogs.choose(this, ch.name, acts.map { it.first }) { w -> acts[w].second() }
+        // every option on one page, as tiles with an icon and a short name
+        val look = mapOf(
+            "Start Programme from the Beginning" to ("From the Start" to R.drawable.ic_opt_start),
+            "Past Programmes (Catch-Up)" to ("Catch-Up" to R.drawable.ic_opt_history),
+            "Rewind Live TV" to ("Rewind Live" to R.drawable.ic_opt_rewind),
+            "Add to Favourites" to ("Add to Favourites" to R.drawable.ic_star),
+            "Remove from Favourites" to ("Remove Favourite" to R.drawable.ic_star_outline),
+            "Audio Track" to ("Audio" to R.drawable.ic_opt_audio),
+            "Subtitles" to ("Subtitles" to R.drawable.ic_opt_subs),
+            "Aspect Ratio" to ("Aspect Ratio" to R.drawable.ic_opt_aspect),
+            "Reload Stream" to ("Reload Stream" to R.drawable.ic_upd_all),
+            "Set TV Guide Channel" to ("Set TV Guide" to R.drawable.ic_upd_guide),
+            "Remove TV Guide Link" to ("Remove Guide Link" to R.drawable.ic_opt_linkoff),
+            "Hide This Channel" to ("Hide Channel" to R.drawable.ic_opt_hide))
+        val items = acts.map { (label, act) -> val l = look[label]; OptionGrid.Item(l?.first ?: label, l?.second ?: R.drawable.ic_tv, act) }
+        val now = EpgRepo.cachedNow(ch.epgId)?.title
+        OptionGrid.show(this, ch.name, now?.let { "Now: $it" }, ch.logo, items)
     }
 
     // ------------------------------------------------------------------ catch-up / replay

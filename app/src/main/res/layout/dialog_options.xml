@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="wrap_content"
+    android:orientation="vertical" android:paddingStart="18dp" android:paddingTop="16dp" android:paddingEnd="18dp" android:paddingBottom="16dp">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal">
+        <FrameLayout android:layout_width="56dp" android:layout_height="36dp" android:background="@drawable/tile_bg">
+            <ImageView android:id="@+id/optLogo" android:layout_width="match_parent" android:layout_height="match_parent" android:padding="4dp"
+                android:importantForAccessibility="no" android:scaleType="fitCenter" />
+        </FrameLayout>
+        <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginStart="12dp" android:orientation="vertical">
+            <TextView android:id="@+id/optTitle" android:layout_width="match_parent" android:layout_height="wrap_content" android:ellipsize="end" android:singleLine="true"
+                android:textColor="#FFFFFFFF" android:textSize="16sp" android:textStyle="bold" />
+            <TextView android:id="@+id/optSub" android:layout_width="match_parent" android:layout_height="wrap_content" android:ellipsize="end" android:singleLine="true"
+                android:textColor="#B3FFFFFF" android:textSize="12sp" android:visibility="gone" />
+        </LinearLayout>
+    </LinearLayout>
+    <!-- every option on one page: a grid of small tiles -->
+    <LinearLayout android:id="@+id/optGrid" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:orientation="vertical" />
+</LinearLayout>
