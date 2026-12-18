@@ -33,16 +33,25 @@ object GuideTopUp {
     fun nextAt(now: Long = System.currentTimeMillis()): Long = at(now, 0).let { if (it > now + 60_000L) it else at(now, 1) }
     fun lastAt(now: Long = System.currentTimeMillis()): Long = at(now, 0).let { if (it <= now) it else at(now, -1) }
 
-    /** books the next top-up (keeps one that is already booked unless force) */
-    fun book(ctx: Context, force: Boolean = false) {
+    /**
+     * Books the next top-up. Two alternating slots: a running top-up books the other slot, because replacing its own
+     * slot would cancel itself before it does anything (that is what stopped it running at all).
+     */
+    fun book(ctx: Context, nextSlot: String? = null) {
         val wm = WorkManager.getInstance(ctx)
-        val booked = !force && try { wm.getWorkInfosForUniqueWork(WORK).get().any { !it.state.isFinished } } catch (_: Exception) { false }
-        if (booked) return
+        fun pending(slot: String) = try { wm.getWorkInfosForUniqueWork(WORK + slot).get().any { !it.state.isFinished } } catch (_: Exception) { false }
+        val slot = nextSlot ?: run {
+            if (pending("a") || pending("b")) return     // already booked
+            "a"
+        }
         val req = OneTimeWorkRequestBuilder<GuideTopUpWorker>()
             .setInitialDelay((nextAt() - System.currentTimeMillis()).coerceAtLeast(0L), TimeUnit.MILLISECONDS)
             .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+            .setInputData(androidx.work.workDataOf("slot" to slot))
             .build()
-        wm.enqueueUniqueWork(WORK, ExistingWorkPolicy.REPLACE, req)
+        wm.enqueueUniqueWork(WORK + slot, ExistingWorkPolicy.REPLACE, req)
+        // the first version used one name that cancelled itself: gone
+        try { wm.cancelUniqueWork(WORK) } catch (_: Exception) {}
     }
 
     /** whether this morning's top-up is still to do */
@@ -61,7 +70,8 @@ object GuideTopUp {
 class GuideTopUpWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
     override suspend fun doWork(): Result {
         // the next morning is booked first, so the chain never breaks
-        try { GuideTopUp.book(applicationContext, force = true) } catch (_: Exception) {}
+        val slot = inputData.getString("slot") ?: "a"
+        try { GuideTopUp.book(applicationContext, if (slot == "a") "b" else "a") } catch (_: Exception) {}
         return try {
             if (!com.zapptv.sync.Updates.running && GuideTopUp.wanted())
                 com.zapptv.sync.Updates.run(applicationContext, 0L, true, follow = true)
