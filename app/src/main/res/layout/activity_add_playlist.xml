@@ -139,8 +139,8 @@
                     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="14dp" android:orientation="horizontal">
                         <TextView android:layout_width="26dp" android:layout_height="26dp" android:background="@drawable/num_dot" android:gravity="center" android:text="3" android:textColor="#FFFFFFFF" android:textSize="13sp" android:textStyle="bold" />
                         <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginStart="12dp" android:orientation="vertical">
-                            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Confirm On This TV" android:textColor="?attr/zText" android:textSize="15sp" android:textStyle="bold" />
-                            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Press Add when they appear" android:textColor="?attr/zTextDim" android:textSize="13sp" />
+                            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Send To This TV" android:textColor="?attr/zText" android:textSize="15sp" android:textStyle="bold" />
+                            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="It loads here by itself" android:textColor="?attr/zTextDim" android:textSize="13sp" />
                         </LinearLayout>
                     </LinearLayout>
                 </LinearLayout>

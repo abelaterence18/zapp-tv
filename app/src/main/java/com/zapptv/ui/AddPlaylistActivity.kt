@@ -138,6 +138,8 @@ class AddPlaylistActivity : BaseActivity() {
             setFormLocked(true)
             progress.show(true)
             lifecycleScope.launch {
+                // the same login is never added twice: it updates the playlist that is already on this TV
+                if (editId == 0L) sameAs(type, server.text.toString(), user.text.toString(), m3u.text.toString())?.let { editId = it; status.text = "Already on this TV – updating it" }
                 val id = if (type == PType.XTREAM) Repo.saveXtream(editId, n, server.text.toString(), user.text.toString(), pass.text.toString())
                 else Repo.saveM3u(editId, n, m3u.text.toString(), epg.text.toString())
                 Prefs.activePlaylist = id
@@ -164,6 +166,16 @@ class AddPlaylistActivity : BaseActivity() {
                 }
             }
         }
+    }
+
+    /** a playlist already on this TV with the same login (Xtream: server + username; M3U: the same link) */
+    private suspend fun sameAs(t: PType, server: String, user: String, url: String): Long? {
+        fun host(s: String) = s.trim().trimEnd('/').lowercase().removePrefix("http://").removePrefix("https://")
+        return Repo.db.playlists().all().firstOrNull { p ->
+            val c = Repo.creds(p)
+            if (t == PType.XTREAM) c.server.isNotEmpty() && host(c.server) == host(server) && c.user.trim() == user.trim()
+            else c.m3uUrl.isNotEmpty() && c.m3uUrl.trim() == url.trim()
+        }?.id
     }
 
     /** step 2: a new box – three clear choices for the TV Guide; a further playlist – the guide of this playlist */
@@ -277,8 +289,9 @@ class AddPlaylistActivity : BaseActivity() {
             dotPulse?.cancel(); dot.alpha = 1f
             dot.setBackgroundResource(R.drawable.status_dot)
             qrRun?.cancel()
-            st.text = "Details Received"
-            confirmPhone(d)
+            st.text = "Details Received  ·  Adding"
+            // the code was shown only on this TV and works once: what arrives goes straight in
+            usePhone(d)
         }
     }
 

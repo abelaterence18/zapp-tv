@@ -511,7 +511,9 @@ object OptionGrid {
         val v = a.layoutInflater.inflate(com.zapptv.R.layout.dialog_options, null)
         v.findViewById<TextView>(com.zapptv.R.id.optTitle).text = title
         v.findViewById<TextView>(com.zapptv.R.id.optSub).apply { text = sub.orEmpty(); show(!sub.isNullOrEmpty()) }
-        v.findViewById<android.widget.ImageView>(com.zapptv.R.id.optLogo).load(logo?.ifEmpty { null }) { size(160, 100); error(com.zapptv.R.drawable.ic_tv) }
+        val logoV = v.findViewById<android.widget.ImageView>(com.zapptv.R.id.optLogo)
+        if (logo == null) (logoV.parent as View).visibility = View.GONE
+        else logoV.load(logo.ifEmpty { null }) { size(160, 100); error(com.zapptv.R.drawable.ic_tv) }
         val grid = v.findViewById<android.widget.LinearLayout>(com.zapptv.R.id.optGrid)
         val d = AlertDialog.Builder(a).setView(v).create()
         var first: View? = null

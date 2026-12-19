@@ -512,6 +512,14 @@ class HomeActivity : BaseActivity() {
                     d?.dismiss()
                     if (!active) { Prefs.activePlaylist = p.id; loadInfo(); toast("Now watching ${p.name}") }
                 }
+                // long press OK: watch or delete it
+                c.setOnLongClickListener {
+                    val items = ArrayList<OptionGrid.Item>()
+                    if (!active) items.add(OptionGrid.Item("Watch This", R.drawable.ic_play) { d?.dismiss(); Prefs.activePlaylist = p.id; loadInfo(); toast("Now watching ${p.name}") })
+                    items.add(OptionGrid.Item("Delete Playlist", R.drawable.ic_delete) { confirmDelete(p, d) })
+                    OptionGrid.show(this@HomeActivity, p.name, "%,d channels  ·  %,d movies  ·  %,d series".format(p.liveCount, p.movieCount, p.seriesCount), null, items, cols = items.size)
+                    true
+                }
                 list.addView(c)
             }
             val add = layoutInflater.inflate(R.layout.item_playlist_card, list, false)
@@ -533,6 +541,28 @@ class HomeActivity : BaseActivity() {
             val target = focus ?: list.getChildAt(0)
             list.post { target?.requestFocus() }
         }
+    }
+
+    private fun confirmDelete(p: com.zapptv.data.Playlist, list: androidx.appcompat.app.AlertDialog?) {
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle("Delete ${p.name}?")
+            .setMessage("Its channels, movies, series, favourites and watch history are removed from this TV. Your provider account is not affected.")
+            .setPositiveButton("Delete") { _, _ ->
+                if (com.zapptv.sync.Updates.running) { toast("An update is running – delete it when it has finished"); return@setPositiveButton }
+                toast("Deleting ${p.name}…")
+                lifecycleScope.launch {
+                    val wasActive = p.id == Prefs.activePlaylist
+                    Repo.deletePlaylist(p.id)
+                    val left = Repo.db.playlists().all()
+                    if (wasActive || Prefs.activePlaylist == 0L) Prefs.activePlaylist = left.maxByOrNull { it.liveCount + it.movieCount }?.id ?: 0L
+                    list?.dismiss()
+                    toast("${p.name} deleted")
+                    if (left.isEmpty()) { startActivity(Intent(this@HomeActivity, AddPlaylistActivity::class.java)); finish(); return@launch }
+                    loadInfo()
+                    switchPlaylist()     // the list again, without the deleted one
+                }
+            }
+            .setNegativeButton("Cancel", null).show()
     }
 
     private var pendingRelease: AppUpdater.Release? = null
