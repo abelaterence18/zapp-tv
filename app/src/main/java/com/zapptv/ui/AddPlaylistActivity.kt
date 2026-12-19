@@ -169,7 +169,7 @@ class AddPlaylistActivity : BaseActivity() {
     }
 
     /** a playlist already on this TV with the same login (Xtream: server + username; M3U: the same link) */
-    private suspend fun sameAs(t: PType, server: String, user: String, url: String): Long? {
+    private suspend fun sameAs(t: Int, server: String, user: String, url: String): Long? {
         fun host(s: String) = s.trim().trimEnd('/').lowercase().removePrefix("http://").removePrefix("https://")
         return Repo.db.playlists().all().firstOrNull { p ->
             val c = Repo.creds(p)
