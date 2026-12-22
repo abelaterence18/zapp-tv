@@ -69,32 +69,17 @@ jobs:
 
       - name: Prepare APK
         if: env.KS_PASS != ''
-        run: mkdir -p out && cp app/build/outputs/apk/release/app-release.apk out/ZappTV.apk
+        run: cp app/build/outputs/apk/release/app-release.apk ZappTV.apk
 
-      - uses: actions/upload-artifact@v4
+      - name: Publish release
+        if: env.KS_PASS != ''
+        uses: softprops/action-gh-release@v2
         with:
-          name: apk
-          path: out
-          retention-days: 5
-    outputs:
-      version: ${{ steps.ver.outputs.name }}
-
-  # published as a TEST version: only boxes with "Test Versions" on get it, until it is approved (approve.yml)
-  publish:
-    needs: build
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/download-artifact@v4
-        with: { name: apk, path: out }
-      - uses: softprops/action-gh-release@v2
-        with:
-          tag_name: v${{ needs.build.outputs.version }}-b${{ github.run_number }}
-          target_commitish: ${{ github.sha }}
-          name: Zapp TV ${{ needs.build.outputs.version }}
-          files: out/ZappTV.apk
-          prerelease: true
-          make_latest: false
+          tag_name: v${{ steps.ver.outputs.name }}-b${{ github.run_number }}
+          name: Zapp TV ${{ steps.ver.outputs.name }}
+          files: ZappTV.apk
+          make_latest: true
           body: |
             Install on an Android TV box with the Downloader app: enter code 9164540
-            or this link (always the newest approved version):
+            or this link (always the newest version):
             https://github.com/${{ github.repository }}/releases/latest/download/ZappTV.apk

@@ -35,8 +35,6 @@ object Prefs {
     private fun l(k: String, d: Long) = sp.getLong(k, d)
 
     var activePlaylist: Long get() = l("activePlaylist", 0); set(v) = sp.edit().putLong("activePlaylist", v).apply()
-    /** this box gets new versions first (before they are approved for every other box) */
-    var testVersions: Boolean get() = b("testVersions", false); set(v) = sp.edit().putBoolean("testVersions", v).apply()
     var theme: Int get() = i("theme", 0); set(v) = sp.edit().putInt("theme", v).apply()
 
     // auto update: mode 0 = every N hours, 1 = daily at time
