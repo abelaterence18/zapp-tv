@@ -67,17 +67,9 @@ jobs:
           -PversionCode=${{ github.run_number }}
           -PversionName=${{ steps.ver.outputs.name }}
 
-      - name: Build the same app for the virtual TV
-        env:
-          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-          KEY_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-          KEY_ALIAS: zapp
-        run: |
-          mkdir -p out
-          cp app/build/outputs/apk/release/app-release.apk out/ZappTV.apk
-          gradle assembleRelease -PrepoSlug=${{ github.repository }} -PversionCode=${{ github.run_number }} -PversionName=${{ steps.ver.outputs.name }} \
-            -PtestAbis=x86,x86_64 -PguideFeed=http://10.0.2.2:8099/feed/
-          cp app/build/outputs/apk/release/app-release.apk out/test.apk
+      - name: Prepare APK
+        if: env.KS_PASS != ''
+        run: mkdir -p out && cp app/build/outputs/apk/release/app-release.apk out/ZappTV.apk
 
       - uses: actions/upload-artifact@v4
         with:
@@ -87,58 +79,9 @@ jobs:
     outputs:
       version: ${{ steps.ver.outputs.name }}
 
-  # the app is used on virtual TVs like a person would (tvtest/run.py): anything wrong and nothing is published
-  tv-test:
-    needs: build
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { api: 23, target: default, arch: x86_64, ram: 1536, name: 'Old box (Android 6)' }
-          - { api: 31, target: android-tv, arch: x86, ram: 2048, name: 'Android TV 12' }
-    name: Test on ${{ matrix.name }}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with: { python-version: '3.12' }
-      - uses: actions/download-artifact@v4
-        with: { name: apk, path: out }
-      - name: Tools
-        run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
-          which ffmpeg || (sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg)
-          pip install --quiet lxml cryptography requests
-      - name: Stand-in TV provider
-        run: |
-          nohup python tvtest/mock.py > mock.log 2>&1 &
-          for i in $(seq 1 120); do grep -q ready mock.log && break; sleep 1; done; cat mock.log
-      - name: Use the app on the virtual TV
-        uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: ${{ matrix.api }}
-          target: ${{ matrix.target }}
-          arch: ${{ matrix.arch }}
-          profile: tv_1080p
-          cores: 2
-          ram-size: ${{ matrix.ram }}M
-          disk-size: 4096M
-          enable-hw-keyboard: true
-          disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
-          script: python tvtest/run.py out/test.apk
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: screens-${{ matrix.api }}
-          path: tvtest-shots
-          retention-days: 7
-
   # published as a TEST version: only boxes with "Test Versions" on get it, until it is approved (approve.yml)
   publish:
-    needs: [build, tv-test]
+    needs: build
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4

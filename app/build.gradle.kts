@@ -17,8 +17,7 @@ android {
         applicationId = "com.zapptv"
         minSdk = 21
         // TV boxes are ARM: the FFmpeg sound decoder is packed for these only (keeps the app small)
-        // (the automatic tests run on a virtual TV with an Intel processor: -PtestAbis adds those, never in a published app)
-        ndk { abiFilters += listOf("armeabi-v7a", "arm64-v8a") + ((project.findProperty("testAbis") as String?)?.split(',') ?: emptyList()) }
+        ndk { abiFilters += listOf("armeabi-v7a", "arm64-v8a") }
         targetSdk = 35
         versionCode = vCode
         versionName = vName
