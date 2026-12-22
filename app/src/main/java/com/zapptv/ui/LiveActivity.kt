@@ -991,7 +991,7 @@ class LiveActivity : BaseActivity() {
             if (playing?.streamId == forChannel && tsStart > 0) {
                 // replaying: show what is on at the replay position
                 val at = tsPosition()
-                val p = Repo.db.epg().range(ch.epgId, at - 6 * 3600_000L, at + 60_000L).lastOrNull { it.start <= at }
+                val p = com.zapptv.epg.GuideStore.range(ch.epgId, at - 6 * 3600_000L, at + 60_000L).lastOrNull { it.start <= at }
                 titleV.text = p?.title ?: tsTitle
                 nowV.text = "Replay  •  ${Fmt.time(at)}"
                 prog.show(p != null); p?.let { prog.progress = (((at - it.start) * 100) / (it.stop - it.start).coerceAtLeast(1)).toInt() }
@@ -1273,7 +1273,7 @@ class LiveActivity : BaseActivity() {
                 val now = System.currentTimeMillis()
                 tl.earliest = now - 3 * 86400_000L
                 tl.progs = if (ch.epgId.isEmpty()) emptyList()
-                    else Repo.db.epg().range(ch.epgId, now - 72 * 3600_000L, now + 4 * 3600_000L).map { TimelineBar.Prog(it.start, it.stop, it.title) }
+                    else com.zapptv.epg.GuideStore.range(ch.epgId, now - 72 * 3600_000L, now + 4 * 3600_000L).map { TimelineBar.Prog(it.start, it.stop, it.title) }
                 tl.invalidate()
             }
         } else findViewById<View>(if (tsStart > 0) R.id.btnLive else R.id.btnGuide).requestFocus()
@@ -1345,7 +1345,7 @@ class LiveActivity : BaseActivity() {
             val now = System.currentTimeMillis()
             data class P(val start: Long, val stop: Long, val title: String, val desc: String)
             var progs = if (ch.epgId.isEmpty()) emptyList()
-                else Repo.db.epg().range(ch.epgId, now - (if (catchUp) 72 else 4) * 3600_000L, now + 72 * 3600_000L).map { P(it.start, it.stop, it.title, it.descr) }
+                else com.zapptv.epg.GuideStore.range(ch.epgId, now - (if (catchUp) 72 else 4) * 3600_000L, now + 72 * 3600_000L).map { P(it.start, it.stop, it.title, it.descr) }
             if (catchUp && progs.none { it.stop <= now }) {
                 val past = CatchUp.programmes(pl, ch).map { P(it.start, it.stop, it.title, it.desc) }
                 progs = (past + progs).distinctBy { it.start }.sortedBy { it.start }
@@ -1812,7 +1812,7 @@ class LiveActivity : BaseActivity() {
         if (ch.epgId.isEmpty()) { toast("No TV Guide for this channel"); return }
         lifecycleScope.launch {
             val now = System.currentTimeMillis()
-            val list = Repo.db.epg().range(ch.epgId, now, now + 24 * 3600_000L)
+            val list = com.zapptv.epg.GuideStore.range(ch.epgId, now, now + 24 * 3600_000L)
             if (list.isEmpty()) { toast("No programmes in the guide for ${ch.name}"); return@launch }
             val labels = list.map { p -> (if (p.start <= now) "▶ NOW  " else "") + "${Fmt.time(p.start)} – ${Fmt.time(p.stop)}   ${p.title}" }
             Dialogs.choose(this@LiveActivity, "${ch.name} – TV Guide", labels) { i ->

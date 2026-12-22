@@ -74,7 +74,7 @@ class GuideActivity : BaseActivity() {
                 Category(pl.id, Kind.LIVE, LiveActivity.CAT_ALL, "All Channels", 0, 0),
                 Category(pl.id, Kind.LIVE, LiveActivity.CAT_FAV, "★ Favourites", 0, 0)
             ) + Repo.db.categories().list(pl.id, Kind.LIVE)
-            if (Repo.db.epg().programmeCount() == 0) info.text = "No TV Guide data yet. It loads automatically after a playlist update, or go to Settings → TV Guide → Update now."
+            if (com.zapptv.epg.GuideStore.programmeCount() == 0) info.text = "No TV Guide data yet. It loads automatically after a playlist update, or go to Settings → TV Guide → Update now."
             load()
         }
     }
@@ -147,7 +147,7 @@ class GuideActivity : BaseActivity() {
                 cache.get(key)?.let { row.programmes = it; return }
                 job?.cancel()
                 job = lifecycleScope.launch {
-                    val list = Repo.db.epg().range(c.epgId, from, to)
+                    val list = com.zapptv.epg.GuideStore.range(c.epgId, from, to)
                     cache.put(key, list)
                     if (ch === c) row.programmes = list
                 }

@@ -45,7 +45,7 @@ object CatchUp {
         } catch (_: Exception) {}
         if (out.isEmpty() && ch.epgId.isNotEmpty()) {
             // fall back to the guide we already have (last few hours)
-            Repo.db.epg().range(ch.epgId, now - 24 * 3600_000L, now).filter { it.start < now }
+            com.zapptv.epg.GuideStore.range(ch.epgId, now - 24 * 3600_000L, now).filter { it.start < now }
                 .forEach { out.add(Programme(it.title, it.descr, it.start, it.stop)) }
         }
         out.sortedByDescending { it.start }

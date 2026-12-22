@@ -104,7 +104,8 @@ object EpgImporter {
      * cannot be used and the one saved is more than 36 hours old (so a short outage never costs a slow update).
      */
     private suspend fun importWithCloud(ctx: Context, force: Boolean): Result<Int> {
-        if (!CloudGuide.enabled) return importAllInner(ctx, force)
+        // another guide source was chosen: once it is loaded, the cloud's guide file is no longer needed
+        if (!CloudGuide.enabled) return importAllInner(ctx, force).also { if (it.isSuccess) GuideFile.clear(ctx) }
         // every playlist has a guide of its own: the Cloud Guide has nothing to do
         if (Repo.db.playlists().all().none { PlaylistGuide.followsBox(it.id) }) {
             Prefs.setSig(0, "cloudpids", "")

@@ -24,7 +24,7 @@ object EpgRepo {
             val first = e.list.firstOrNull()
             if (now - e.at < 120_000 && (first == null || first.stop > now)) return e.list
         }
-        val list = Repo.db.epg().upcoming(epgId, now, n)
+        val list = GuideStore.upcoming(epgId, now, n)
         cache.put(epgId, Entry(now, list))
         return list
     }

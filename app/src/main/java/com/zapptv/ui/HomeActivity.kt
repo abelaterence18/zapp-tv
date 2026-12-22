@@ -161,7 +161,7 @@ class HomeActivity : BaseActivity() {
             val ctx = applicationContext
             if (Prefs.resumePlaylist || Prefs.resumeEpg) com.zapptv.sync.Updates.resume(ctx)
             // no guide stored (e.g. after the guide storage was improved in an app update): load it now
-            else if (Repo.db.playlists().all().isNotEmpty() && com.zapptv.epg.EpgSources.resolve().isNotEmpty() && !Repo.db.epg().hasProgrammes())
+            else if (Repo.db.playlists().all().isNotEmpty() && com.zapptv.epg.EpgSources.resolve().isNotEmpty() && !com.zapptv.epg.GuideStore.hasProgrammes())
                 com.zapptv.sync.Updates.run(ctx, 0L, true, follow = true)
             else if (Scheduler.isDue()) com.zapptv.sync.Updates.run(ctx, com.zapptv.sync.UpdatePlan.ALL, Prefs.updateEpgToo, follow = true)
             else if (Prefs.updateEpgToo && (Prefs.epgLastUpdated == 0L || System.currentTimeMillis() - Prefs.epgLastUpdated > Scheduler.intervalMs()))
@@ -336,7 +336,7 @@ class HomeActivity : BaseActivity() {
                 // than in the last 3 hours (the sources add the next day during the night). A guide that still covers the
                 // coming hours is left alone – then your daily update time is all there is.
                 val t = System.currentTimeMillis()
-                val e = Repo.db.epg()
+                val e = com.zapptv.epg.GuideStore
                 val before = e.countStarts(t - 3 * 3600_000L, t)
                 val later = e.countStarts(t + 3 * 3600_000L, t + 6 * 3600_000L)
                 if (before > 0 && later * 100 >= before * 35) return@launch

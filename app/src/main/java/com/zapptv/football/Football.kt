@@ -267,7 +267,7 @@ object Football {
 
             // --- TV Guide confirmation
             val progs = epgByKickoff.getOrPut(m.kickoff) {
-                db.epg().startingBetween(m.kickoff - 40 * 60_000L, m.kickoff + 20 * 60_000L, m.kickoff + 30 * 60_000L)
+                com.zapptv.epg.GuideStore.startingBetween(m.kickoff - 40 * 60_000L, m.kickoff + 20 * 60_000L, m.kickoff + 30 * 60_000L)
             }
             val both = ArrayList<String>(); val one = ArrayList<String>()
             for (p in progs) {

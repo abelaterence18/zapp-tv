@@ -19,6 +19,7 @@ import os
 import pickle
 import re
 import shutil
+import sqlite3
 import subprocess
 import sys
 import time
@@ -154,7 +155,7 @@ def load_playlist(url):
             if not sid:
                 continue
             chans.append({"sid": sid, "name": (r.get("name") or "").strip(), "cat": cats.get(str(r.get("category_id")), ""),
-                          "tvg": (r.get("epg_channel_id") or "").strip()})
+                          "tvg": (r.get("epg_channel_id") or "").strip(), "arch": str(r.get("tv_archive") or "0") not in ("0", "")})
         return chans, (u.hostname or "").lower()
     # plain M3U link
     text = http_get(url, timeout=120).text
@@ -547,7 +548,6 @@ STANDINS_DROP_FROM = datetime(2026, 12, 12, 5, 0, tzinfo=timezone.utc)
 # from this build on, guide channels sharing a name key are told apart by the exact name (Sky Sports News UK vs
 # Sky Sport News DE); dated so the change arrives with the morning build, not the moment it is saved
 PREFER_EXACT_FROM = datetime(2026, 12, 15, 11, 0, tzinfo=timezone.utc)
-DEBUG_NAME = os.environ.get("DEBUG_NAME", "SKY SPORTS NEWS").upper()
 PREFER_EXACT = datetime.now(timezone.utc) >= PREFER_EXACT_FROM or os.environ.get("PREFER_EXACT") == "1"
 
 
@@ -679,8 +679,6 @@ def main():
                     break
         if PREFER_EXACT and len(lst) > 1:
             lst = exact_first(lst, ch["name"])
-        if DEBUG_NAME and DEBUG_NAME in ch["name"].upper():
-            log(f"debug {ch['name']!r} tvg={ch['tvg']!r} -> " + "; ".join(f"{c[0].label}:{c[1]}:{c[2]}:{c[0].channels.get(c[1], [''])[0]!r}" for c in lst))
         cands[ch["sid"]] = lst
     log(f"linked: {sum(1 for v in cands.values() if v):,} channels have a guide candidate")
 
@@ -785,6 +783,28 @@ def main():
         assert decrypt_file(OUT / nm, aes, feed_id, nm) == plain.read_bytes()   # self-check: it really opens with the key
         files["full"] = {"f": nm, "sha256": hashlib.sha256((OUT / nm).read_bytes()).hexdigest(), "size": (OUT / nm).stat().st_size}
         log(f"full: {files['full']['size'] / 1e6:.1f} MB")
+    # the same guide as a finished database: the box only downloads it and switches over, nothing is saved row by row.
+    # An extra for apps that know it; if it cannot be made, everything else is published as always
+    files["file"] = None
+    arch_keys = {mapping[c["sid"]][0] for c in chans if c.get("arch") and c["sid"] in mapping}
+    past = keep_past(progs, arch_keys, feed_id, int(now.timestamp()))
+    try:
+        gdb = OUT / "guide.db"
+        plain_size = write_guide_file(gdb, version, mapping, names, progs, past)
+        gz = OUT / "guide.db.gz"
+        with open(gdb, "rb") as i, gzip.open(gz, "wb", compresslevel=6) as o:
+            shutil.copyfileobj(i, o, 1 << 20)
+        gdb.unlink()
+        nm = f"guide-{version}.zgd"
+        encrypt_file(gz, OUT / nm, aes, feed_id, nm)
+        assert decrypt_file(OUT / nm, aes, feed_id, nm) == gz.read_bytes()
+        size = (OUT / nm).stat().st_size
+        if size < 95_000_000:      # GitHub takes files up to 100 MB
+            files["file"] = {"f": nm, "sha256": hashlib.sha256((OUT / nm).read_bytes()).hexdigest(), "size": size, "plain": plain_size, "fmt": GUIDE_FMT}
+        log(f"finished guide file: {size / 1e6:.1f} MB ({plain_size / 1e6:.0f} MB on the box), history for {len(past):,} catch-up channels")
+    except Exception as e:
+        report["errors"].append("guide file: " + safe_err(e))
+        log("guide file not made: " + safe_err(e))
     for h in reversed(hist[-HISTORY:]):          # newest first
         base = h["version"]
         plain = OUT / f"delta-{base}.txt.gz"
@@ -814,18 +834,81 @@ def main():
     encrypt_file(rep_plain, OUT / "report.zge", aes, feed_id, "report.zge")
 
     manifest = {"v": 1, "version": version, "created": int(time.time()), "host": hashlib.sha256(host.encode()).hexdigest()[:16],
-                "full": files["full"], "delta": files.get("delta"), "deltas": deltas, "coverage": round(100.0 * covered / len(chans), 1),
+                "full": files["full"], "file": files["file"], "delta": files.get("delta"), "deltas": deltas, "coverage": round(100.0 * covered / len(chans), 1),
                 "channels": len(chans), "covered": covered}
-    publish(feed_id, manifest, [OUT / files["full"]["f"]] + [OUT / d["f"] for d in deltas] + [OUT / "report.zge"])
+    publish(feed_id, manifest, [OUT / files["full"]["f"]] + ([OUT / files["file"]["f"]] if files["file"] else []) + [OUT / d["f"] for d in deltas] + [OUT / "report.zge"])
 
     # 8. remember for next time (only after a successful publish)
     hist_file.write_bytes(pickle.dumps((hist + [cur])[-HISTORY:], protocol=5))
+    (STATE / "past.pkl").write_bytes(pickle.dumps({"feed": feed_id, "past": past, "last": {k: progs[k] for k in arch_keys if k in progs}}, protocol=5))
     prev_file.unlink(missing_ok=True)
     (STATE / "last.json").write_text(json.dumps({"sig": sig_now, "version": version, "feed": feed_id, "covered": covered, "created": int(time.time()), "no_standins": drop_standins}))
     summary(f"Version **{version}** published · guide for **{covered:,} of {len(chans):,}** channels "
             f"({manifest['coverage']}%) · {total_progs:,} programmes · full {files['full']['size'] / 1e6:.1f} MB"
             + (f" · changes {files['delta']['size'] / 1e6:.1f} MB" if files.get("delta") else "") + f" · {int(time.time() - T0)} s")
     log("done")
+
+
+GUIDE_FMT = 1
+PAST_KEEP_H = 72     # history of catch-up channels (Zapp shows 3 days back)
+
+
+def keep_past(progs, arch_keys, feed_id, now_ts):
+    """programmes of catch-up channels that have left the normal 12-hour window, collected from build to build"""
+    old = {}
+    f = STATE / "past.pkl"
+    if f.exists():
+        try:
+            old = pickle.loads(f.read_bytes())
+            if old.get("feed") != feed_id:
+                old = {}
+        except Exception:
+            old = {}
+    out = {}
+    for k in arch_keys:
+        cur = progs.get(k) or []
+        first = min((p[0] for p in cur), default=now_ts)
+        seen = {}
+        for p in (old.get("past") or {}).get(k, []) + (old.get("last") or {}).get(k, []):
+            if now_ts - PAST_KEEP_H * 3600 < p[1] and p[1] <= first and p[0] < p[1]:
+                seen[p[0]] = p
+        if seen:
+            out[k] = [seen[a] for a in sorted(seen)]
+    return out
+
+
+def write_guide_file(path, version, mapping, names, progs, past=None):
+    """the guide as a ready-to-read SQLite file. Texts that repeat are stored once; rows lie in the order they are read
+    (channel, time). Only features every Android version since 5.0 has."""
+    Path(path).unlink(missing_ok=True)
+    d = sqlite3.connect(path)
+    d.executescript("""PRAGMA page_size=4096; PRAGMA journal_mode=OFF; PRAGMA synchronous=OFF; PRAGMA encoding='UTF-8';
+        CREATE TABLE info(k TEXT NOT NULL PRIMARY KEY, v TEXT NOT NULL);
+        CREATE TABLE ch(id INTEGER PRIMARY KEY, k TEXT NOT NULL);
+        CREATE TABLE txt(id INTEGER PRIMARY KEY, t TEXT NOT NULL, d TEXT NOT NULL);
+        CREATE TABLE map(sid TEXT NOT NULL, k TEXT NOT NULL, n TEXT NOT NULL);
+        CREATE TABLE pr(c INTEGER NOT NULL, a INTEGER NOT NULL, b INTEGER NOT NULL, x INTEGER NOT NULL, PRIMARY KEY(c, a)) WITHOUT ROWID;""")
+    past = past or {}
+    texts, rows, ids = {}, [], {}
+    for i, k in enumerate(sorted(set(progs) | set(past)), 1):
+        ids[k] = i
+        by_start = {}
+        for a, b, t, x in list(past.get(k, [])) + list(progs.get(k, [])):
+            by_start[a] = (b, texts.setdefault((t, x), len(texts) + 1))
+        rows += [(i, a, *by_start[a]) for a in sorted(by_start)]
+    d.executemany("INSERT INTO ch VALUES(?,?)", ((i, k) for k, i in ids.items()))
+    d.executemany("INSERT INTO txt VALUES(?,?,?)", ((i, t, x) for (t, x), i in texts.items()))
+    d.executemany("INSERT INTO pr VALUES(?,?,?,?)", rows)
+    d.executemany("INSERT INTO map VALUES(?,?,?)", ((sid, k, clean_text(n)) for sid, (k, n) in mapping.items()))
+    d.executemany("INSERT INTO info VALUES(?,?)", [("version", str(version)), ("programmes", str(len(rows))), ("channels", str(len(ids)))])
+    d.executescript("CREATE UNIQUE INDEX ch_k ON ch(k); CREATE INDEX pr_a ON pr(a);")
+    d.execute(f"PRAGMA user_version={GUIDE_FMT}")
+    d.commit()
+    ok = d.execute("PRAGMA quick_check").fetchone()[0]
+    n = d.execute("SELECT count(*) FROM pr JOIN txt ON txt.id = pr.x").fetchone()[0]
+    d.close()
+    assert ok == "ok" and n == len(rows) and rows, "the guide file did not pass its own check"
+    return Path(path).stat().st_size
 
 
 HISTORY = 10  # changes files are made from each of the last 10 versions
@@ -924,7 +1007,7 @@ def publish(feed_id, manifest, files):
         except Exception:
             old = {}
     keep = {f.name for f in files} | {"latest.json"}
-    for k in ("full", "delta"):   # the previous version stays, so a download already running always finishes
+    for k in ("full", "file", "delta"):   # the previous version stays, so a download already running always finishes
         if old.get(k):
             keep.add(old[k]["f"])
     for d in old.get("deltas") or []:

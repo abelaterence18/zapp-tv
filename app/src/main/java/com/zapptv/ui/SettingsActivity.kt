@@ -158,7 +158,7 @@ class SettingsActivity : BaseActivity() {
                     val db = Repo.db
                     val pl = Repo.active()
                     val mapped = pl?.let { db.live().mappedCount(it.id) } ?: 0
-                    epgStats = "${"%,d".format(mapped)} of ${"%,d".format(pl?.liveCount ?: 0)} channels have a guide  •  ${"%,d".format(db.epg().programmeCount())} programmes  •  updated ${Fmt.ago(Prefs.epgLastUpdated)}"
+                    epgStats = "${"%,d".format(mapped)} of ${"%,d".format(pl?.liveCount ?: 0)} channels have a guide  •  ${"%,d".format(com.zapptv.epg.GuideStore.programmeCount())} programmes  •  updated ${Fmt.ago(Prefs.epgLastUpdated)}"
                     if (section == 4) findViewById<TextView>(R.id.secDesc).text = sectionInfo(4)
                 }
             }

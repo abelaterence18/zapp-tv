@@ -97,7 +97,7 @@ object FullExport {
             putBytes(z, "sync_prefs.json", prefsToJson(ctx.getSharedPreferences(com.zapptv.core.SplitPrefs.SIDE, Context.MODE_MULTI_PROCESS).all).toString().toByteArray())
             step("Packing channels, movies, series and TV Guide…")
             putFile(z, "db/zapp.db", ctx.getDatabasePath("zapp.db"))
-            for (d in listOf("epgcache", "rowhash")) {
+            for (d in listOf("epgcache", "rowhash", "guidefile")) {
                 File(ctx.filesDir, d).listFiles()?.forEach { f -> if (f.isFile && SKIP.none { f.name.endsWith(it) }) putFile(z, "files/$d/${f.name}", f) }
             }
         }
@@ -177,7 +177,7 @@ object FullExport {
             for (sfx in listOf("-wal", "-shm", "-journal")) File(target.path + sfx).delete()
             target.delete()
             if (!dbFile.renameTo(target)) dbFile.copyTo(target, overwrite = true)
-            for (d in listOf("epgcache", "rowhash")) {
+            for (d in listOf("epgcache", "rowhash", "guidefile")) {
                 val dst = File(ctx.filesDir, d); dst.deleteRecursively()
                 File(tmp, "files/$d").takeIf { it.exists() }?.copyRecursively(dst, overwrite = true)
             }

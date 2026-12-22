@@ -140,11 +140,61 @@ object CloudGuide {
             var mine: Set<Long>
             lastSteps = ""
             val version = man.optString("version")
-            val have = st.optString("version")
+            var mode = "same"; var bytes = 0L
+            // 1. the finished guide file: download, check, switch over. Anything wrong with it: the way below, at once
+            var done: Set<Long>? = null
+            val spec0 = man.optJSONObject("file")?.takeIf { it.optInt("fmt") == GuideFile.FORMAT }
+            if (spec0 != null) {
+                val target = "$feed-$version.db"
+                val ids = pls.map { it.id }.toSet()
+                if (!force && GuideFile.current(ctx) == target) {
+                    done = linkAll(ctx, ids, sameServer)            // same version: only channels a playlist refresh added
+                } else if (!force && st.optString("fileBad") == version) {
+                    lastSteps = ""                                  // this one failed on this box before: not tried again
+                } else if (!GuideFile.hasRoom(ctx, spec0.getLong("size") + spec0.getLong("plain"))) {
+                    lastSteps = "no room for the guide file, "
+                } else {
+                    val name = spec0.getString("f")
+                    val tmp = File(dir(ctx), "dl.zge")
+                    onProgress(0.05f, "Downloading the guide…")
+                    download(feed, name, spec0.getLong("size"), spec0.getString("sha256"), tmp) { f -> onProgress(0.05f + 0.6f * f, "Downloading the guide…") }
+                    val tDl = com.zapptv.core.Awake.now()
+                    try {
+                        // on the lane that keeps normal priority, so it stays quick while you use Zapp
+                        done = kotlinx.coroutines.withContext(com.zapptv.core.Bg.cloudLane) {
+                            com.zapptv.core.Bg.normalPriority()
+                            GZIPInputStream(Decrypt(tmp.inputStream(), aes, feed, name), 128 * 1024).use { z ->
+                                GuideFile.prepare(ctx, target, z, spec0.getLong("plain"), mapFile(ctx)) { f -> onProgress(0.65f + 0.2f * f, "Opening the guide…") }
+                            }
+                            GuideFile.use(ctx, target)
+                            val tUse = com.zapptv.core.Awake.now()
+                            onProgress(0.87f, "Linking your channels…")
+                            val linked = linkAll(ctx, ids, sameServer)
+                            lastSteps = "download ${EpgImporter.secs(tDl - t0)}, open ${EpgImporter.secs(tUse - tDl)}, links ${EpgImporter.secs(com.zapptv.core.Awake.now() - tUse)}"
+                            linked
+                        }
+                        mode = "file"; bytes = spec0.getLong("size")
+                        File(dir(ctx), "progidx.bin").delete()
+                        Prefs.epgLastSources = "cloud"
+                        // what the database still holds from before is only history now: it goes in the background
+                        EpgImporter.purgeWanted = true
+                    } catch (e: Exception) {
+                        if (e is kotlinx.coroutines.CancellationException) throw e
+                        done = null
+                        st.put("fileBad", version); saveState(ctx, st)
+                        lastSteps = "guide file not used (${(e.message ?: e.javaClass.simpleName).take(80)}), "
+                    } finally { tmp.delete() }
+                }
+            }
+            // 2. the guide in the app's database, saved programme by programme
+            // (while a guide file was in use the database was not kept up to date: the full guide is needed then)
+            val have = if (st.optBoolean("file")) "" else st.optString("version")
             val db = Repo.db
             val hasData = db.epg().hasProgrammes()
-            var mode = "same"; var bytes = 0L
-            if (force || version != have || !hasData) {
+            val noFile = lastSteps
+            val byFile = done
+            if (byFile != null) mine = byFile
+            else if (force || version != have || !hasData) {
                 // the changes file made from exactly the version this box has (the cloud keeps them for the last 8 versions)
                 var delta = man.optJSONObject("delta")?.takeIf { it.optString("base") == have }
                 man.optJSONArray("deltas")?.let { arr -> for (i in 0 until arr.length()) arr.optJSONObject(i)?.let { if (it.optString("base") == have) delta = it } }
@@ -160,13 +210,15 @@ object CloudGuide {
                 onProgress(0.3f, "Saving the guide…")
                 try { mine = apply(ctx, tmp, aes, feed, name, useDelta, have, pls.map { it.id }.toSet(), sameServer, wipeOld) { f -> onProgress(0.3f + 0.65f * f, "Saving the guide…") } }
                 finally { tmp.delete() }
-                lastSteps = "download ${EpgImporter.secs(tDl - t0)}, " + lastSteps
+                lastSteps = noFile + "download ${EpgImporter.secs(tDl - t0)}, " + lastSteps
+                GuideFile.clear(ctx)     // the database has the newer guide now
             } else {
                 // same version: only the links (a playlist refresh may have added channels)
                 mine = linkAll(ctx, pls.map { it.id }.toSet(), sameServer)
             }
             if (mine.isEmpty()) throw CloudError("This key's guide does not fit your playlist")
             Prefs.setSig(0, "cloudpids", mine.joinToString(","))
+            st.put("file", byFile != null)
             st.put("version", version); st.put("at", System.currentTimeMillis())
             st.put("coverage", man.optDouble("coverage", 0.0)); st.put("channels", man.optInt("channels")); st.put("covered", man.optInt("covered"))
             st.put("mode", mode); st.put("bytes", bytes); st.put("err", ""); st.put("errAt", 0)
