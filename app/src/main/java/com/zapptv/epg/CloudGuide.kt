@@ -30,7 +30,7 @@ import javax.crypto.spec.SecretKeySpec
  *    Cloud Guide never switches to the slow guide update by itself
  */
 object CloudGuide {
-    private const val FEED = "https://raw.githubusercontent.com/abelaterence18/zapp-tv/guide-feed/"
+    private const val FEED = com.zapptv.BuildConfig.GUIDE_FEED
     const val PREFIX = "z|"
     private const val STALE_MS = 36 * 3600_000L
 

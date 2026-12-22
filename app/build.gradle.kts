@@ -17,11 +17,14 @@ android {
         applicationId = "com.zapptv"
         minSdk = 21
         // TV boxes are ARM: the FFmpeg sound decoder is packed for these only (keeps the app small)
-        ndk { abiFilters += listOf("armeabi-v7a", "arm64-v8a") }
+        // (the automatic tests run on a virtual TV with an Intel processor: -PtestAbis adds those, never in a published app)
+        ndk { abiFilters += listOf("armeabi-v7a", "arm64-v8a") + ((project.findProperty("testAbis") as String?)?.split(',') ?: emptyList()) }
         targetSdk = 35
         versionCode = vCode
         versionName = vName
         buildConfigField("String", "REPO_SLUG", "\"$repoSlug\"")
+        val feed = (project.findProperty("guideFeed") as String?) ?: "https://raw.githubusercontent.com/abelaterence18/zapp-tv/guide-feed/"
+        buildConfigField("String", "GUIDE_FEED", "\"$feed\"")
     }
 
     signingConfigs {

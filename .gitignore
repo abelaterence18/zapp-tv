@@ -6,3 +6,7 @@ local.properties
 *.keystore
 .idea/
 *.iml
+
+__pycache__/
+tvtest-work/
+tvtest-shots/

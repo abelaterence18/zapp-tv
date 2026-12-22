@@ -21,7 +21,22 @@ object AppUpdater {
      * Newest release. GitHub's API answers only 60 questions an hour per home connection (boxes restarted often,
      * or several boxes at home, run out), so when it refuses, the public release page is asked instead – it has no limit.
      */
-    suspend fun latest(): Release? = withContext(Dispatchers.IO) { fromApi() ?: fromPage() }
+    suspend fun latest(): Release? = withContext(Dispatchers.IO) {
+        val approved = fromApi() ?: fromPage()
+        // new versions are published as "test" first: only boxes with Test Versions on look for those
+        val test = if (com.zapptv.core.Prefs.testVersions) newestOfAll() else null
+        listOfNotNull(approved, test).maxByOrNull { it.versionCode }
+    }
+
+    private fun codeOf(tag: String): Int? = Regex("""(\d+)$""").find(tag)?.groupValues?.get(1)?.toIntOrNull()
+
+    /** the newest release, approved or not (the public releases feed: no question limit) */
+    private fun newestOfAll(): Release? = try {
+        val feed = Net.getString("https://github.com/${BuildConfig.REPO_SLUG}/releases.atom")
+        Regex("""/releases/tag/(v[0-9A-Za-z.\-]+)""").findAll(feed).map { it.groupValues[1] }.distinct()
+            .mapNotNull { t -> codeOf(t)?.let { it to t } }.maxByOrNull { it.first }
+            ?.let { (code, tag) -> Release(code, "Zapp ${tag.removePrefix("v").substringBefore("-b")}", "https://github.com/${BuildConfig.REPO_SLUG}/releases/download/$tag/ZappTV.apk", "") }
+    } catch (_: Exception) { null }
 
     private fun fromPage(): Release? = try {
         val noRedirect = Net.client.newBuilder().followRedirects(false).followSslRedirects(false).build()

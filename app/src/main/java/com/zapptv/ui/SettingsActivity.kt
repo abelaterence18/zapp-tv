@@ -481,6 +481,8 @@ class SettingsActivity : BaseActivity() {
                     if (r == null) toast("You have the latest version") else Dialogs.confirm(this@SettingsActivity, "Update available", "${r.name} is ready.", "Install") { UpdateUi.install(this@SettingsActivity, r) }
                 }
             },
+            toggle("Test Versions", "On: this box gets every new version first, to try it out. Off: only versions that were tried and approved.",
+                { Prefs.testVersions }, { Prefs.testVersions = it }),
             SItem("Error Report", { if (java.io.File(filesDir, "last_crash.txt").exists()) "1 Report" else "None" }, {
                 val f = java.io.File(filesDir, "last_crash.txt"); if (f.exists()) f.readLines().firstOrNull().orEmpty() else "No errors recorded."
             }) {
