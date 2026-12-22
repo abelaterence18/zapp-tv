@@ -29,9 +29,11 @@ interface CategoryDao {
 
 @Dao
 interface LiveDao {
-    @Query("SELECT * FROM live WHERE playlistId = :p AND streamId NOT IN (SELECT itemId FROM favorite WHERE playlistId = :p AND kind = 9) ORDER BY sortIdx")
+    // (hidden channels are left out by row number: SQLite then skips through the index alone and never opens the
+    // 50,000 rows before the one it needs – opening All Channels at your channel is much quicker)
+    @Query("SELECT * FROM live WHERE playlistId = :p AND rowid NOT IN (SELECT h.rowid FROM favorite f INNER JOIN live h ON h.playlistId = f.playlistId AND h.streamId = f.itemId WHERE f.playlistId = :p AND f.kind = 9) ORDER BY sortIdx")
     fun pageAll(p: Long): PagingSource<Int, LiveChannel>
-    @Query("SELECT * FROM live WHERE playlistId = :p AND streamId NOT IN (SELECT itemId FROM favorite WHERE playlistId = :p AND kind = 9) AND categoryId = :c ORDER BY sortIdx")
+    @Query("SELECT * FROM live WHERE playlistId = :p AND rowid NOT IN (SELECT h.rowid FROM favorite f INNER JOIN live h ON h.playlistId = f.playlistId AND h.streamId = f.itemId WHERE f.playlistId = :p AND f.kind = 9) AND categoryId = :c ORDER BY sortIdx")
     fun pageCat(p: Long, c: String): PagingSource<Int, LiveChannel>
     @Query("SELECT l.* FROM live l INNER JOIN favorite f ON f.playlistId = l.playlistId AND f.itemId = l.streamId AND f.kind = 0 WHERE l.playlistId = :p ORDER BY f.addedAt DESC")
     fun pageFav(p: Long): PagingSource<Int, LiveChannel>
@@ -59,8 +61,8 @@ interface LiveDao {
     @Query("SELECT * FROM live WHERE playlistId = :p AND streamId NOT IN (SELECT itemId FROM favorite WHERE playlistId = :p AND kind = 9) AND sortIdx < :idx ORDER BY sortIdx DESC LIMIT 1") suspend fun prevAll(p: Long, idx: Int): LiveChannel?
     @Query("SELECT * FROM live WHERE playlistId = :p AND streamId NOT IN (SELECT itemId FROM favorite WHERE playlistId = :p AND kind = 9) ORDER BY sortIdx LIMIT 1") suspend fun firstAll(p: Long): LiveChannel?
     @Query("SELECT * FROM live WHERE playlistId = :p AND streamId NOT IN (SELECT itemId FROM favorite WHERE playlistId = :p AND kind = 9) ORDER BY sortIdx DESC LIMIT 1") suspend fun lastAll(p: Long): LiveChannel?
-    @Query("SELECT COUNT(*) FROM live WHERE playlistId = :p AND streamId NOT IN (SELECT itemId FROM favorite WHERE playlistId = :p AND kind = 9) AND categoryId = :c AND sortIdx < :idx") suspend fun positionInCat(p: Long, c: String, idx: Int): Int
-    @Query("SELECT COUNT(*) FROM live WHERE playlistId = :p AND streamId NOT IN (SELECT itemId FROM favorite WHERE playlistId = :p AND kind = 9) AND sortIdx < :idx") suspend fun positionAll(p: Long, idx: Int): Int
+    @Query("SELECT COUNT(*) FROM live WHERE playlistId = :p AND rowid NOT IN (SELECT h.rowid FROM favorite f INNER JOIN live h ON h.playlistId = f.playlistId AND h.streamId = f.itemId WHERE f.playlistId = :p AND f.kind = 9) AND categoryId = :c AND sortIdx < :idx") suspend fun positionInCat(p: Long, c: String, idx: Int): Int
+    @Query("SELECT COUNT(*) FROM live WHERE playlistId = :p AND rowid NOT IN (SELECT h.rowid FROM favorite f INNER JOIN live h ON h.playlistId = f.playlistId AND h.streamId = f.itemId WHERE f.playlistId = :p AND f.kind = 9) AND sortIdx < :idx") suspend fun positionAll(p: Long, idx: Int): Int
     @Query("SELECT l.* FROM live l INNER JOIN favorite f ON f.playlistId = l.playlistId AND f.itemId = l.streamId AND f.kind = 0 WHERE l.playlistId = :p ORDER BY f.addedAt DESC")
     suspend fun favList(p: Long): List<LiveChannel>
 
@@ -77,6 +79,13 @@ interface LiveDao {
     @Query("UPDATE live SET playlistId = :p WHERE playlistId = :tmp") suspend fun promote(p: Long, tmp: Long)
     @Query("DELETE FROM live WHERE playlistId = :p AND streamId IN (:ids)") suspend fun deleteIds(p: Long, ids: List<String>)
     @Query("SELECT COUNT(*) FROM live WHERE playlistId = :p") suspend fun count(p: Long): Int
+
+    /** the stored rows, a part at a time (rebuilds the memory of the last update) */
+    @Query("SELECT * FROM live WHERE playlistId = :p AND streamId > :after ORDER BY streamId LIMIT :n") suspend fun rowsAfter(p: Long, after: String, n: Int): List<LiveChannel>
+    @Query("UPDATE live SET sortIdx = :v WHERE playlistId = :p AND streamId = :id") suspend fun setSort(p: Long, id: String, v: Int)
+    @Query("UPDATE live SET num = :v WHERE playlistId = :p AND streamId = :id") suspend fun setNum(p: Long, id: String, v: Int)
+    /** channel numbers of neighbours that all moved by the same amount */
+    @Query("UPDATE live SET num = num + :d WHERE playlistId = :p AND sortIdx BETWEEN :a AND :b") suspend fun shiftNums(p: Long, a: Int, b: Int, d: Int)
 }
 
 @Dao
@@ -99,6 +108,10 @@ interface MovieDao {
     @Query("UPDATE movie SET playlistId = :p WHERE playlistId = :tmp") suspend fun promote(p: Long, tmp: Long)
     @Query("DELETE FROM movie WHERE playlistId = :p AND streamId IN (:ids)") suspend fun deleteIds(p: Long, ids: List<String>)
     @Query("SELECT COUNT(*) FROM movie WHERE playlistId = :p") suspend fun count(p: Long): Int
+
+    /** the stored rows, a part at a time (rebuilds the memory of the last update) */
+    @Query("SELECT * FROM movie WHERE playlistId = :p AND streamId > :after ORDER BY streamId LIMIT :n") suspend fun rowsAfter(p: Long, after: String, n: Int): List<Movie>
+    @Query("UPDATE movie SET sortIdx = :v WHERE playlistId = :p AND streamId = :id") suspend fun setSort(p: Long, id: String, v: Int)
 }
 
 @Dao
@@ -121,6 +134,10 @@ interface SeriesDao {
     @Query("UPDATE series SET playlistId = :p WHERE playlistId = :tmp") suspend fun promote(p: Long, tmp: Long)
     @Query("DELETE FROM series WHERE playlistId = :p AND seriesId IN (:ids)") suspend fun deleteIds(p: Long, ids: List<String>)
     @Query("SELECT COUNT(*) FROM series WHERE playlistId = :p") suspend fun count(p: Long): Int
+
+    /** the stored rows, a part at a time (rebuilds the memory of the last update) */
+    @Query("SELECT * FROM series WHERE playlistId = :p AND seriesId > :after ORDER BY seriesId LIMIT :n") suspend fun rowsAfter(p: Long, after: String, n: Int): List<Series>
+    @Query("UPDATE series SET sortIdx = :v WHERE playlistId = :p AND seriesId = :id") suspend fun setSort(p: Long, id: String, v: Int)
 
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertEpisodes(list: List<M3uEpisode>)
     @Query("DELETE FROM m3u_episode WHERE playlistId = :p") suspend fun clearEpisodes(p: Long)

@@ -314,7 +314,7 @@ class SettingsActivity : BaseActivity() {
             SItem("OK on a Channel", { if (Prefs.clickFullscreen) "Full Screen" else "Preview First" }, { "What OK does on a channel in the list." }) {
                 Dialogs.choose(this, "OK on a channel", listOf("Opens full screen", "Preview first, OK again for full screen"), if (Prefs.clickFullscreen) 0 else 1) { Prefs.clickFullscreen = it == 0; refresh() }
             },
-            SItem("Zapping Delay", { if (Prefs.zapDelayMs == 0) "Instant" else "${Prefs.zapDelayMs} ms" }, { "Wait before tuning while you flick through channels with Up / Down." }) {
+            SItem("Zapping Delay", { if (Prefs.zapDelayMs == 0) "Instant" else "${Prefs.zapDelayMs} ms" }, { "Wait before tuning while you flick through channels with Up / Down. If channels refuse to open while flicking, choose 250 ms or more." }) {
                 val v = listOf(0, 150, 250, 400, 600)
                 Dialogs.choose(this, "Wait before tuning while flicking channels", v.map { if (it == 0) "Instant" else "$it ms" }, v.indexOf(Prefs.zapDelayMs)) { Prefs.zapDelayMs = v[it]; refresh() }
             },

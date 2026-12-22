@@ -102,6 +102,7 @@ object UpdatePlan {
         val errs = StringBuffer()
         var tPl = 0L
         EpgImporter.report = ""
+        com.zapptv.data.Importer.resetReport()
         try {
             coroutineScope {
                 val ticker = launch { while (true) { _state.value = PlanState(true, compute(), 0L, "", t0); delay(250) } }
@@ -127,7 +128,7 @@ object UpdatePlan {
             val rep = buildString {
                 append("Total ").append(EpgImporter.secs(work))
                 if (asleep > 60_000) append(" (box asleep ").append(EpgImporter.secs(asleep)).append(", not counted)")
-                if (list.isNotEmpty()) append(" • Playlists ").append(EpgImporter.secs(tPl))
+                if (list.isNotEmpty()) append(" • Playlists ").append(EpgImporter.secs(tPl)).append(com.zapptv.data.Importer.report())
                 if (guide && EpgImporter.report.isNotEmpty()) append("\n").append(EpgImporter.report)
             }
             _state.value = PlanState(false, 1f, end, errs.toString().trim(), t0, rep)

@@ -48,7 +48,7 @@ object Prefs {
     // live
     var liveFormat: String get() = s("liveFormat", "ts"); set(v) = sp.edit().putString("liveFormat", v).apply()
     var clickFullscreen: Boolean get() = b("clickFullscreen", false); set(v) = sp.edit().putBoolean("clickFullscreen", v).apply()
-    var zapDelayMs: Int get() = i("zapDelay", 250); set(v) = sp.edit().putInt("zapDelay", v).apply()
+    var zapDelayMs: Int get() = i("zapDelay", 150); set(v) = sp.edit().putInt("zapDelay", v).apply()
     var autoReconnect: Boolean get() = b("autoReconnect", true); set(v) = sp.edit().putBoolean("autoReconnect", v).apply()
     var stallTimeoutSec: Int get() = i("stallTimeout", 8); set(v) = sp.edit().putInt("stallTimeout", v).apply()
     var resumeLastChannel: Boolean get() = b("resumeLast2", true); set(v) = sp.edit().putBoolean("resumeLast2", v).apply()

@@ -95,7 +95,9 @@ object Importer {
                 val (updated, liveChanged) = if (p.type == PType.XTREAM) importXtream(ctx, p, dir) else importM3u(ctx, p, dir)
                 if (liveChanged) {
                     stage(p.id, "Matching TV Guide…")
+                    val t = com.zapptv.core.Awake.now()
                     try { writeLock.withLock { EpgMatcher.matchPlaylist(p.id) } } catch (_: Exception) {}
+                    tGuide += com.zapptv.core.Awake.now() - t
                 }
                 db.playlists().upsert(updated.copy(lastUpdated = System.currentTimeMillis(), lastError = ""))
                 _state.value = ImportState(active.get() > 1, p.id, "Done", "", System.currentTimeMillis())
@@ -133,45 +135,78 @@ object Importer {
         val key: String,
         val idOf: (T) -> String,
         val catOf: (T) -> String,
-        /** fingerprint of a row, without the playlist id and without our own TV Guide link */
+        /** fingerprint of what a row says – without the playlist id, our own TV Guide link, its place and its number */
         val hashOf: (T) -> Int,
+        val sortOf: (T) -> Int,
+        val withSort: (T, Int) -> T,
+        val numOf: (T) -> Int,
         val insert: suspend (List<T>) -> Unit,
         val clear: suspend (Long) -> Unit,
         val promote: suspend (Long, Long) -> Unit,
         val count: suspend (Long) -> Int,
         val delete: suspend (Long, List<String>) -> Unit,
+        val rowsAfter: suspend (Long, String, Int) -> List<T>,
+        val setSort: suspend (Long, String, Int) -> Unit,
     )
 
-    private val liveStore get() = Store<LiveChannel>("live", { it.streamId }, { it.categoryId }, { it.copy(playlistId = 0, epgId = "").hashCode() },
-        { Repo.db.live().insertAll(it) }, { Repo.db.live().clear(it) }, { a, b -> Repo.db.live().promote(a, b) }, { Repo.db.live().count(it) }, { p, ids -> Repo.db.live().deleteIds(p, ids) })
-    private val movieStore get() = Store<Movie>("vod", { it.streamId }, { it.categoryId }, { it.copy(playlistId = 0).hashCode() },
-        { Repo.db.movies().insertAll(it) }, { Repo.db.movies().clear(it) }, { a, b -> Repo.db.movies().promote(a, b) }, { Repo.db.movies().count(it) }, { p, ids -> Repo.db.movies().deleteIds(p, ids) })
-    private val seriesStore get() = Store<Series>("series", { it.seriesId }, { it.categoryId }, { it.copy(playlistId = 0).hashCode() },
-        { Repo.db.series().insertAll(it) }, { Repo.db.series().clear(it) }, { a, b -> Repo.db.series().promote(a, b) }, { Repo.db.series().count(it) }, { p, ids -> Repo.db.series().deleteIds(p, ids) })
+    private val liveStore get() = Repo.db.live().let { d -> Store<LiveChannel>("live", { it.streamId }, { it.categoryId },
+        { it.copy(playlistId = 0, epgId = "", sortIdx = 0, num = 0).hashCode() }, { it.sortIdx }, { r, v -> r.copy(sortIdx = v) }, { it.num },
+        { d.insertAll(it) }, { d.clear(it) }, { a, b -> d.promote(a, b) }, { d.count(it) }, { p, ids -> d.deleteIds(p, ids) }, { p, a, n -> d.rowsAfter(p, a, n) }, { p, id, v -> d.setSort(p, id, v) }) }
+    private val movieStore get() = Repo.db.movies().let { d -> Store<Movie>("vod", { it.streamId }, { it.categoryId },
+        { it.copy(playlistId = 0, sortIdx = 0).hashCode() }, { it.sortIdx }, { r, v -> r.copy(sortIdx = v) }, { 0 },
+        { d.insertAll(it) }, { d.clear(it) }, { a, b -> d.promote(a, b) }, { d.count(it) }, { p, ids -> d.deleteIds(p, ids) }, { p, a, n -> d.rowsAfter(p, a, n) }, { p, id, v -> d.setSort(p, id, v) }) }
+    private val seriesStore get() = Repo.db.series().let { d -> Store<Series>("series", { it.seriesId }, { it.categoryId },
+        { it.copy(playlistId = 0, sortIdx = 0).hashCode() }, { it.sortIdx }, { r, v -> r.copy(sortIdx = v) }, { 0 },
+        { d.insertAll(it) }, { d.clear(it) }, { a, b -> d.promote(a, b) }, { d.count(it) }, { p, ids -> d.deleteIds(p, ids) }, { p, a, n -> d.rowsAfter(p, a, n) }, { p, id, v -> d.setSort(p, id, v) }) }
 
-    /** Row fingerprints of the last update, so the next one saves only what changed. */
+    /** What the database holds of a list: each row's fingerprint, order value and number. */
+    private class Rows(val ids: List<String>, val hash: IntArray, val sort: IntArray, val num: IntArray)
+
+    /** Remembers the rows of the last update, so the next one saves only what changed. */
     private object RowHashes {
-        private fun file(ctx: Context, pid: Long, key: String) = File(File(ctx.filesDir, "rowhash").apply { mkdirs() }, "${pid}_$key.bin")
-        fun load(ctx: Context, pid: Long, key: String): HashMap<String, Int>? = try {
+        private const val MAGIC = 0x5A524F32
+        private fun file(ctx: Context, pid: Long, key: String) = File(File(ctx.filesDir, "rowhash").apply { mkdirs() }, "${pid}_$key.rows")
+        fun load(ctx: Context, pid: Long, key: String): Rows? = try {
             java.io.DataInputStream(java.io.BufferedInputStream(FileInputStream(file(ctx, pid, key)), 256 * 1024)).use { i ->
-                val n = i.readInt(); val m = HashMap<String, Int>(n * 2)
-                repeat(n) { m[i.readUTF()] = i.readInt() }
-                m
+                if (i.readInt() != MAGIC) null else {
+                    val n = i.readInt(); val ids = ArrayList<String>(n); val h = IntArray(n); val s = IntArray(n); val m = IntArray(n)
+                    for (k in 0 until n) { ids.add(i.readUTF()); h[k] = i.readInt(); s[k] = i.readInt(); m[k] = i.readInt() }
+                    if (i.readInt() != MAGIC) null else Rows(ids, h, s, m)
+                }
             }
         } catch (_: Exception) { null }
-        fun save(ctx: Context, pid: Long, key: String, m: Map<String, Int>) {
+        fun save(ctx: Context, pid: Long, key: String, r: Rows) {
             try {
                 val f = file(ctx, pid, key); val tmp = File(f.path + ".tmp")
                 java.io.DataOutputStream(java.io.BufferedOutputStream(tmp.outputStream(), 256 * 1024)).use { o ->
-                    o.writeInt(m.size); for ((k, v) in m) { o.writeUTF(k); o.writeInt(v) }
+                    o.writeInt(MAGIC); o.writeInt(r.ids.size)
+                    for (k in r.ids.indices) { o.writeUTF(r.ids[k]); o.writeInt(r.hash[k]); o.writeInt(r.sort[k]); o.writeInt(r.num[k]) }
+                    o.writeInt(MAGIC)
                 }
                 tmp.renameTo(f)
+                File(File(ctx.filesDir, "rowhash"), "${pid}_$key.bin").delete()       // the older format
             } catch (_: Exception) {}
         }
+        /** before the first change: if the box is switched off half-way, the next update reads the real rows instead */
+        fun forgetList(ctx: Context, pid: Long, key: String) { file(ctx, pid, key).delete(); File(File(ctx.filesDir, "rowhash"), "${pid}_$key.bin").delete() }
         fun drop(ctx: Context, pid: Long) { File(ctx.filesDir, "rowhash").listFiles()?.forEach { if (it.name.startsWith("${pid}_")) it.delete() } }
     }
 
     fun forget(ctx: Context, pid: Long) = RowHashes.drop(ctx, pid)
+
+    /** the memory of the last update; when there is none (first time, interrupted update) it is read from the database */
+    private suspend fun <T> stored(ctx: Context, pid: Long, st: Store<T>, have: Int): Rows? {
+        RowHashes.load(ctx, pid, st.key)?.takeIf { it.ids.size == have }?.let { return it }
+        val ids = ArrayList<String>(have); val h = IntArray(have); val s = IntArray(have); val m = IntArray(have)
+        var after = ""
+        while (true) {
+            val part = st.rowsAfter(pid, after, 2000)
+            if (part.isEmpty()) break
+            for (r in part) { val k = ids.size; if (k >= have) return null; ids.add(st.idOf(r)); h[k] = st.hashOf(r); s[k] = st.sortOf(r); m[k] = st.numOf(r) }
+            after = st.idOf(part.last())
+        }
+        return if (ids.size == have) Rows(ids, h, s, m) else null
+    }
 
     private class Saved(val count: Int, val changed: Boolean, val kept: Boolean = false)
 
@@ -193,9 +228,13 @@ object Importer {
         return false
     }
 
+    /** more changed rows than this are written straight away instead of being held in memory first */
+    private const val HOLD = 12_000
+
     /**
      * Saves one list. Three ways, fastest first:
-     *  - update: only new, changed and removed rows are written (a normal daily update touches a few hundred rows),
+     *  - update: only what is new, changed or gone is written. A row that merely moved down because something was added
+     *    above it is not touched (see ListOrder), so a normal day writes a few dozen rows instead of the whole list,
      *  - first load: rows go straight in,
      *  - rebuild: the new list is saved beside the old one (which stays on screen), then swapped in one go.
      * Every step is short, so the app can always read its lists in between.
@@ -205,47 +244,144 @@ object Importer {
         onFrac: (Float) -> Unit, parse: (Map<String, String>, Int, Long) -> T?
     ): Saved {
         val db = Repo.db
-        val old = RowHashes.load(ctx, p.id, st.key)
         val have = st.count(p.id)
-        val update = old != null && have > 0 && old.size == have
+        val old = if (have > 0) stored(ctx, p.id, st, have) else null
+        val update = old != null
         val direct = have == 0
         val target = if (update || direct) p.id else -p.id
         if (!update && !direct) st.clear(-p.id)
-        val counts = HashMap<String, Int>()
-        val fresh = HashMap<String, Int>(maxOf(1024, (old?.size ?: 0) * 2))
+        val oldAt = HashMap<String, Int>((old?.ids?.size ?: 0) * 2)
+        old?.ids?.forEachIndexed { k, id -> oldAt[id] = k }
+
+        // the new list: place of each id, what it says, its number, its folder
+        val at = HashMap<String, Int>(maxOf(1024, oldAt.size * 2))
+        val ids = ArrayList<String>(maxOf(1024, oldAt.size))
+        var hash = IntArray(maxOf(1024, oldAt.size + 64)); var num = IntArray(hash.size)
+        val folder = ArrayList<String>(maxOf(1024, oldAt.size))
+        val hold = HashMap<Int, T>()
         val batch = ArrayList<T>(BATCH)
-        var idx = 0; var written = 0
-        val total = file.length().coerceAtLeast(1L)
-        readArray(file, { read -> onFrac(read.toFloat() / total) }) { o ->
-            val row = parse(o, idx, target) ?: return@readArray
-            idx++
-            val id = st.idOf(row)
-            val c = st.catOf(row); counts[c] = (counts[c] ?: 0) + 1
-            val h = st.hashOf(row)
-            fresh[id] = h
-            if (update && old!![id] == h) return@readArray
-            batch.add(row); written++
-            if (batch.size >= BATCH) { st.insert(batch); batch.clear(); kotlinx.coroutines.delay(com.zapptv.core.Bg.breather) }
+        var mass = false                 // very many changes: written as they come, at evenly spaced places
+        var wrote = 0
+        fun place(i: Int) = ListOrder.spaced(i, 1)
+        suspend fun flush() {
+            if (batch.isEmpty()) return
+            val rows = ArrayList(batch); batch.clear()
+            db.withTransaction { com.zapptv.core.Bg.normalPriority(); st.insert(rows) }
+            wrote += rows.size
+            kotlinx.coroutines.delay(com.zapptv.core.Bg.breather); com.zapptv.core.Bg.normalPriority()
         }
-        if (batch.isNotEmpty()) st.insert(batch)
+        val total = file.length().coerceAtLeast(1L)
+        var read = 0
+        readArray(file, { n -> onFrac(n.toFloat() / total) }) { o ->
+            val row = parse(o, read, target) ?: return@readArray
+            read++
+            val id = st.idOf(row)
+            // an id the server lists twice stays at its first place, with what it says last
+            val i = at.getOrPut(id) { ids.add(id); folder.add(""); ids.size - 1 }
+            if (i >= hash.size) { hash = hash.copyOf(hash.size * 2); num = num.copyOf(hash.size) }
+            hash[i] = st.hashOf(row); num[i] = st.numOf(row); folder[i] = st.catOf(row)
+            if (!update) {
+                batch.add(st.withSort(row, place(i)))
+                if (batch.size >= BATCH) flush()
+                return@readArray
+            }
+            val k = oldAt[id]
+            if (k != null && old!!.hash[k] == hash[i]) { hold.remove(i); return@readArray }
+            if (mass) { batch.add(st.withSort(row, place(i))); if (batch.size >= BATCH) flush() }
+            else {
+                hold[i] = row
+                if (hold.size >= HOLD) {
+                    mass = true
+                    RowHashes.forgetList(ctx, p.id, st.key)
+                    for ((j, r) in hold) { batch.add(st.withSort(r, place(j))); if (batch.size >= BATCH) flush() }
+                    hold.clear()
+                }
+            }
+        }
+        val n = ids.size
+        if (!update || mass) flush()
         // the server sent far fewer items than you have (an error or a cut-off list): your list stays as it is
-        if (have > 0 && !shrinkOk(p.id, st.key, idx, have)) {
+        if (have > 0 && !shrinkOk(p.id, st.key, n, have)) {
             if (!update && !direct) st.clear(-p.id)
             return Saved(st.count(p.id), false, kept = true)
         }
-        var removed = 0
-        when {
-            update -> {
-                val gone = old!!.keys.filter { it !in fresh }
-                removed = gone.size
-                for (part in gone.chunked(500)) { st.delete(p.id, part); kotlinx.coroutines.delay(com.zapptv.core.Bg.breather) }
-                db.withTransaction { writeCats(p.id, catKind, cats, counts) }
+        val counts = HashMap<String, Int>()
+        for (c in folder) counts[c] = (counts[c] ?: 0) + 1
+
+        val sort: IntArray
+        var removed = 0; var moved = 0
+        if (old != null) {
+            // where every row goes, moving as few as possible
+            val was = IntArray(n) { i -> oldAt[ids[i]]?.let { old.sort[it] } ?: ListOrder.NEW }
+            sort = if (mass) IntArray(n) { place(it) } else ListOrder.plan(was)
+            val gone = old.ids.filter { it !in at }
+            removed = gone.size
+            val move = ArrayList<Int>()
+            for (i in 0 until n) {
+                val k = oldAt[ids[i]] ?: continue
+                if (sort[i] != was[i] && !hold.containsKey(i) && !(mass && old.hash[k] != hash[i])) move.add(i)
             }
-            direct -> db.withTransaction { writeCats(p.id, catKind, cats, counts) }
-            else -> db.withTransaction { st.clear(p.id); st.promote(p.id, -p.id); writeCats(p.id, catKind, cats, counts) }
+            moved = move.size
+            val numbers = catKind == Kind.LIVE && (0 until n).any { i -> oldAt[ids[i]]?.let { old.num[it] != num[i] && old.hash[it] == hash[i] } == true }
+            if (hold.isNotEmpty() || gone.isNotEmpty() || move.isNotEmpty() || numbers) RowHashes.forgetList(ctx, p.id, st.key)
+            for (part in gone.chunked(500)) { st.delete(p.id, part); kotlinx.coroutines.delay(com.zapptv.core.Bg.breather) }
+            for (i in hold.keys.sorted()) { batch.add(st.withSort(hold[i]!!, sort[i])); if (batch.size >= BATCH) flush() }
+            flush()
+            // from the end of the list up: what is on screen stays in order while this runs
+            for (part in move.asReversed().chunked(BATCH)) {
+                db.withTransaction { com.zapptv.core.Bg.normalPriority(); for (i in part) st.setSort(p.id, ids[i], sort[i]) }
+                kotlinx.coroutines.delay(com.zapptv.core.Bg.breather)
+            }
+            if (numbers) renumber(p.id, n, ids, sort, num) { i -> oldAt[ids[i]]?.takeIf { old.hash[it] == hash[i] }?.let { old.num[it] } }
+            db.withTransaction { writeCats(p.id, catKind, cats, counts) }
+        } else {
+            sort = IntArray(n) { place(it) }
+            if (direct) db.withTransaction { writeCats(p.id, catKind, cats, counts) }
+            else { RowHashes.forgetList(ctx, p.id, st.key); db.withTransaction { st.clear(p.id); st.promote(p.id, -p.id); writeCats(p.id, catKind, cats, counts) } }
         }
-        RowHashes.save(ctx, p.id, st.key, fresh)
-        return Saved(idx, !update || written > 0 || removed > 0)
+        RowHashes.save(ctx, p.id, st.key, Rows(ids, hash.copyOf(n), sort, num.copyOf(n)))
+        savedRows += wrote; removedRows += removed; movedRows += moved
+        return Saved(n, !update || wrote > 0 || removed > 0)
+    }
+
+    /**
+     * Channel numbers: one new channel moves the number of everything after it by one. Neighbours that moved by the same
+     * amount are changed together with one small statement, not row by row. (Runs last: the order is already the new one.)
+     */
+    private suspend fun renumber(pid: Long, n: Int, ids: List<String>, sort: IntArray, num: IntArray, was: (Int) -> Int?) {
+        val db = Repo.db
+        val d = IntArray(n) { i -> was(i)?.let { num[i] - it } ?: 0 }
+        var i = 0; var pending = 0
+        val steps = ArrayList<IntArray>()       // first row, last row, change
+        suspend fun run() {
+            if (steps.isEmpty()) return
+            db.withTransaction {
+                com.zapptv.core.Bg.normalPriority()
+                for ((a, b, x) in steps) if (a == b) db.live().setNum(pid, ids[a], num[a]) else db.live().shiftNums(pid, sort[a], sort[b], x)
+            }
+            steps.clear(); pending = 0
+            kotlinx.coroutines.delay(com.zapptv.core.Bg.breather)
+        }
+        while (i < n) {
+            if (d[i] == 0) { i++; continue }
+            var j = i
+            while (j + 1 < n && d[j + 1] == d[i] && j - i < 2499) j++
+            steps.add(intArrayOf(i, j, d[i])); pending += j - i + 1
+            if (pending >= 2500) run()
+            i = j + 1
+        }
+        run()
+    }
+
+    // ---- what the last playlist update did (Error Report)
+    @Volatile var savedRows = 0; @Volatile var removedRows = 0; @Volatile var movedRows = 0
+    @Volatile private var tDownload = 0L; @Volatile private var tSave = 0L; @Volatile private var tGuide = 0L
+    fun resetReport() { savedRows = 0; removedRows = 0; movedRows = 0; tDownload = 0; tSave = 0; tGuide = 0 }
+    fun report(): String {
+        val s = com.zapptv.epg.EpgImporter::secs
+        if (tDownload == 0L) return ""
+        return " (download ${s(tDownload)}, save ${s(tSave)}: ${"%,d".format(savedRows)} new or changed, ${"%,d".format(removedRows)} removed" +
+            (if (movedRows > 0) ", ${"%,d".format(movedRows)} moved" else "") + (if (tGuide > 1500) ", guide links ${s(tGuide)}" else "") + ")"
     }
 
     /** returns the updated playlist and whether the channel list changed (TV Guide links then need checking) */
@@ -266,13 +402,20 @@ object Importer {
         var live = p.liveCount; var movies = p.movieCount; var series = p.seriesCount
         var liveChanged = false
         stage(p.id, "Downloading channels, movies and series…")
+        val tStart = com.zapptv.core.Awake.now()
         kotlinx.coroutines.coroutineScope {
             val catsJobs = listOf("get_live_categories", "get_vod_categories", "get_series_categories").map { a -> async(kotlinx.coroutines.Dispatchers.IO) { cats(Net.getString(Repo.api(p, a))) } }
             // each list is saved as soon as it has arrived, while the others are still downloading
             listOf("get_live_streams", "get_vod_streams", "get_series").mapIndexed { i, act ->
                 async {
                     // downloads wait on the network, not the processor: they run side by side on every box
-                    withContext(kotlinx.coroutines.Dispatchers.IO) { com.zapptv.core.Bg.lowPriority(); Net.download(Repo.api(p, act), files[i]) { d, _ -> got[i] = d; report() } }
+                    withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        // normal priority for this short, bounded job (at background priority Android gives it only a sliver
+                        // of the processor while you use Zapp)
+                        com.zapptv.core.Bg.normalPriority()
+                        try { Net.download(Repo.api(p, act), files[i]) { d, _ -> got[i] = d; report() } } finally { com.zapptv.core.Bg.lowPriority() }
+                    }
+                    tDownload = maxOf(tDownload, com.zapptv.core.Awake.now() - tStart)
                     val f = files[i]
                     got[i] = f.length(); expect[i] = maxOf(1L, f.length()); report()
                     Prefs.setSig(p.id, "sz_" + names[i], f.length().toString())
@@ -281,7 +424,9 @@ object Importer {
                     val count = when (i) { 0 -> p.liveCount; 1 -> p.movieCount; else -> p.seriesCount }
                     if (sig == Prefs.sig(p.id, names[i]) && count > 0) { saved[i] = 1f; report(); return@async }
                     var kept = false
-                    writeLock.withLock {
+                    writeLock.withLock { withContext(com.zapptv.core.Bg.cloudLane) {
+                        com.zapptv.core.Bg.normalPriority()
+                        val tSaveStart = com.zapptv.core.Awake.now()
                         stage(p.id, when (i) { 0 -> "Saving live channels…"; 1 -> "Saving movies…"; else -> "Saving series…" })
                         val onFrac: (Float) -> Unit = { fr -> saved[i] = fr; report() }
                         when (i) {
@@ -318,7 +463,9 @@ object Importer {
                             }.also { kept = it.kept }.count
                         }
                         if (!kept) Prefs.setSig(p.id, names[i], sig)
-                    }
+                        tSave += com.zapptv.core.Awake.now() - tSaveStart
+                    } }
+                    com.zapptv.core.Bg.dbWritesLow()
                     saved[i] = 1f; report()
                     f.delete()
                 }

@@ -953,10 +953,14 @@ class LiveActivity : BaseActivity() {
             showInfo(next)
             zapJob?.cancel()
             val now = System.currentTimeMillis()
+            val held = now - lastZapKey < 130
             val flicking = now - lastZapKey < 450
             lastZapKey = now
             zapJob = launch {
-                if (flicking) delay(maxOf(Prefs.zapDelayMs.toLong(), 280))
+                // your own setting, really: Instant tunes at once. Only a key that is held down waits until it is let go
+                // (it repeats many times a second: each repeat would open and drop a stream at your provider)
+                val wait = if (held) maxOf(Prefs.zapDelayMs.toLong(), 220) else if (flicking) Prefs.zapDelayMs.toLong() else 0L
+                if (wait > 0) delay(wait)
                 if (playPosCat == playCat && submittedCat == playCat && playPos >= 0) {
                     val n = chAdapter.itemCount
                     playPos = listOf(playPos + dir, if (dir > 0) 0 else n - 1)
