@@ -95,8 +95,12 @@ def tap(n):
 
 
 def type_in(id, text):
-    n = wait("field " + id, 30, id=id); tap(n)
+    for _ in range(3):
+        n = wait("field " + id, 30, id=id); tap(n)
+        if (find(id=id) or n).focused: break
     sh("input text '%s'" % text); time.sleep(0.4)
+    n = find(id=id)
+    if id != "pass" and text not in (n.text if n else ""): raise AssertionError(f"field {id} holds {n and n.text!r}")
 
 
 def shot(name):
@@ -156,6 +160,8 @@ def update_done(secs=240):
 def _():
     adb("root"); time.sleep(3); adb("wait-for-device")
     for s in ("window_animation_scale", "transition_animation_scale", "animator_duration_scale"): sh(f"settings put global {s} 0")
+    # no on-screen keyboard: it would cover the fields (the text is typed like with a real keyboard)
+    for ime in sh("ime list -s -a").split(): sh("ime disable " + ime)
     adb("install", "-r", "-g", APK, timeout=240, check=True); adb("logcat", "-c")
 
 
@@ -164,8 +170,7 @@ def _():
     sh(f"am start -n {PKG}/.ZappLauncher"); wait("Setup form", 60, id="server")
     type_in("name", "Demo"); type_in("server", "http://10.0.2.2:8099"); type_in("user", "demo"); type_in("pass", "demo")
     shot("setup")
-    n = find(id="save") or (key("KEYCODE_BACK") or find(id="save"))
-    tap(n); wait("TV Guide choice", 180, id="guideCloud")
+    tap(wait("Connect button", 10, id="save")); wait("TV Guide choice", 180, id="guideCloud")
 
 
 @step("Cloud Guide key")
