@@ -66,25 +66,45 @@ object AppUpdater {
         }
     }
 
+    /** an install handed to Android: problem = null while Android is busy with it, otherwise why it ended without installing */
+    data class Install(val versionCode: Int, val session: Int, val at: Long, val problem: String? = null)
+    val install = kotlinx.coroutines.flow.MutableStateFlow<Install?>(null)
+
+    /** Android still works on this version (a slow box needs a minute or two, and shows nothing itself meanwhile) */
+    fun installing(r: Release): Boolean =
+        install.value?.let { it.versionCode == r.versionCode && it.problem == null && System.currentTimeMillis() - it.at < 5 * 60_000L } ?: false
+
+    /** the file of an earlier try, when it is complete and the right version */
+    private fun ready(ctx: Context, f: File, r: Release): Boolean = try {
+        @Suppress("DEPRECATION")
+        f.exists() && ctx.packageManager.getPackageArchiveInfo(f.path, 0)?.let { it.packageName == ctx.packageName && it.versionCode == r.versionCode } == true
+    } catch (_: Exception) { false }
+
     suspend fun downloadAndInstall(ctx: Context, r: Release, progress: (Int) -> Unit) {
         val f = File(ctx.cacheDir, "update.apk")
-        f.delete()
         withContext(Dispatchers.IO) {
-            Net.download(r.apkUrl, f) { done, total -> if (total > 0) progress(((done * 100) / total).toInt()) }
+            if (!ready(ctx, f, r)) {
+                f.delete()
+                Net.download(r.apkUrl, f) { done, total -> if (total > 0) progress(((done * 100) / total).toInt()) }
+            }
         }
+        install.value = Install(r.versionCode, -1, System.currentTimeMillis())
         // the system installer session opens the Install screen reliably on the first press
-        try { withContext(Dispatchers.IO) { sessionInstall(ctx, f) } }
+        try { withContext(Dispatchers.IO) { sessionInstall(ctx, f, r) } }
         catch (e: Exception) { viewInstall(ctx, f) }
     }
 
-    private fun sessionInstall(ctx: Context, f: File) {
+    private fun sessionInstall(ctx: Context, f: File, r: Release) {
         val pi = ctx.packageManager.packageInstaller
+        // earlier tries that never finished still hold their copy of the app: a small box needs that space
+        try { for (s in pi.mySessions) try { pi.abandonSession(s.sessionId) } catch (_: Exception) {} } catch (_: Exception) {}
         val params = android.content.pm.PackageInstaller.SessionParams(android.content.pm.PackageInstaller.SessionParams.MODE_FULL_INSTALL)
         params.setAppPackageName(ctx.packageName)
         // Android 12 and newer: Zapp updates itself without the system Install screen once it installed itself one time
         // (the box asks as before when that is not allowed – the first update after installing from Downloader, older Android)
         if (Build.VERSION.SDK_INT >= 31) params.setRequireUserAction(android.content.pm.PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
         val id = pi.createSession(params)
+        install.value = Install(r.versionCode, id, System.currentTimeMillis())
         pi.openSession(id).use { session ->
             session.openWrite("zapp.apk", 0, f.length()).use { out ->
                 f.inputStream().use { it.copyTo(out, 128 * 1024) }
@@ -108,7 +128,6 @@ object AppUpdater {
 /** Receives the installer result: shows the system "Install" screen when it asks for confirmation. */
 class InstallReceiver : android.content.BroadcastReceiver() {
     override fun onReceive(ctx: Context, i: Intent) {
-        val pi = android.content.pm.PackageInstaller::class.java
         when (i.getIntExtra(android.content.pm.PackageInstaller.EXTRA_STATUS, -999)) {
             android.content.pm.PackageInstaller.STATUS_PENDING_USER_ACTION -> {
                 @Suppress("DEPRECATION")
@@ -120,7 +139,17 @@ class InstallReceiver : android.content.BroadcastReceiver() {
             android.content.pm.PackageInstaller.STATUS_SUCCESS -> UpdatedReceiver.reopen(ctx)
             else -> {
                 val msg = i.getStringExtra(android.content.pm.PackageInstaller.EXTRA_STATUS_MESSAGE).orEmpty()
-                if (pi != null) android.widget.Toast.makeText(ctx, "Update not installed${if (msg.isNotEmpty()) ": $msg" else ""}", android.widget.Toast.LENGTH_LONG).show()
+                val now = AppUpdater.install.value
+                // the end of an earlier try that was cleared away is not news
+                if (now != null && now.session != i.getIntExtra(android.content.pm.PackageInstaller.EXTRA_SESSION_ID, -1)) return
+                val why = when (i.getIntExtra(android.content.pm.PackageInstaller.EXTRA_STATUS, -999)) {
+                    android.content.pm.PackageInstaller.STATUS_FAILURE_ABORTED -> "The update was cancelled"
+                    android.content.pm.PackageInstaller.STATUS_FAILURE_STORAGE -> "Not enough free space on this box"
+                    android.content.pm.PackageInstaller.STATUS_FAILURE_BLOCKED -> "This box blocked the update"
+                    else -> "Update not installed${if (msg.isNotEmpty()) ": $msg" else ""}"
+                }
+                AppUpdater.install.value = now?.copy(problem = why)
+                android.widget.Toast.makeText(ctx, why, android.widget.Toast.LENGTH_LONG).show()
             }
         }
     }

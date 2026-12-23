@@ -124,16 +124,33 @@ object UpdateUi {
         val label = android.widget.TextView(a).apply { text = "Downloading ${r.name}…  0%"; textSize = 16f; setTextColor(0xFFFFFFFF.toInt()) }
         val bar = android.widget.ProgressBar(a, null, android.R.attr.progressBarStyleHorizontal).apply { max = 100; progress = 0 }
         box.addView(label); box.addView(bar, android.widget.LinearLayout.LayoutParams(a.dp(360), a.dp(10)).apply { topMargin = a.dp(14) })
-        val d = AlertDialog.Builder(a).setTitle("Updating Zapp").setView(box).setCancelable(false).show()
+        val d = AlertDialog.Builder(a).setTitle("Updating Zapp").setView(box).setCancelable(false)
+            .setPositiveButton("Keep Waiting", null).setNegativeButton("Try Again", null).show()
+        val wait = d.getButton(AlertDialog.BUTTON_POSITIVE); val again = d.getButton(AlertDialog.BUTTON_NEGATIVE)
+        fun buttons(on: Boolean) { val v = if (on) android.view.View.VISIBLE else android.view.View.GONE; wait.visibility = v; again.visibility = v }
+        buttons(false)
         a.lifecycleScope.launch {
             try {
-                AppUpdater.downloadAndInstall(a, r) { pct -> a.runOnUiThread { bar.progress = pct; label.text = "Downloading ${r.name}…  $pct%" } }
-                label.text = "Installing ${r.name}…  Zapp closes for a moment and opens again"
-                bar.progress = 100
-                // the box may show its own Install screen now; Zapp keeps this message until Android closes it for the update
-                kotlinx.coroutines.delay(if (android.os.Build.VERSION.SDK_INT >= 31) 15_000 else 800)
-            } catch (e: Exception) { a.toast("Update failed: ${e.message}") }
-            d.dismiss()
+                // pressed again while Android still installs: show that, do not start all over
+                if (!AppUpdater.installing(r))
+                    AppUpdater.downloadAndInstall(a, r) { pct -> a.runOnUiThread { bar.progress = pct; label.text = "Downloading ${r.name}…  $pct%" } }
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (e: Exception) { a.toast("Update failed: ${e.message}"); d.dismiss(); return@launch }
+            // Android closes Zapp when it is done. Until then this stays, because a slow box shows nothing itself for a minute or two
+            label.text = "Installing ${r.name}…\n\nThis can take a minute or two. Zapp closes and opens again by itself."
+            bar.isIndeterminate = true
+            d.setCancelable(true)          // BACK hides the message; the install goes on
+            wait.setOnClickListener { buttons(false) }
+            again.setOnClickListener { AppUpdater.install.value = null; d.dismiss(); install(a, r) }
+            val t0 = System.currentTimeMillis()
+            var asked = 0
+            while (d.isShowing) {
+                if (AppUpdater.install.value?.problem != null) { d.dismiss(); break }       // the reason is shown by the receiver
+                // after 90 seconds, and every 90 after that, you can start again
+                val n = ((System.currentTimeMillis() - t0) / 90_000L).toInt()
+                if (n > asked) { asked = n; buttons(true); wait.requestFocus() }
+                kotlinx.coroutines.delay(500)
+            }
         }
     }
 }
