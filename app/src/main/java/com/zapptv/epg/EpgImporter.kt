@@ -196,7 +196,8 @@ object EpgImporter {
                 val now = System.currentTimeMillis()
                 // once a day: guide channels no longer linked and history older than 3 days are removed (quick)
                 val tidyDue = now - Prefs.epgLastFull > 86400_000L
-                if (!force && !anyChanged && sameSet && db.epg().hasProgrammes() && matchKey(results, meta) == Prefs.sig(0, "epgmatch")) {
+                val listsRead = results.all { meta.optJSONObject(it.first.key)?.optInt("chv") == CH_READ }
+                if (!force && !anyChanged && listsRead && sameSet && db.epg().hasProgrammes() && matchKey(results, meta) == Prefs.sig(0, "epgmatch")) {
                     // every guide file and every channel link is as before: nothing to do (a few seconds)
                     if (tidyDue) { purgeWanted = true; purgeInBackground(); Prefs.epgLastFull = now }
                     bump(0.9f)
@@ -213,14 +214,13 @@ object EpgImporter {
                 for ((s, f, _) in results) {
                     val ch = try { channelSectionHash(f) } catch (_: Exception) { "" }
                     val m = meta.optJSONObject(s.key)
-                    if (sameSet && haveChannels && ch.isNotEmpty() && m?.optString("ch") == ch && !force) continue
-                    // fingerprint saved by an older version (it included the header): take the new one over as is
-                    if (m != null && m.optInt("chv") != 2 && sameSet && haveChannels && ch.isNotEmpty() && !force) { m.put("ch", ch); m.put("chv", 2); continue }
+                    // only a list that was really read counts (older versions could note a new list without reading it)
+                    if (sameSet && haveChannels && ch.isNotEmpty() && m?.optString("ch") == ch && m.optInt("chv") == CH_READ && !force) continue
                     try {
                         readChannels(f, s)
                         // a really different channel list: remembered matches are checked again
                         if (m?.optString("ch") != ch) Prefs.setSig(0, "guidever", System.currentTimeMillis().toString())
-                        m?.put("ch", ch); m?.put("chv", 2)
+                        m?.put("ch", ch); m?.put("chv", CH_READ)
                     } catch (e: Exception) { errors.add("${s.label}: ${e.message}") }
                 }
                 tChannels = System.currentTimeMillis() - t
@@ -404,7 +404,7 @@ object EpgImporter {
     /** Everything the channel links depend on: playlists' channel lists, the guides' channel lists, countries, your manual links. */
     private suspend fun matchKey(results: List<Triple<EpgSources.Source, File, Boolean>>, meta: JSONObject): String {
         val db = Repo.db
-        val sb = StringBuilder("v1|").append(Prefs.epgCountries).append('|')
+        val sb = StringBuilder("v2|").append(Prefs.epgCountries).append('|')
         for (p in db.playlists().all()) {
             sb.append(p.id).append(':').append(Prefs.sig(p.id, "live")).append(Prefs.sig(p.id, "m3u")).append(':').append(p.liveCount).append(':')
             sb.append(db.user().overrides(p.id).joinToString(",") { it.streamId + "=" + it.epgId }.hashCode()).append(';')
@@ -648,6 +648,8 @@ object EpgImporter {
         } catch (_: Throwable) {}
     }
 
+    /** mark of a guide whose channel list has really been read */
+    private const val CH_READ = 3
     private val dlLock = Mutex()
     /** an update you start by hand asks for the guide again, even if it was fetched a few minutes ago (0 = automatic ones do not) */
     @Volatile var reuseFrom = 0L
@@ -682,7 +684,9 @@ object EpgImporter {
                         val pending = changed || (m?.optBoolean("pending") == true)
                         synchronized(meta) {
                             meta.put(s.key, JSONObject().put("etag", r.etag).put("lm", r.lastModified).put("url", s.url).put("pending", pending)
-                                .put("md5", if (r.changed) r.md5 else oldSum).put("at", now))
+                                .put("md5", if (r.changed) r.md5 else oldSum).put("at", now)
+                                // which channel list of this guide was read last: kept, so a new list is noticed
+                                .put("ch", m?.optString("ch").orEmpty()).put("chv", m?.optInt("chv") ?: 0))
                         }
                         fr[idx] = 1f; rep()
                         if (_state.value.running) _state.value = EpgState(true, "Downloaded ${done.incrementAndGet()}/${srcs.size} guide source(s)…")
