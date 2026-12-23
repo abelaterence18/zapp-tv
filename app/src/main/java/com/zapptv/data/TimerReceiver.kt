@@ -48,7 +48,7 @@ class TimerReceiver : BroadcastReceiver() {
                 }
                 val list = Repo.db.playlists().all()
                 // at power-on only when an update was really missed; at the set time unless updated very recently
-                val run = if (boot) Scheduler.isDue() else list.isNotEmpty() && !list.all { System.currentTimeMillis() - it.lastUpdated < 45 * 60_000L }
+                val run = if (boot) Scheduler.isDue() else Scheduler.isDue() && !list.all { System.currentTimeMillis() - it.lastUpdated < 45 * 60_000L }
                 if (run)
                     com.zapptv.sync.Updates.run(app, com.zapptv.sync.UpdatePlan.ALL, Prefs.updateEpgToo, follow = true)
             } catch (_: Exception) {

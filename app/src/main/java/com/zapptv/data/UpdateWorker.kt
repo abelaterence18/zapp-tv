@@ -33,6 +33,8 @@ class UpdateWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx
         // updated very recently (by hand or at start-up): skip this round
         val recent = if (slot != null) TimeUnit.MINUTES.toMillis(45) else Scheduler.intervalMs() - TimeUnit.HOURS.toMillis(1)
         if (list.all { now - it.lastUpdated < recent }) return Result.success()
+        // a booked job that Android held back until the box was used again: the set time was already taken care of
+        if (slot != null && !Scheduler.isDue()) return Result.success()
         return try {
             com.zapptv.sync.Updates.run(applicationContext, com.zapptv.sync.UpdatePlan.ALL, Prefs.updateEpgToo, follow = true)
             Result.success()

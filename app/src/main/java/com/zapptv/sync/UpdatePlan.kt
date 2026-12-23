@@ -97,6 +97,9 @@ object UpdatePlan {
         }
         pids = list.map { it.id }; withGuide = guide; best = 0f
         Importer.resetProgress(pids); EpgImporter.overall = 0f
+        // why it started by itself when Zapp was opened (Error Report only)
+        val why = Prefs.sig(0, "why")
+        if (why.isNotEmpty()) Prefs.setSig(0, "why", "")
         val t0 = System.currentTimeMillis()
         EpgImporter.reuseFrom = if (scope != 0L) t0 else 0L
         val a0 = com.zapptv.core.Awake.now()          // durations: awake time only (a sleeping box does not count)
@@ -130,6 +133,7 @@ object UpdatePlan {
             val rep = buildString {
                 append("Total ").append(EpgImporter.secs(work))
                 if (asleep > 60_000) append(" (box asleep ").append(EpgImporter.secs(asleep)).append(", not counted)")
+                if (why.isNotEmpty()) append(" • Started on opening: ").append(why)
                 if (list.isNotEmpty()) append(" • Playlists ").append(EpgImporter.secs(tPl)).append(com.zapptv.data.Importer.report())
                 if (guide && EpgImporter.report.isNotEmpty()) append("\n").append(EpgImporter.report)
             }

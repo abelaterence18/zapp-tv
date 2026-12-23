@@ -161,14 +161,18 @@ class HomeActivity : BaseActivity() {
         // The updater decides: if an update is still running there, these only follow it – never a second one.
         if (!startupChecked) { startupChecked = true; ProcessLifecycleOwner.get().lifecycleScope.launch { try {
             val ctx = applicationContext
-            if (Prefs.resumePlaylist || Prefs.resumeEpg) com.zapptv.sync.Updates.resume(ctx)
+            val stopped = Prefs.resumePlaylist || Prefs.resumeEpg
             // no guide stored (e.g. after the guide storage was improved in an app update): load it now
-            else if (Repo.db.playlists().all().isNotEmpty() && com.zapptv.epg.EpgSources.resolve().isNotEmpty() && !com.zapptv.epg.GuideStore.hasProgrammes())
-                com.zapptv.sync.Updates.run(ctx, 0L, true, follow = true)
-            else if (Scheduler.isDue()) com.zapptv.sync.Updates.run(ctx, com.zapptv.sync.UpdatePlan.ALL, Prefs.updateEpgToo, follow = true)
+            val noGuide = Repo.db.playlists().all().isNotEmpty() && com.zapptv.epg.EpgSources.resolve().isNotEmpty() && !com.zapptv.epg.GuideStore.hasProgrammes()
+            // Everything that is owed is done in ONE update. (A stopped guide was finished first and the missed playlist update
+            // came at the next opening, so Zapp seemed to update all over again.)
+            if (Scheduler.isDue()) { Prefs.setSig(0, "why", "missed set time"); com.zapptv.sync.Updates.run(ctx, com.zapptv.sync.UpdatePlan.ALL, Prefs.updateEpgToo || Prefs.resumeEpg || noGuide, follow = true) }
+            else if (stopped) { Prefs.setSig(0, "why", "continued a stopped update"); com.zapptv.sync.Updates.resume(ctx) }
+            else if (noGuide) { Prefs.setSig(0, "why", "no guide stored"); com.zapptv.sync.Updates.run(ctx, 0L, true, follow = true) }
             else if (Prefs.updateEpgToo && (Prefs.epgLastUpdated == 0L ||
-                    (if (Scheduler.times().isNotEmpty()) Prefs.epgLastUpdated < Scheduler.lastAt() else System.currentTimeMillis() - Prefs.epgLastUpdated > Scheduler.intervalMs())))
-                com.zapptv.sync.Updates.run(ctx, 0L, true, follow = true)
+                    (if (Scheduler.times().isNotEmpty()) Prefs.epgLastUpdated < Scheduler.lastAt() else System.currentTimeMillis() - Prefs.epgLastUpdated > Scheduler.intervalMs()))) {
+                Prefs.setSig(0, "why", "missed guide update"); com.zapptv.sync.Updates.run(ctx, 0L, true, follow = true)
+            }
             Football.refreshRights()
         } catch (e: Exception) {
             // a start-up check must never close the app; it simply runs again next time
