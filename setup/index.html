@@ -7,7 +7,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src https://ntfy.sh https://ntfy.adminforge.de https://ntfy.envs.net; base-uri 'none'; form-action 'none'; frame-ancestors 'none'">
 <meta name="theme-color" content="#060b1d">
 <title>Zapp · TV Setup</title>
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=3">
 </head>
 <body>
 <main id="app">
@@ -45,7 +45,8 @@
     <div class="guide">
       <div class="glabel"><span id="gTitle">TV Guide</span><small id="gHint"></small></div>
       <div class="seg three" id="choices" role="radiogroup"></div>
-      <label class="f full hidden" id="keyBox"><span><b id="keyLbl" class="kl">Cloud Guide Key</b><em id="keyOpt">Leave empty if your TV has it</em></span><input id="k" maxlength="40" placeholder="ZAPP-XXXXX-XXXXX-XXXXX-XXXXX" autocapitalize="characters" spellcheck="false"></label>
+      <label class="f full hidden" id="keyBox"><span><b id="keyLbl" class="kl">Zapp Cloud Code</b><em id="keyOpt">Leave empty if your TV has it</em></span><input id="k" inputmode="numeric" maxlength="40" placeholder="10 numbers" autocapitalize="characters" autocomplete="off" spellcheck="false"></label>
+      <button type="button" id="abc" class="lnk hidden">My code starts with ZAPP</button>
       <label class="f full hidden" id="linkBox"><span>Guide URL</span><input id="l" inputmode="url" maxlength="1500" placeholder="https://…/guide.xml.gz" autocapitalize="none" spellcheck="false"></label>
     </div>
 
@@ -62,6 +63,6 @@
     <p class="muted">Your TV is loading it now.<br><br>Nothing happening on the TV? Press “Use The Remote” there, open phone setup again and scan the new code.</p>
   </section>
 </main>
-<script src="app.js?v=2"></script>
+<script src="app.js?v=3"></script>
 </body>
 </html>

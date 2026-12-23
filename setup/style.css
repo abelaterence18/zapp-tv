@@ -52,3 +52,5 @@ input:focus{border-color:var(--acc);box-shadow:0 0 0 3px rgba(59,124,255,.22)}
 .hidden{display:none!important}
 @media (max-height:640px){h1{font-size:21px;margin-bottom:8px}.top{margin-bottom:6px}input{height:40px}.cta{height:48px}.guide{margin-top:12px}}
 .kl{font-weight:600}
+.lnk{display:block;border:0;background:none;color:var(--mut);font:inherit;font-size:12px;font-weight:600;padding:6px 2px 0;text-decoration:underline;text-underline-offset:3px}
+.lnk.hidden{display:none}

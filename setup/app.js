@@ -37,7 +37,7 @@
   var choices = [
     ['provider', 'Provider', first ? 'Supplied with your playlist' : 'Supplied with this playlist'],
     ['own', 'Custom URL', 'Your own XMLTV guide link'],
-    ['cloud', 'Zapp Cloud', first ? 'Updates in seconds · needs your key' : 'Your Zapp Cloud Guide']
+    ['cloud', 'Zapp Cloud', first ? 'Updates in seconds · needs your code' : 'Your Zapp Cloud Guide']
   ];
   $('gTitle').textContent = first ? 'TV Guide' : 'TV Guide For This Playlist';
   function pick(id) {
@@ -46,7 +46,7 @@
     Array.prototype.forEach.call(document.querySelectorAll('#choices button'), function (o) { o.classList.toggle('on', o.getAttribute('data-g') === id); o.setAttribute('aria-checked', o.getAttribute('data-g') === id); });
     $('keyBox').classList.toggle('hidden', id !== 'cloud');
     $('linkBox').classList.toggle('hidden', id !== 'own');
-    $('keyLbl').textContent = first ? 'Cloud Guide Key' : 'Cloud Guide Key';
+    $('abc').classList.toggle('hidden', id !== 'cloud');
     $('keyOpt').classList.toggle('hidden', first);
   }
   choices.forEach(function (c) {
@@ -56,6 +56,15 @@
     $('choices').appendChild(b);
   });
   pick(guide);
+
+  // 10 numbers by default (number pad); the long codes handed out before need the letters
+  $('abc').addEventListener('click', function () {
+    var k = $('k'), letters = k.getAttribute('inputmode') === 'numeric';
+    k.value = ''; k.setAttribute('inputmode', letters ? 'text' : 'numeric');
+    k.placeholder = letters ? 'ZAPP-XXXXX-XXXXX-XXXXX-XXXXX' : '10 numbers';
+    this.textContent = letters ? 'My code is 10 numbers' : 'My code starts with ZAPP';
+    k.focus();
+  });
 
   function val(id) { return $(id).value.trim(); }
   function isLink(u) { return /^https?:\/\/[^\s]+$/i.test(u); }
@@ -77,10 +86,11 @@
     d.g = guide;
     if (guide === 'cloud') {
       var k = val('k').toUpperCase().replace(/[^A-Z0-9]/g, '');
-      // a TV that already has a playlist usually has the key already: then it may stay empty
+      // a TV that already has a playlist usually has the code already: then it may stay empty
       if (k || first) {
-        if (!/^ZAPP[A-Z0-9]{20}$/.test(k)) return err('Enter the full Cloud Guide key: ZAPP and 4 groups of 5.');
-        d.k = val('k').toUpperCase();
+        if (/^[0-9]{10}$/.test(k)) d.k = k;
+        else if (/^ZAPP[A-Z0-9]{20}$/.test(k)) d.k = val('k').toUpperCase();
+        else return err(/[A-Z]/.test(k) ? 'Enter the full code: ZAPP and 4 groups of 5.' : 'The Zapp Cloud Code has 10 numbers.');
       }
     }
     if (guide === 'own') {
