@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="wrap_content"
     android:orientation="vertical" android:paddingStart="22dp" android:paddingTop="22dp" android:paddingEnd="22dp" android:paddingBottom="6dp">
-    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="6dp" android:text="Update Now"
+    <TextView android:id="@+id/updTitle" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginStart="6dp" android:ellipsize="end" android:singleLine="true" android:text="Update Now"
         android:textColor="#FFFFFFFF" android:textSize="22sp" android:textStyle="bold" />
     <TextView android:id="@+id/updWhen" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginStart="6dp" android:layout_marginTop="4dp"
         android:singleLine="true" android:ellipsize="end" android:textColor="#B3FFFFFF" android:textSize="13.5sp" />

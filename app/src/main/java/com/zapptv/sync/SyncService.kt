@@ -67,17 +67,17 @@ class SyncService : Service() {
         val data = Bundle(m.data)
         val reply = m.replyTo
         val job = data.getString("job").orEmpty()
-        val arg = data.getLong("arg"); val force = data.getBoolean("force"); val guide = data.getBoolean("guide"); val token = data.getLong("token")
+        val arg = data.getLong("arg"); val force = data.getBoolean("force"); val guide = data.getBoolean("guide"); val token = data.getLong("token"); val guideOf = data.getLong("scope")
         Prefs.reload()
         scope.launch {
             val ctx = applicationContext
             awake(true)
             val err = try {
                 when (job) {
-                    "update" -> UpdatePlan.run(ctx, arg, guide, force)
+                    "update" -> UpdatePlan.run(ctx, arg, guide, force, scope = guideOf)
                     "resume" -> UpdatePlan.resume(ctx)
                     "restart" -> UpdatePlan.restart(ctx)
-                    "auto" -> UpdatePlan.run(ctx, arg, guide, force, followIfBusy = true)
+                    "auto" -> UpdatePlan.run(ctx, arg, guide, force, followIfBusy = true, scope = guideOf)
                     "playlist" -> UpdatePlan.run(ctx, arg, false, force)
                     "playlists" -> UpdatePlan.run(ctx, UpdatePlan.ALL, false, force)
                     "epg" -> UpdatePlan.run(ctx, 0L, true, force)

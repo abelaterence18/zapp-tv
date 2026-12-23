@@ -81,11 +81,11 @@ object EpgImporter {
 
     fun mirror(s: EpgState, since: Long, prog: Float) { if (_state.value != s) _state.value = s; runningSince = since; progress = prog }
 
-    suspend fun importAllLocal(ctx: Context, force: Boolean = false): Result<Int> = withContext(com.zapptv.core.Bg.io) {
+    suspend fun importAllLocal(ctx: Context, force: Boolean = false, only: Long = 0L): Result<Int> = withContext(com.zapptv.core.Bg.io) {
         Prefs.resumeEpg = true
         runningSince = System.currentTimeMillis()
         try {
-            val r = importWithCloud(ctx, force)
+            val r = if (only != 0L && ownGuideAlone(ctx, only)) importOwn(ctx, force) else importWithCloud(ctx, force, only)
             overall = 1f
             Prefs.resumeEpg = false   // not reached when the updater is stopped mid-way: the next start continues
             r
@@ -103,7 +103,7 @@ object EpgImporter {
      * Zapp Cloud Guide first (seconds); the normal update only for playlists it does not cover, or when the cloud guide
      * cannot be used and the one saved is more than 36 hours old (so a short outage never costs a slow update).
      */
-    private suspend fun importWithCloud(ctx: Context, force: Boolean): Result<Int> {
+    private suspend fun importWithCloud(ctx: Context, force: Boolean, only: Long = 0L): Result<Int> {
         // another guide source was chosen: once it is loaded, the cloud's guide file is no longer needed
         if (!CloudGuide.enabled) return importAllInner(ctx, force).also { if (it.isSuccess) GuideFile.clear(ctx) }
         // every playlist has a guide of its own: the Cloud Guide has nothing to do
@@ -134,7 +134,7 @@ object EpgImporter {
         }
         val all = Repo.db.playlists().all()
         val rest = all.filter { it.id !in covered }
-        if (rest.isEmpty() || EpgSources.resolve().isEmpty()) {
+        if (rest.isEmpty() || (only != 0L && only in covered) || EpgSources.resolve().isEmpty()) {
             _state.value = EpgState(false, kept ?: "TV Guide is up to date (Cloud)", "", System.currentTimeMillis())
             purgeInBackground()
             return Result.success(0)
@@ -145,7 +145,26 @@ object EpgImporter {
         return importAllInner(ctx, force).also { if (cloudReport.isNotEmpty()) report = (cloudReport + "\n" + report).trim(); purgeInBackground() }
     }
 
-    private suspend fun importAllInner(ctx: Context, force: Boolean): Result<Int> = withContext(com.zapptv.core.Bg.io) {
+    /** this playlist has a guide of its own, and every other one is on the Cloud Guide (which then has nothing to do here) */
+    private suspend fun ownGuideAlone(ctx: Context, pid: Long): Boolean {
+        if (!CloudGuide.enabled || !CloudGuide.hasRecent(ctx) || PlaylistGuide.followsBox(pid)) return false
+        val c = CloudGuide.pids()
+        return Repo.db.playlists().all().all { !PlaylistGuide.followsBox(it.id) || it.id in c }
+    }
+
+    /** only the playlists' own guides; the time of the Cloud Guide's last update is not touched */
+    private suspend fun importOwn(ctx: Context, force: Boolean): Result<Int> {
+        val before = Prefs.epgLastUpdated
+        report = ""
+        return try { importAllInner(ctx, force) } finally { if (before > 0L) Prefs.epgLastUpdated = before }
+    }
+
+    private suspend fun importAllInner(ctx: Context, force: Boolean): Result<Int> = importSources(ctx, force).also { r ->
+        // when the playlists with a guide of their own got it (shown while you watch them)
+        if (r.isSuccess) for (p in Repo.db.playlists().all()) if (!PlaylistGuide.followsBox(p.id)) PlaylistGuide.setUpdated(p.id)
+    }
+
+    private suspend fun importSources(ctx: Context, force: Boolean): Result<Int> = withContext(com.zapptv.core.Bg.io) {
         lock.withLock {
             val db = Repo.db
             val dir = File(ctx.filesDir, "epgcache").apply { mkdirs() }
@@ -681,8 +700,9 @@ object EpgImporter {
         if (com.zapptv.sync.SyncProc.isUpdater || !com.zapptv.sync.SyncClient.available(ctx)) prefetchLocal(ctx) else com.zapptv.sync.SyncClient.call(ctx, "prefetch")
     }
 
-    suspend fun prefetchLocal(ctx: Context) = withContext(com.zapptv.core.Bg.io) {
+    suspend fun prefetchLocal(ctx: Context, only: Long = 0L) = withContext(com.zapptv.core.Bg.io) {
         try {
+            if (only != 0L && CloudGuide.enabled && PlaylistGuide.followsBox(only)) return@withContext
             if (cloudCoversAll(ctx)) return@withContext
             val dir = File(ctx.filesDir, "epgcache").apply { mkdirs() }
             val srcs = EpgSources.resolve()

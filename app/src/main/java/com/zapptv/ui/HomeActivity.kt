@@ -199,12 +199,15 @@ class HomeActivity : BaseActivity() {
 
     /** e.g. "Updated today at 04:02 • TV Guide today at 04:03 • Next update today at 17:00" */
     private fun statusIdle(): String {
-        val cloud = com.zapptv.epg.CloudGuide.enabled && com.zapptv.epg.CloudGuide.hasRecent(this)
-        val g = if (Prefs.epgLastUpdated > 0) "  •  TV Guide ${Fmt.whenAt(Prefs.epgLastUpdated)}" + (if (cloud) " (Cloud)" else "") else ""
+        val cloud = guideFollows && com.zapptv.epg.CloudGuide.enabled && com.zapptv.epg.CloudGuide.hasRecent(this)
+        val g = if (guideAt > 0) "  •  TV Guide ${Fmt.whenAt(guideAt)}" + (if (cloud) " (Cloud)" else "") else ""
         val n = if (nextUpdateAt > System.currentTimeMillis()) "  •  Next update ${Fmt.whenAt(nextUpdateAt)}" else ""
         return "Updated $lastUpdatedText$g$n"
     }
     private var lastUpdatedText = ""
+    /** TV Guide of the playlist you are watching: when it was updated, and whether it follows the box's setting */
+    private var guideAt = 0L
+    private var guideFollows = true
     private var nextUpdateAt = 0L
 
     override fun onResume() {
@@ -508,7 +511,9 @@ class HomeActivity : BaseActivity() {
             // the playlist box only ever grows while this screen is open, so the buttons beside it never jump
             findViewById<View>(R.id.accountBtn).let { b -> b.post { b.minimumWidth = maxOf(b.minimumWidth, b.width) } }
             plInfo.setTextColor(if (days in 0..7) 0xFFFFB74D.toInt() else attrColor(R.attr.zTextDim))
-            lastUpdatedText = Fmt.whenAt(Repo.db.playlists().all().filter { it.lastUpdated > 0 }.minOfOrNull { it.lastUpdated } ?: p.lastUpdated)
+            lastUpdatedText = Fmt.whenAt(p.lastUpdated)
+            guideFollows = com.zapptv.epg.PlaylistGuide.followsBox(p.id)
+            guideAt = com.zapptv.epg.PlaylistGuide.updated(p.id)
             nextUpdateAt = try { Scheduler.nextUpdate() } catch (_: Exception) { 0L }
             if (!Importer.state.value.running && !EpgImporter.state.value.running) status.text = statusIdle()
             findViewById<TextView>(R.id.countLive).text = "${"%,d".format(p.liveCount)} Channels"
@@ -524,6 +529,7 @@ class HomeActivity : BaseActivity() {
         if (com.zapptv.sync.Updates.running) { RefreshUi.run(this, false, false); return }
         // three clear choices as cards, the usual one first and marked
         val v = layoutInflater.inflate(R.layout.dialog_update, null)
+        v.findViewById<TextView>(R.id.updTitle).text = "Update ${plName.text}"
         v.findViewById<TextView>(R.id.updWhen).text = statusIdle().replace("  •  ", "  ·  ")
         val d = androidx.appcompat.app.AlertDialog.Builder(this).setView(v).setNegativeButton("Cancel", null).show()
         fun pick(id: Int, playlist: Boolean, guide: Boolean) = v.findViewById<View>(id).setOnClickListener { d.dismiss(); RefreshUi.run(this, playlist = playlist, guide = guide) }

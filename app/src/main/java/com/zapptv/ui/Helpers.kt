@@ -368,14 +368,17 @@ object SubStyle {
 
 /** "Update now" window: one real percentage while working, then a summary. BACK or Hide closes it – the update carries on. */
 object RefreshUi {
-    /** restart: the guide source just changed – a running update is stopped and the guide comes from the new source */
-    fun run(a: BaseActivity, playlist: Boolean = true, guide: Boolean = true, restart: Boolean = false) {
+    /**
+     * Updates the playlist you are watching and its TV Guide; all = every playlist on this TV.
+     * restart: the guide source just changed – a running update is stopped and the guide comes from the new source.
+     */
+    fun run(a: BaseActivity, playlist: Boolean = true, guide: Boolean = true, restart: Boolean = false, all: Boolean = false) {
         val pad = a.dp(22)
         val box = android.widget.LinearLayout(a).apply { orientation = android.widget.LinearLayout.VERTICAL; setPadding(pad, pad, pad, a.dp(8)); gravity = android.view.Gravity.CENTER_HORIZONTAL }
         val ring = RingDrawable(a, a.attrColor(com.zapptv.R.attr.zAccent))
         val ringView = android.widget.ImageView(a).apply { setImageDrawable(ring) }
         val done = android.widget.TextView(a).apply { text = "✓"; textSize = 46f; setTextColor(0xFF4CAF50.toInt()); visibility = android.view.View.GONE; gravity = android.view.Gravity.CENTER }
-        val what = when { playlist && guide -> "Updating playlists + TV Guide"; playlist -> "Updating playlists"; guide -> "Updating TV Guide"; else -> "Updating" }
+        val what = when { playlist && guide -> "Updating Playlist + TV Guide"; playlist -> "Updating Playlist"; guide -> "Updating TV Guide"; else -> "Updating" }
         val title = android.widget.TextView(a).apply { text = what; textSize = 20f; setTextColor(0xFFFFFFFF.toInt()); setPadding(0, a.dp(12), 0, a.dp(4)); gravity = android.view.Gravity.CENTER }
         val stage = android.widget.TextView(a).apply { text = "Starting…"; textSize = 14f; setTextColor(0xFFB0BEC5.toInt()); gravity = android.view.Gravity.CENTER; minLines = 2 }
         val bar = SmoothBar(a, a.attrColor(com.zapptv.R.attr.zAccent))
@@ -406,17 +409,19 @@ object RefreshUi {
         }
         d.setOnDismissListener { watch.cancel() }
         ProcessLifecycleOwner.get().lifecycleScope.launch {
+            val mine = if (all) null else Repo.active()
             val err = if (!playlist && !guide) {
                 // an update is already running: just follow it
                 com.zapptv.sync.Updates.awaitIdle(ctx)
                 com.zapptv.sync.UpdatePlan.state.value.error
             } else if (restart) com.zapptv.sync.Updates.restartGuide(ctx)
-            else com.zapptv.sync.Updates.run(ctx, if (playlist) com.zapptv.sync.UpdatePlan.ALL else 0L, guide)
+            else com.zapptv.sync.Updates.run(ctx, if (!playlist) 0L else mine?.id ?: com.zapptv.sync.UpdatePlan.ALL, guide, scope = mine?.id ?: 0L)
             // a manual update counts as the latest one: the automatic schedule starts again from now
-            if (playlist) try { Scheduler.restartFromNow(ctx) } catch (_: Exception) {}
-            val all = Repo.db.playlists().all()
+            val every = Repo.db.playlists().all()
+            if (playlist && (mine == null || every.size == 1)) try { Scheduler.restartFromNow(ctx) } catch (_: Exception) {}
+            val shown = if (mine == null) every else every.filter { it.id == mine.id }
             val summary = buildString {
-                for (pl in all) append("${pl.name}:  ${"%,d".format(pl.liveCount)} channels • ${"%,d".format(pl.movieCount)} movies • ${"%,d".format(pl.seriesCount)} series\n")
+                for (pl in shown) append("${pl.name}:  ${"%,d".format(pl.liveCount)} channels • ${"%,d".format(pl.movieCount)} movies • ${"%,d".format(pl.seriesCount)} series\n")
                 if (guide) append(EpgImporter.state.value.stage).append('\n')
             }
             a.runOnUiThread {

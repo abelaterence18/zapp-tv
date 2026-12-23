@@ -207,6 +207,7 @@ interface EpgDao {
     @Query("SELECT id FROM epg_channel") suspend fun allChannelIds(): List<String>
     @Query("SELECT COUNT(*) FROM epg_channel") suspend fun channelCount(): Int
     @Query("SELECT COUNT(*) FROM epg_programme") suspend fun programmeCount(): Int
+    @Query("SELECT COUNT(*) FROM epg_programme WHERE channelId IN (SELECT DISTINCT epgId FROM live WHERE playlistId = :p AND epgId != '')") suspend fun programmeCountOf(p: Long): Int
     @Query("SELECT * FROM epg_channel WHERE nkey LIKE :q OR name LIKE :q2 ORDER BY name LIMIT 200") suspend fun searchChannels(q: String, q2: String): List<EpgChannel>
     @Query("SELECT * FROM epg_channel WHERE id = :id") suspend fun channel(id: String): EpgChannel?
 

@@ -53,14 +53,15 @@ object UpdatePlan {
 
     /**
      * playlist: ALL, 0 (none) or one playlist id. followIfBusy: when an update already runs, only wait for it.
+     * scope: the TV Guide of this playlist only (0 = of every playlist).
      * Returns "" or the problems, one per line.
      */
-    suspend fun run(ctx: Context, playlist: Long, guide: Boolean, force: Boolean, followIfBusy: Boolean = false): String {
+    suspend fun run(ctx: Context, playlist: Long, guide: Boolean, force: Boolean, followIfBusy: Boolean = false, scope: Long = 0L): String {
         if (mutex.isLocked && followIfBusy) { mutex.withLock { }; return _state.value.error }
         return mutex.withLock {
             kotlinx.coroutines.coroutineScope {
                 runJob = coroutineContext[kotlinx.coroutines.Job]
-                try { runLocked(ctx, playlist, guide, force) } finally { runJob = null }
+                try { runLocked(ctx, playlist, guide, force, scope) } finally { runJob = null }
             }
         }
     }
@@ -88,7 +89,7 @@ object UpdatePlan {
         return run(ctx, if (p) ALL else 0L, g || (p && Prefs.updateEpgToo), false, followIfBusy = true)
     }
 
-    private suspend fun runLocked(ctx: Context, playlist: Long, guide: Boolean, force: Boolean): String {
+    private suspend fun runLocked(ctx: Context, playlist: Long, guide: Boolean, force: Boolean, scope: Long): String {
         val list = when (playlist) {
             ALL -> Repo.db.playlists().all()
             0L -> emptyList()
@@ -108,14 +109,14 @@ object UpdatePlan {
                 val ticker = launch { while (true) { _state.value = PlanState(true, compute(), 0L, "", t0); delay(250) } }
                 try {
                     // the guide downloads while the playlists load (it is read once they are in)
-                    val g = if (guide && list.isNotEmpty()) async { EpgImporter.prefetchLocal(ctx) } else null
+                    val g = if (guide && list.isNotEmpty()) async { EpgImporter.prefetchLocal(ctx, scope) } else null
                     val tp = com.zapptv.core.Awake.now()
                     list.map { p ->
                         async { Importer.refreshLocal(ctx, p.id).exceptionOrNull()?.let { errs.append(p.name).append(": ").append(it.message).append('\n') } }
                     }.awaitAll()
                     tPl = com.zapptv.core.Awake.now() - tp
                     g?.await()
-                    if (guide) EpgImporter.importAllLocal(ctx, force).exceptionOrNull()?.let { errs.append("TV Guide: ").append(it.message).append('\n') }
+                    if (guide) EpgImporter.importAllLocal(ctx, force, scope).exceptionOrNull()?.let { errs.append("TV Guide: ").append(it.message).append('\n') }
                 } finally { ticker.cancel() }
             }
         } catch (e: Exception) {
@@ -146,9 +147,9 @@ object Updates {
     private fun local(ctx: Context) = SyncProc.isUpdater || !SyncClient.available(ctx)
 
     /** follow = automatic updates: if one already runs, just wait for it instead of starting another afterwards */
-    suspend fun run(ctx: Context, playlist: Long = UpdatePlan.ALL, guide: Boolean = Prefs.updateEpgToo, force: Boolean = false, follow: Boolean = false): String =
-        if (local(ctx)) UpdatePlan.run(ctx, playlist, guide, force, follow)
-        else SyncClient.call(ctx, if (follow) "auto" else "update", playlist, force, guide)
+    suspend fun run(ctx: Context, playlist: Long = UpdatePlan.ALL, guide: Boolean = Prefs.updateEpgToo, force: Boolean = false, follow: Boolean = false, scope: Long = 0L): String =
+        if (local(ctx)) UpdatePlan.run(ctx, playlist, guide, force, follow, scope)
+        else SyncClient.call(ctx, if (follow) "auto" else "update", playlist, force, guide, scope)
 
     /** refreshes the screens' copy of the updater's progress (cheap: one file date check) */
     fun poll(ctx: Context) { if (!local(ctx)) SyncState.mirror(ctx.applicationContext) }

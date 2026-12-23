@@ -22,6 +22,12 @@ object PlaylistGuide {
     fun link(url: String) = LINK + url.trim()
     fun linkOf(v: String): String = if (v.startsWith(LINK)) v.removePrefix(LINK) else ""
 
+    /** when this playlist's own guide was last updated (a playlist that follows the box: the box's time) */
+    fun updated(pid: Long): Long = if (followsBox(pid)) Prefs.epgLastUpdated else Prefs.sig(pid, "guideAt").toLongOrNull() ?: 0L
+    fun setUpdated(pid: Long) = Prefs.setSig(pid, "guideAt", System.currentTimeMillis().toString())
+    /** "Provider" / "Custom URL" */
+    fun short(pid: Long): String = if (get(pid) == PROVIDER) "Provider" else if (followsBox(pid)) boxSetting() else "Custom URL"
+
     /** the guide sources this playlist may use (null: whatever the box's TV Guide setting gives) */
     fun allowedKeys(pid: Long): Set<String>? {
         val v = get(pid)

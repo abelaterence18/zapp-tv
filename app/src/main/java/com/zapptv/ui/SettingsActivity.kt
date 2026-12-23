@@ -131,6 +131,9 @@ class SettingsActivity : BaseActivity() {
         if (v.text.toString() != t) v.text = t
     }
     private var sectionJob: kotlinx.coroutines.Job? = null
+    /** the playlist you are watching: the TV Guide section is about its guide */
+    private var guidePl: com.zapptv.data.Playlist? = null
+    private var epgStatsFor = ""
 
     private fun showSection(i: Int) {
         val oldSection = section
@@ -150,6 +153,12 @@ class SettingsActivity : BaseActivity() {
                     (if (next > 0) "   •   Next: " + Fmt.whenAt(next) else "")
                 findViewById<TextView>(R.id.secDesc).text = sectionInfo(i)
             }
+            if (i == 4) {
+                guidePl = Repo.active()
+                // another playlist, another guide or a newer one: counted again
+                val k = guidePl?.let { "${it.id}|${com.zapptv.epg.PlaylistGuide.get(it.id)}|${com.zapptv.epg.PlaylistGuide.updated(it.id)}" }.orEmpty()
+                if (k != epgStatsFor) { epgStatsFor = k; epgStatsAt = 0L }
+            }
             if (i == 4 && System.currentTimeMillis() - epgStatsAt > 60_000) {
                 // counting a guide of a million programmes takes a moment on a TV box: the rows never wait for it,
                 // the line under the title fills in when the count is ready (and is reused for a minute)
@@ -158,7 +167,11 @@ class SettingsActivity : BaseActivity() {
                     val db = Repo.db
                     val pl = Repo.active()
                     val mapped = pl?.let { db.live().mappedCount(it.id) } ?: 0
-                    epgStats = "${"%,d".format(mapped)} of ${"%,d".format(pl?.liveCount ?: 0)} channels have a guide  •  ${"%,d".format(com.zapptv.epg.GuideStore.programmeCount())} programmes  •  updated ${Fmt.ago(Prefs.epgLastUpdated)}"
+                    val own = pl != null && !com.zapptv.epg.PlaylistGuide.followsBox(pl.id)
+                    val count = if (own) db.epg().programmeCountOf(pl!!.id) else com.zapptv.epg.GuideStore.programmeCount()
+                    val at = if (pl != null) com.zapptv.epg.PlaylistGuide.updated(pl.id) else Prefs.epgLastUpdated
+                    epgStats = "${"%,d".format(mapped)} of ${"%,d".format(pl?.liveCount ?: 0)} channels have a guide  •  ${"%,d".format(count)} programmes" +
+                        (if (at > 0) "  •  updated ${Fmt.ago(at)}" else "")
                     if (section == 4) findViewById<TextView>(R.id.secDesc).text = sectionInfo(4)
                 }
             }
@@ -304,7 +317,7 @@ class SettingsActivity : BaseActivity() {
                 }
             })
             add(toggle("Also Update the TV Guide", "The guide refreshes together with the playlists. Unchanged guides are skipped, so it is quick.", { Prefs.updateEpgToo }, { Prefs.updateEpgToo = it }))
-            add(SItem("Update Everything Now", help = { "Playlists and TV Guide. You can keep watching while it runs." }) { RefreshUi.run(this@SettingsActivity) })
+            add(SItem("Update Everything Now", help = { "All your playlists and the TV Guide. You can keep watching while it runs." }) { RefreshUi.run(this@SettingsActivity, all = true) })
         }
 
         2 -> listOf(
@@ -363,14 +376,18 @@ class SettingsActivity : BaseActivity() {
 
         4 -> buildList {
             val mode = Prefs.epgMode
-            add(SItem("TV Guide Source", { GUIDE_MODES[Prefs.epgMode] }, {
+            // the playlist you are watching has a guide of its own: that comes first, the box's setting is for the others
+            val ownPl = guidePl?.takeIf { !com.zapptv.epg.PlaylistGuide.followsBox(it.id) }
+            if (ownPl != null) add(SItem("TV Guide For ${ownPl.name}", { com.zapptv.epg.PlaylistGuide.short(ownPl.id) },
+                { "Only for this playlist. Your other playlists keep their own guide." }) { playlistGuideMenu(ownPl) })
+            add(SItem(if (ownPl != null) "TV Guide For Other Playlists" else "TV Guide Source", { GUIDE_MODES[Prefs.epgMode] }, {
                 when (Prefs.epgMode) {
                     Prefs.GUIDE_CLOUD -> com.zapptv.epg.CloudGuide.statusLine(this@SettingsActivity)
                     Prefs.GUIDE_OWN -> "Your own guide links and free country guides, in your order of priority."
                     else -> "The guide that comes with your playlist login (default)."
                 }
             }) { guideModeDialog() })
-            if (mode == Prefs.GUIDE_CLOUD) add(SItem("Cloud Guide Key", {
+            if (mode == Prefs.GUIDE_CLOUD && ownPl == null) add(SItem("Cloud Guide Key", {
                     when {
                         !com.zapptv.epg.CloudGuide.validKey(Prefs.cloudKey) -> "Not Set"
                         com.zapptv.epg.CloudGuide.hasRecent(this@SettingsActivity) -> "Active"
@@ -381,6 +398,7 @@ class SettingsActivity : BaseActivity() {
             add(SItem("Update TV Guide Now", { val s = EpgImporter.state.value; if (s.running) "Updating…" else "" }, {
                 val s = EpgImporter.state.value
                 if (s.error.isNotEmpty()) "Last run: ${s.stage} – ${s.error.take(120)}"
+                else if (ownPl != null) "Gets the newest guide for ${ownPl.name}."
                 else if (mode == Prefs.GUIDE_CLOUD) "Gets the newest guide from the cloud – usually just the changes, in seconds."
                 else "Only guides that changed are read again – a repeat update takes seconds."
             }) { RefreshUi.run(this@SettingsActivity, playlist = false, guide = true) })
@@ -666,6 +684,7 @@ class SettingsActivity : BaseActivity() {
                 if (v == cur) return
                 PG.set(p.id, v)
                 com.zapptv.epg.EpgMatcher.forgetRemembered()
+                showSection(section)
                 RefreshUi.run(this, playlist = false, guide = true, restart = true)
             }
             when (w) {
