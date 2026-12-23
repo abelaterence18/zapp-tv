@@ -76,7 +76,7 @@ class SyncService : Service() {
                 when (job) {
                     "update" -> UpdatePlan.run(ctx, arg, guide, force, scope = guideOf)
                     "resume" -> UpdatePlan.resume(ctx)
-                    "restart" -> UpdatePlan.restart(ctx)
+                    "restart" -> UpdatePlan.restart(ctx, guideOf)
                     "auto" -> UpdatePlan.run(ctx, arg, guide, force, followIfBusy = true, scope = guideOf)
                     "playlist" -> UpdatePlan.run(ctx, arg, false, force)
                     "playlists" -> UpdatePlan.run(ctx, UpdatePlan.ALL, false, force)

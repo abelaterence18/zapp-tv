@@ -649,6 +649,8 @@ object EpgImporter {
     }
 
     private val dlLock = Mutex()
+    /** an update you start by hand asks for the guide again, even if it was fetched a few minutes ago (0 = automatic ones do not) */
+    @Volatile var reuseFrom = 0L
 
     /**
      * Parallel conditional downloads. Triple(source, file, changedNow). Marks changed files as "pending" import.
@@ -667,7 +669,7 @@ object EpgImporter {
                     val f = File(dir, "${s.key}.xml")
                     val m = synchronized(meta) { meta.optJSONObject(s.key) }
                     val now = System.currentTimeMillis()
-                    if (m != null && f.exists() && f.length() > 0 && m.optString("url") == s.url && now - m.optLong("at") < 15 * 60_000L) {
+                    if (m != null && f.exists() && f.length() > 0 && m.optString("url") == s.url && now - m.optLong("at") < 15 * 60_000L && m.optLong("at") >= reuseFrom) {
                         fr[idx] = 1f; rep()
                         return@async Triple(s, f, m.optBoolean("pending"))
                     }

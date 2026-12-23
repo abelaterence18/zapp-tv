@@ -184,7 +184,7 @@ class AddPlaylistActivity : BaseActivity() {
         findViewById<android.view.View>(R.id.phone).show(false)
         if (extraPlaylist) {
             findViewById<TextView>(R.id.gTitle).text = "TV Guide For This Playlist"
-            findViewById<TextView>(R.id.gSub).text = "Your other playlists keep their guide. You can change this later in Settings → Playlists."
+            findViewById<TextView>(R.id.gSub).text = "Your other playlists keep their guide. You can change this later in Settings → TV Guide."
             findViewById<TextView>(R.id.gProvT).text = "Provider"
             findViewById<TextView>(R.id.gProvS).text = "The guide that comes with this playlist's login"
             findViewById<TextView>(R.id.gOwnT).text = "Custom URL"
@@ -214,18 +214,21 @@ class AddPlaylistActivity : BaseActivity() {
         val id = Prefs.activePlaylist
         com.zapptv.epg.PlaylistGuide.set(id, v)
         val ctx = applicationContext
-        ProcessLifecycleOwner.get().lifecycleScope.launch { try { com.zapptv.sync.Updates.restartGuide(ctx) } catch (_: Exception) {} }
+        ProcessLifecycleOwner.get().lifecycleScope.launch { try { com.zapptv.sync.Updates.restartGuide(ctx, id) } catch (_: Exception) {} }
         goHome()
     }
 
     /**
-     * A further playlist on the Zapp Cloud Guide: it follows the box's TV Guide setting, which becomes the Cloud Guide
-     * (the cloud covers every playlist of your provider; one from elsewhere keeps its guide from your other sources).
+     * A further playlist on the Zapp Cloud Guide. The playlists that are already here keep the guide they have.
      */
     private fun finishPlaylistCloud(key: String) {
         if (key.isNotBlank()) Prefs.cloudKey = key.trim().uppercase()
-        Prefs.epgMode = Prefs.GUIDE_CLOUD
-        finishPlaylistGuide(com.zapptv.epg.PlaylistGuide.FOLLOW)
+        val id = Prefs.activePlaylist
+        val ctx = applicationContext
+        ProcessLifecycleOwner.get().lifecycleScope.launch {
+            try { com.zapptv.epg.PlaylistGuide.choose(id, Prefs.GUIDE_CLOUD); com.zapptv.sync.Updates.restartGuide(ctx, id) } catch (_: Exception) {}
+        }
+        goHome()
     }
 
     private fun addOwnLink(u: String) {

@@ -150,6 +150,8 @@ class HomeActivity : BaseActivity() {
                     }
                     if (status.text.toString() != txt) status.text = txt
                     if (!a.running && a.finishedAt > lastFinish) { lastFinish = a.finishedAt; loadInfo() }
+                    // the guide is ready a little later than the playlist: its time, and the programme on the Live card
+                    if (!b.running && b.finishedAt > lastGuide) { lastGuide = b.finishedAt; if (System.currentTimeMillis() - b.finishedAt < 30_000L) { loadInfo(); if (PlayerHub.current != null) startPreview() } }
                 }
             }
         }
@@ -207,6 +209,7 @@ class HomeActivity : BaseActivity() {
     private var lastUpdatedText = ""
     /** TV Guide of the playlist you are watching: when it was updated, and whether it follows the box's setting */
     private var guideAt = 0L
+    private var lastGuide = 0L
     private var guideFollows = true
     private var nextUpdateAt = 0L
 

@@ -414,7 +414,7 @@ object RefreshUi {
                 // an update is already running: just follow it
                 com.zapptv.sync.Updates.awaitIdle(ctx)
                 com.zapptv.sync.UpdatePlan.state.value.error
-            } else if (restart) com.zapptv.sync.Updates.restartGuide(ctx)
+            } else if (restart) com.zapptv.sync.Updates.restartGuide(ctx, mine?.id ?: 0L)
             else com.zapptv.sync.Updates.run(ctx, if (!playlist) 0L else mine?.id ?: com.zapptv.sync.UpdatePlan.ALL, guide, scope = mine?.id ?: 0L)
             // a manual update counts as the latest one: the automatic schedule starts again from now
             val every = Repo.db.playlists().all()

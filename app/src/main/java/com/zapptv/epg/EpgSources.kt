@@ -104,6 +104,12 @@ object EpgSources {
             }
             return prio
         }
+        return listSources(out, follow, prio)
+    }
+
+    /** your own list of links and country guides, in your order */
+    fun listSources(out: ArrayList<Source>, follow: List<com.zapptv.data.Playlist>, first: Int): Int {
+        var prio = first
         for (e in list()) {
             if (!e.enabled) continue
             when (e.type) {

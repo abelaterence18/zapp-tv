@@ -74,11 +74,11 @@ object UpdatePlan {
      * stopped at once (everything it saved so far stays consistent – each saved step is complete) and the guide is
      * fetched straight away from the new source. Playlists that were being updated are updated again with it.
      */
-    suspend fun restart(ctx: Context): String {
+    suspend fun restart(ctx: Context, scope: Long = 0L): String {
         val withPlaylists = mutex.isLocked && pids.isNotEmpty()
         runJob?.cancel()
         mutex.withLock { }
-        return run(ctx, if (withPlaylists) ALL else 0L, guide = true, force = false)
+        return run(ctx, if (withPlaylists) ALL else 0L, guide = true, force = false, scope = if (withPlaylists) 0L else scope)
     }
 
     /** continues an update that was stopped half-way (box switched off, app closed); follows one that still runs */
@@ -98,6 +98,7 @@ object UpdatePlan {
         pids = list.map { it.id }; withGuide = guide; best = 0f
         Importer.resetProgress(pids); EpgImporter.overall = 0f
         val t0 = System.currentTimeMillis()
+        EpgImporter.reuseFrom = if (scope != 0L) t0 else 0L
         val a0 = com.zapptv.core.Awake.now()          // durations: awake time only (a sleeping box does not count)
         _state.value = PlanState(true, 0f, _state.value.finishedAt, "", t0)
         val errs = StringBuffer()
@@ -163,8 +164,8 @@ object Updates {
         if (local(ctx)) UpdatePlan.resume(ctx) else SyncClient.call(ctx, "resume")
 
     /** guide source changed: stop the running update and get the guide from the new source now */
-    suspend fun restartGuide(ctx: Context): String =
-        if (local(ctx)) UpdatePlan.restart(ctx) else SyncClient.call(ctx, "restart")
+    suspend fun restartGuide(ctx: Context, scope: Long = 0L): String =
+        if (local(ctx)) UpdatePlan.restart(ctx, scope) else SyncClient.call(ctx, "restart", scope = scope)
 
     val running: Boolean get() = UpdatePlan.state.value.running || Importer.state.value.running || EpgImporter.state.value.running
 }

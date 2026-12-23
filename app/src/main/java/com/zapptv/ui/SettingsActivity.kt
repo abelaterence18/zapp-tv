@@ -133,6 +133,7 @@ class SettingsActivity : BaseActivity() {
     private var sectionJob: kotlinx.coroutines.Job? = null
     /** the playlist you are watching: the TV Guide section is about its guide */
     private var guidePl: com.zapptv.data.Playlist? = null
+    private var guideMany = false
     private var epgStatsFor = ""
 
     private fun showSection(i: Int) {
@@ -155,6 +156,8 @@ class SettingsActivity : BaseActivity() {
             }
             if (i == 4) {
                 guidePl = Repo.active()
+                guideMany = Repo.db.playlists().all().size > 1
+                if (section == 4) findViewById<TextView>(R.id.secTitle).text = sections[4] + (if (guideMany) "  •  ${guidePl?.name.orEmpty()}" else "")
                 // another playlist, another guide or a newer one: counted again
                 val k = guidePl?.let { "${it.id}|${com.zapptv.epg.PlaylistGuide.get(it.id)}|${com.zapptv.epg.PlaylistGuide.updated(it.id)}" }.orEmpty()
                 if (k != epgStatsFor) { epgStatsFor = k; epgStatsAt = 0L }
@@ -375,19 +378,20 @@ class SettingsActivity : BaseActivity() {
         )
 
         4 -> buildList {
-            val mode = Prefs.epgMode
-            // the playlist you are watching has a guide of its own: that comes first, the box's setting is for the others
-            val ownPl = guidePl?.takeIf { !com.zapptv.epg.PlaylistGuide.followsBox(it.id) }
-            if (ownPl != null) add(SItem("TV Guide For ${ownPl.name}", { com.zapptv.epg.PlaylistGuide.short(ownPl.id) },
-                { "Only for this playlist. Your other playlists keep their own guide." }) { playlistGuideMenu(ownPl) })
-            add(SItem(if (ownPl != null) "TV Guide For Other Playlists" else "TV Guide Source", { GUIDE_MODES[Prefs.epgMode] }, {
-                when (Prefs.epgMode) {
+            // everything here is about the playlist you are watching; the others keep their guide
+            val mode = guidePl?.let { com.zapptv.epg.PlaylistGuide.modeOf(it.id) } ?: Prefs.epgMode
+            val PG = com.zapptv.epg.PlaylistGuide
+            val pl = guidePl
+            val oneLink = pl?.let { PG.linkOf(PG.get(it.id)) }.orEmpty()
+            val only = if (pl != null && guideMany) "Only for ${pl.name}.  " else ""
+            add(SItem("TV Guide Source", { if (oneLink.isNotEmpty()) "Custom URL" else GUIDE_MODES[mode] }, {
+                only + if (oneLink.isNotEmpty()) "Your own guide link for this playlist." else when (mode) {
                     Prefs.GUIDE_CLOUD -> com.zapptv.epg.CloudGuide.statusLine(this@SettingsActivity)
                     Prefs.GUIDE_OWN -> "Your own guide links and free country guides, in your order of priority."
-                    else -> "The guide that comes with your playlist login (default)."
+                    else -> "The guide that comes with your playlist login."
                 }
             }) { guideModeDialog() })
-            if (mode == Prefs.GUIDE_CLOUD && ownPl == null) add(SItem("Cloud Guide Key", {
+            if (mode == Prefs.GUIDE_CLOUD) add(SItem("Cloud Guide Key", {
                     when {
                         !com.zapptv.epg.CloudGuide.validKey(Prefs.cloudKey) -> "Not Set"
                         com.zapptv.epg.CloudGuide.hasRecent(this@SettingsActivity) -> "Active"
@@ -398,11 +402,18 @@ class SettingsActivity : BaseActivity() {
             add(SItem("Update TV Guide Now", { val s = EpgImporter.state.value; if (s.running) "Updating…" else "" }, {
                 val s = EpgImporter.state.value
                 if (s.error.isNotEmpty()) "Last run: ${s.stage} – ${s.error.take(120)}"
-                else if (ownPl != null) "Gets the newest guide for ${ownPl.name}."
                 else if (mode == Prefs.GUIDE_CLOUD) "Gets the newest guide from the cloud – usually just the changes, in seconds."
                 else "Only guides that changed are read again – a repeat update takes seconds."
             }) { RefreshUi.run(this@SettingsActivity, playlist = false, guide = true) })
-            if (mode == Prefs.GUIDE_OWN) addAll(listOf(
+            if (oneLink.isNotEmpty() && pl != null) add(SItem("Guide Link", { try { java.net.URI(oneLink).host.orEmpty().removePrefix("www.") } catch (_: Exception) { "" } },
+                { "The XMLTV link of this playlist (.xml or .xml.gz)." }) {
+                Dialogs.input(this@SettingsActivity, "Guide Link For ${pl.name}", oneLink, hint = "https://…/guide.xml.gz") { link ->
+                    val u = link.trim()
+                    if (!u.startsWith("http://") && !u.startsWith("https://")) { toast("That is not a link – it starts with http:// or https://"); return@input }
+                    if (u != oneLink) { PG.set(pl.id, PG.link(u)); showSection(4); RefreshUi.run(this@SettingsActivity, playlist = false, guide = true, restart = true) }
+                }
+            })
+            else if (mode == Prefs.GUIDE_OWN) addAll(listOf(
             SItem("Guide Sources & Priority", {
                 val on = EpgSources.list().filter { it.enabled }
                 if (on.isEmpty()) "None" else "${on.size} Source${if (on.size == 1) "" else "s"}"
@@ -552,28 +563,32 @@ class SettingsActivity : BaseActivity() {
 
     /** the three guide sources: the server's own guide (default), your own links, or the Zapp Cloud Guide */
     private fun guideModeDialog() {
-        val cur = Prefs.epgMode
+        val pl = guidePl ?: return
+        val cur = com.zapptv.epg.PlaylistGuide.modeOf(pl.id)
         fun row(i: Int, title: String, sub: String) =
             Dialogs.Row(title, sub, badge = if (i == cur) "Active" else "", badgeStyle = Dialogs.BADGE_PRIMARY)
         val rows = listOf(
             row(Prefs.GUIDE_PROVIDER, "My Provider", "The guide that comes with your playlist"),
             row(Prefs.GUIDE_OWN, "My Own Links", "Guide links and country guides you add"),
             row(Prefs.GUIDE_CLOUD, "Zapp Cloud Guide", "Ready-made in the cloud · updates in seconds"))
-        Dialogs.rich(this, "TV Guide Source", rows, focus = cur) { m ->
-            if (m == Prefs.epgMode) return@rich
+        Dialogs.rich(this, if (guideMany) "TV Guide For ${pl.name}" else "TV Guide Source", rows, focus = cur) { m ->
+            if (m == cur) return@rich
             if (m == Prefs.GUIDE_CLOUD && !com.zapptv.epg.CloudGuide.validKey(Prefs.cloudKey)) { enterCloudKey(true); return@rich }
             setGuideMode(m)
         }
     }
 
+    /** the guide of the playlist you are watching, and only of that one */
     private fun setGuideMode(m: Int) {
-        Prefs.epgMode = m
-        if (m != Prefs.GUIDE_CLOUD) com.zapptv.core.Prefs.setSig(0, "cloudpids", "")
-        // own links: the list you made is used; nothing set up yet → straight to adding one
-        showSection(4)
-        if (m == Prefs.GUIDE_OWN && EpgSources.list().none { it.enabled && it.type != EpgSources.PROVIDER }) { addGuideLink(); return }
-        // straight away: an update that is running (with the old source) stops, the new source is used at once
-        RefreshUi.run(this, playlist = false, guide = true, restart = true)
+        val pl = guidePl ?: return
+        lifecycleScope.launch {
+            com.zapptv.epg.PlaylistGuide.choose(pl.id, m)
+            // own links: the list you made is used; nothing set up yet → straight to adding one
+            showSection(4)
+            if (m == Prefs.GUIDE_OWN && EpgSources.list().none { it.enabled && it.type != EpgSources.PROVIDER }) { addGuideLink(); return@launch }
+            // straight away: an update that is running (with the old source) stops, the new source is used at once
+            RefreshUi.run(this@SettingsActivity, playlist = false, guide = true, restart = true)
+        }
     }
 
     /** switchTo: entering the key also switches the guide source to the Cloud Guide */
@@ -581,7 +596,7 @@ class SettingsActivity : BaseActivity() {
         Dialogs.input(this, "Zapp Cloud Guide key", Prefs.cloudKey, hint = "ZAPP-XXXXX-XXXXX-XXXXX-XXXXX") { k ->
             if (!com.zapptv.epg.CloudGuide.validKey(k)) { toast("That key is not complete – it has 4 groups of 5 after ZAPP"); return@input }
             Prefs.cloudKey = k.trim().uppercase()
-            if (switchTo || Prefs.epgMode == Prefs.GUIDE_CLOUD) setGuideMode(Prefs.GUIDE_CLOUD) else refresh()
+            if (switchTo || guidePl?.let { com.zapptv.epg.PlaylistGuide.modeOf(it.id) } == Prefs.GUIDE_CLOUD) setGuideMode(Prefs.GUIDE_CLOUD) else refresh()
         }
     }
 
@@ -657,43 +672,13 @@ class SettingsActivity : BaseActivity() {
     } catch (_: Throwable) { "Box decoders only" }
 
     private fun playlistMenu(p: com.zapptv.data.Playlist) {
-        Dialogs.choose(this, p.name, listOf("Use this playlist", "Update now", "Edit login",
-            "TV Guide for this playlist  ·  ${com.zapptv.epg.PlaylistGuide.label(p.id)}", "Delete")) { w ->
+        Dialogs.choose(this, p.name, listOf("Use This Playlist", "Update Now", "Edit Login", "Delete")) { w ->
             when (w) {
                 0 -> { Prefs.activePlaylist = p.id; showSection(0) }
                 1 -> { val ctx = applicationContext; ProcessLifecycleOwner.get().lifecycleScope.launch { Importer.refresh(ctx, p.id) }; toast("Updating ${p.name}…") }
                 2 -> startActivity(Intent(this, AddPlaylistActivity::class.java).putExtra("id", p.id))
-                3 -> playlistGuideMenu(p)
-                4 -> Dialogs.confirm(this, "Delete ${p.name}?", "Channels, favourites and progress for this playlist will be removed from this box.", "Delete") {
+                3 -> Dialogs.confirm(this, "Delete ${p.name}?", "Channels, favourites and progress for this playlist will be removed from this box.", "Delete") {
                     lifecycleScope.launch { com.zapptv.epg.PlaylistGuide.forget(p); Repo.deletePlaylist(p.id); showSection(0) }
-                }
-            }
-        }
-    }
-
-    /** one playlist can have a TV Guide of its own (its provider's, or one particular link); the others keep the box's setting */
-    private fun playlistGuideMenu(p: com.zapptv.data.Playlist) {
-        val PG = com.zapptv.epg.PlaylistGuide
-        val cur = PG.get(p.id)
-        val checked = when { cur == PG.PROVIDER -> 1; PG.linkOf(cur).isNotEmpty() -> 2; else -> 0 }
-        Dialogs.choose(this, "TV Guide for ${p.name}", listOf(
-            "Same as my TV Guide setting  (${PG.boxSetting()})",
-            "This playlist's own guide  (from its provider)",
-            "One particular guide link…"), checked) { w ->
-            fun apply(v: String) {
-                if (v == cur) return
-                PG.set(p.id, v)
-                com.zapptv.epg.EpgMatcher.forgetRemembered()
-                showSection(section)
-                RefreshUi.run(this, playlist = false, guide = true, restart = true)
-            }
-            when (w) {
-                0 -> apply(PG.FOLLOW)
-                1 -> apply(PG.PROVIDER)
-                2 -> Dialogs.input(this, "Guide link for ${p.name}", PG.linkOf(cur), hint = "https://…/guide.xml.gz") { link ->
-                    val u = link.trim()
-                    if (!u.startsWith("http://") && !u.startsWith("https://")) { toast("That is not a link – it starts with http:// or https://"); return@input }
-                    apply(PG.link(u))
                 }
             }
         }
