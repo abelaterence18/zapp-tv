@@ -24,6 +24,9 @@ android {
         buildConfigField("String", "REPO_SLUG", "\"$repoSlug\"")
         val feed = (project.findProperty("guideFeed") as String?) ?: "https://raw.githubusercontent.com/abelaterence18/zapp-tv/guide-feed/"
         buildConfigField("String", "GUIDE_FEED", "\"$feed\"")
+        // number codes for the Cloud Guide: one small locked file per code
+        val codes = (project.findProperty("guideCodes") as String?) ?: "https://raw.githubusercontent.com/abelaterence18/zapp-tv/main/codes/"
+        buildConfigField("String", "GUIDE_CODES", "\"$codes\"")
     }
 
     signingConfigs {

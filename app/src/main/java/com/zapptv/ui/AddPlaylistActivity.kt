@@ -100,12 +100,11 @@ class AddPlaylistActivity : BaseActivity() {
             }
         }
         findViewById<android.view.View>(R.id.guideCloud).setOnClickListener {
-            // a further playlist on the Zapp Cloud Guide: no new key needed when the box already has one
+            // a further playlist on the Zapp Cloud Guide: no new code needed when the box already has one
             if (extraPlaylist && com.zapptv.epg.CloudGuide.validKey(Prefs.cloudKey)) { finishPlaylistCloud(""); return@setOnClickListener }
-            Dialogs.input(this, "Zapp Cloud Guide key", "", hint = "ZAPP-XXXXX-XXXXX-XXXXX-XXXXX") { k ->
-                if (!com.zapptv.epg.CloudGuide.validKey(k)) { toast("That key is not complete – it has 4 groups of 5 after ZAPP"); return@input }
-                if (extraPlaylist) { finishPlaylistCloud(k); return@input }
-                Prefs.cloudKey = k.trim().uppercase()
+            CloudCode.ask(this) { k ->
+                if (extraPlaylist) { finishPlaylistCloud(k); return@ask }
+                Prefs.cloudKey = k
                 finishWithGuide(Prefs.GUIDE_CLOUD)
             }
         }
@@ -190,8 +189,8 @@ class AddPlaylistActivity : BaseActivity() {
             findViewById<TextView>(R.id.gOwnT).text = "Custom URL"
             findViewById<TextView>(R.id.gOwnS).text = "An XMLTV link just for this playlist (.xml or .xml.gz)"
             findViewById<TextView>(R.id.gCloudT).text = "Zapp Cloud Guide"
-            findViewById<TextView>(R.id.gCloudS).text = if (com.zapptv.epg.CloudGuide.validKey(Prefs.cloudKey)) "Your Zapp Cloud Guide · key already on this TV"
-                else "Ready-made in the cloud · updates in seconds · needs a key"
+            findViewById<TextView>(R.id.gCloudS).text = if (com.zapptv.epg.CloudGuide.validKey(Prefs.cloudKey)) "Your Zapp Cloud Guide · already connected on this TV"
+                else "Ready-made in the cloud · updates in seconds · needs a code"
         }
         findViewById<android.view.View>(R.id.formScroll).show(false)
         findViewById<android.view.View>(R.id.guideBox).show(true)
@@ -296,7 +295,15 @@ class AddPlaylistActivity : BaseActivity() {
             qrRun?.cancel()
             st.text = "Details Received  ·  Adding"
             // the code was shown only on this TV and works once: what arrives goes straight in
-            usePhone(d)
+            var use = d
+            if (d.guide == "cloud" && d.cloudKey.isNotBlank()) {
+                // 10 numbers stand for the long key: worked out before anything is added
+                st.text = "Checking Your Code"
+                val key = try { CloudCode.resolve(d.cloudKey) } catch (e: CloudCode.Wrong) { toast(e.message.orEmpty()); "" }
+                    catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e; "" }
+                use = d.copy(cloudKey = key)              // not right: the playlist still loads, and the TV asks for the code
+            }
+            usePhone(use)
         }
     }
 

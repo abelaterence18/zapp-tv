@@ -391,13 +391,13 @@ class SettingsActivity : BaseActivity() {
                     else -> "The guide that comes with your playlist login."
                 }
             }) { guideModeDialog() })
-            if (mode == Prefs.GUIDE_CLOUD) add(SItem("Cloud Guide Key", {
+            if (mode == Prefs.GUIDE_CLOUD) add(SItem("Zapp Cloud Code", {
                     when {
                         !com.zapptv.epg.CloudGuide.validKey(Prefs.cloudKey) -> "Not Set"
                         com.zapptv.epg.CloudGuide.hasRecent(this@SettingsActivity) -> "Active"
                         else -> "Set"
                     }
-                }, { "The key your group uses. Export Everything passes it to your other boxes." },
+                }, { "The code for your guide. Export Everything passes it to your other boxes." },
                 lit = { com.zapptv.epg.CloudGuide.validKey(Prefs.cloudKey) && com.zapptv.epg.CloudGuide.hasRecent(this@SettingsActivity) }, good = true) { enterCloudKey(false) })
             add(SItem("Update TV Guide Now", { val s = EpgImporter.state.value; if (s.running) "Updating…" else "" }, {
                 val s = EpgImporter.state.value
@@ -593,9 +593,12 @@ class SettingsActivity : BaseActivity() {
 
     /** switchTo: entering the key also switches the guide source to the Cloud Guide */
     private fun enterCloudKey(switchTo: Boolean) {
-        Dialogs.input(this, "Zapp Cloud Guide key", Prefs.cloudKey, hint = "ZAPP-XXXXX-XXXXX-XXXXX-XXXXX") { k ->
-            if (!com.zapptv.epg.CloudGuide.validKey(k)) { toast("That key is not complete – it has 4 groups of 5 after ZAPP"); return@input }
-            Prefs.cloudKey = k.trim().uppercase()
+        CloudCode.ask(this) { k ->
+            // the same guide as before (a number code for the key this TV already has): nothing to load again
+            val same = com.zapptv.epg.CloudGuide.validKey(Prefs.cloudKey) && com.zapptv.epg.CloudGuide.normKey(k) == com.zapptv.epg.CloudGuide.normKey(Prefs.cloudKey)
+            Prefs.cloudKey = k
+            toast("Code accepted")
+            if (same && !switchTo) { refresh(); return@ask }
             if (switchTo || guidePl?.let { com.zapptv.epg.PlaylistGuide.modeOf(it.id) } == Prefs.GUIDE_CLOUD) setGuideMode(Prefs.GUIDE_CLOUD) else refresh()
         }
     }
