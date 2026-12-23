@@ -1,7 +1,7 @@
 // Zapp · set up your TV from your phone.
 // Everything is locked (AES-256-GCM) here on the phone with a key that only came from your TV's QR code.
 // The key is in the part of the link after "#", which a browser never sends to any website.
-// The locked package is handed to the TV through a public drop-off (ntfy.sh) under a random one-time name;
+// The locked package is handed to the TV through public drop-offs (ntfy servers) under a random one-time name;
 // nobody can open it without the key, and the TV takes only one package, only during its 10 minutes.
 (function () {
   'use strict';
@@ -90,6 +90,27 @@
     return d;
   }
 
+  // the same locked package goes to every drop-off; one that takes it is enough (the TV listens to all of them)
+  var RELAYS = ['https://ntfy.sh/', 'https://ntfy.adminforge.de/', 'https://ntfy.envs.net/'];
+  function post(url, body, mode) {
+    var o = { method: 'POST', mode: mode, body: body, credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer' }, t;
+    if (window.AbortController) { var a = new AbortController(); o.signal = a.signal; t = setTimeout(function () { a.abort(); }, 12000); }
+    return fetch(url, o).then(function (r) { clearTimeout(t); return r; }, function (e) { clearTimeout(t); throw e; });
+  }
+  function dropOff(body) {
+    return new Promise(function (done, fail) {
+      var open = RELAYS.length, maybe = false;
+      function end() { if (--open === 0) { if (maybe) done(); else fail(new Error('not sent')); } }
+      RELAYS.forEach(function (base) {
+        var url = base + topic + '?firebase=no';
+        post(url, body, 'cors').then(function (r) { if (r.ok) done(); end(); }, function () {
+          // its answer may not be readable from this page: send it without reading the answer
+          return post(url, body, 'no-cors').then(function () { maybe = true; end(); }, end);
+        });
+      });
+    });
+  }
+
   $('form').addEventListener('submit', function (ev) {
     ev.preventDefault();
     err('');
@@ -101,11 +122,9 @@
       .then(function (key) { return crypto.subtle.encrypt({ name: 'AES-GCM', iv: iv, additionalData: aad, tagLength: 128 }, key, new TextEncoder().encode(JSON.stringify(d))); })
       .then(function (ct) {
         var c = new Uint8Array(ct), all = new Uint8Array(12 + c.length); all.set(iv, 0); all.set(c, 12);
-        return fetch('https://ntfy.sh/' + topic + '?firebase=no', { method: 'POST', mode: 'no-cors', body: b64uEnc(all), credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer' });
+        return dropOff(b64uEnc(all));
       })
-      .then(function (r) {
-        // (the drop-off's answer cannot be read from this page; a refused or failed send ends up in catch below)
-        if (r.type !== 'opaque' && !r.ok) throw new Error('HTTP ' + r.status);
+      .then(function () {
         // nothing stays on the phone either
         ['s', 'u', 'p', 'm', 'e', 'k', 'l'].forEach(function (id) { $(id).value = ''; });
         $('form').classList.add('hidden'); $('done').classList.remove('hidden');
