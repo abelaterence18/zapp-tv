@@ -164,7 +164,8 @@ class HomeActivity : BaseActivity() {
             else if (Repo.db.playlists().all().isNotEmpty() && com.zapptv.epg.EpgSources.resolve().isNotEmpty() && !com.zapptv.epg.GuideStore.hasProgrammes())
                 com.zapptv.sync.Updates.run(ctx, 0L, true, follow = true)
             else if (Scheduler.isDue()) com.zapptv.sync.Updates.run(ctx, com.zapptv.sync.UpdatePlan.ALL, Prefs.updateEpgToo, follow = true)
-            else if (Prefs.updateEpgToo && (Prefs.epgLastUpdated == 0L || System.currentTimeMillis() - Prefs.epgLastUpdated > Scheduler.intervalMs()))
+            else if (Prefs.updateEpgToo && (Prefs.epgLastUpdated == 0L ||
+                    (if (Scheduler.times().isNotEmpty()) Prefs.epgLastUpdated < Scheduler.lastAt() else System.currentTimeMillis() - Prefs.epgLastUpdated > Scheduler.intervalMs())))
                 com.zapptv.sync.Updates.run(ctx, 0L, true, follow = true)
             Football.refreshRights()
         } catch (e: Exception) {

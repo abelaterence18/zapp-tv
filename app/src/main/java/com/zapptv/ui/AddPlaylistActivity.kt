@@ -284,7 +284,9 @@ class AddPlaylistActivity : BaseActivity() {
         st.text = "Waiting For Your Phone"
         findViewById<android.view.View>(R.id.phoneBack).requestFocus()
         phoneJob = lifecycleScope.launch {
-            val d = ps.await()
+            val d = ps.await { why ->
+                st.text = if (why.isEmpty()) "Waiting For Your Phone" else "No Connection  ·  $why"
+            }
             if (d == null) { startPhoneSetup(); return@launch }   // 10 minutes over: a fresh code (new name and key)
             dotPulse?.cancel(); dot.alpha = 1f
             dot.setBackgroundResource(R.drawable.status_dot)

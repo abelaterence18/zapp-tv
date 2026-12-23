@@ -2,9 +2,13 @@ package com.zapptv.ui
 
 import android.graphics.Bitmap
 import android.util.Base64
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import okhttp3.Call
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
@@ -21,11 +25,11 @@ import javax.crypto.spec.SecretKeySpec
  *     only inside the QR code on its screen.
  *  2. The phone page (Zapp's own page on GitHub, no other code) locks the details with AES-256-GCM on the phone itself.
  *     The key sits in the part of the link after "#", which browsers never send to any website.
- *  3. The locked package goes through a public drop-off (ntfy.sh) under the random name; this TV picks it up. The drop-off
+ *  3. The locked package goes through public drop-offs (ntfy servers) under the random name; this TV picks it up. A drop-off
  *     only ever sees an unreadable package. A package that was not locked with this TV's key fails the GCM check and is
  *     ignored, so nobody can read or fake one.
- *  4. Only packages sent after the code appeared count, only the first good one is taken, and after 10 minutes (or once
- *     the screen closes) the name and key are forgotten for good. Nothing is added before you confirm on the TV.
+ *  4. Only the first good package is taken, and after 10 minutes (or once
+ *     the screen closes) the name and key are forgotten for good.
  */
 class PhoneSetup(val firstBox: Boolean) {
     /** what the phone sent */
@@ -40,7 +44,6 @@ class PhoneSetup(val firstBox: Boolean) {
     private val rnd = SecureRandom()
     private val topic: String
     private val key = ByteArray(32).also { rnd.nextBytes(it) }
-    private val since = System.currentTimeMillis() / 1000 - 5
     val endsAt = System.currentTimeMillis() + LIFETIME
 
     init {
@@ -62,26 +65,79 @@ class PhoneSetup(val firstBox: Boolean) {
         return Bitmap.createBitmap(px, size, size, Bitmap.Config.RGB_565)
     }
 
-    /** waits for the phone (checks every 2 s); null when the 10 minutes are over */
-    suspend fun await(): Details? = withContext(Dispatchers.IO) {
-        val client = OkHttpClient.Builder().connectTimeout(10, TimeUnit.SECONDS).readTimeout(15, TimeUnit.SECONDS).build()
-        val seen = HashSet<String>()
-        while (System.currentTimeMillis() < endsAt) {
+    /**
+     * Waits for the phone; null when the 10 minutes are over.
+     *
+     * One quiet, open connection per drop-off (renewed every 40 s) instead of asking again and again: a drop-off allows
+     * only a few requests per minute and internet address, and on a VPN that address is shared with other people.
+     * [onLink] tells the screen whether at least one drop-off can be reached ("" = yes, otherwise a short reason).
+     */
+    suspend fun await(onLink: (String) -> Unit): Details? {
+        val left = endsAt - System.currentTimeMillis()
+        if (left <= 0) return null
+        val client = OkHttpClient.Builder().connectTimeout(12, TimeUnit.SECONDS).readTimeout(40, TimeUnit.SECONDS)
+            .callTimeout(40, TimeUnit.SECONDS).build()
+        val got = CompletableDeferred<Details>()
+        val calls = java.util.concurrent.ConcurrentHashMap<String, Call>()
+        val problems = java.util.concurrent.ConcurrentHashMap<String, String>()      // "" = connected
+        val closed = java.util.concurrent.atomic.AtomicBoolean(false)
+        return coroutineScope {
+            val jobs = RELAYS.map { relay -> launch(Dispatchers.IO) { listen(client, relay, got, calls, problems, closed) } }
+            val watch = launch {
+                var last = ""
+                while (true) {
+                    delay(1000)
+                    // only when every drop-off has failed; one that works is enough
+                    val now = if (problems.size < RELAYS.size || problems.values.any { it.isEmpty() }) "" else problems[RELAYS[0]].orEmpty()
+                    if (now != last) { last = now; onLink(now) }
+                }
+            }
+            try { withTimeoutOrNull(left) { got.await() } }
+            finally {
+                // found, time over or the screen left: the connections end at once
+                closed.set(true); calls.values.forEach { try { it.cancel() } catch (_: Exception) {} }
+                watch.cancel(); jobs.forEach { it.cancel() }
+            }
+        }
+    }
+
+    private suspend fun listen(
+        client: OkHttpClient, relay: String, got: CompletableDeferred<Details>,
+        calls: MutableMap<String, Call>, problems: MutableMap<String, String>, closed: java.util.concurrent.atomic.AtomicBoolean
+    ) {
+        var fails = 0
+        while (!closed.get() && !got.isCompleted) {
+            var wait = 1000L
+            var linked = false
+            // the name is new and random, so everything under it is from this setup (no dependence on the box's clock)
+            val call = client.newCall(Request.Builder().url("$relay/$topic/json?since=all").header("Cache-Control", "no-cache").build())
+            calls[relay] = call
             try {
-                val req = Request.Builder().url("$RELAY/$topic/json?poll=1&since=$since").header("Cache-Control", "no-cache").build()
-                client.newCall(req).execute().use { r ->
-                    if (r.isSuccessful) r.body?.string().orEmpty().lineSequence().forEach { line ->
-                        val o = try { JSONObject(line) } catch (_: Exception) { return@forEach }
-                        if (o.optString("event") != "message") return@forEach
-                        val id = o.optString("id")
-                        if (!seen.add(id)) return@forEach
-                        open(o.optString("message"))?.let { return@withContext it }
+                if (closed.get()) return
+                call.execute().use { r ->
+                    if (!r.isSuccessful) {
+                        problems[relay] = r.code.toString()
+                        fails++
+                        wait = maxOf(12_000L, (r.header("Retry-After")?.toLongOrNull() ?: 0L).coerceIn(0L, 60L) * 1000L)
+                    } else {
+                        problems[relay] = ""; linked = true; fails = 0
+                        val src = r.body?.source() ?: return@use
+                        while (true) {
+                            val line = src.readUtf8Line() ?: break
+                            if (line.length > 40_000) continue
+                            val o = try { JSONObject(line) } catch (_: Exception) { continue }
+                            if (o.optString("event") != "message") continue
+                            open(o.optString("message"))?.let { got.complete(it); return }
+                        }
                     }
                 }
-            } catch (_: Exception) { /* no internet for a moment: try again */ }
-            delay(2000)
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                // the 40 s are over (normal), or no connection
+                if (!linked) { problems[relay] = "Offline"; fails++; wait = (3000L * fails).coerceAtMost(15_000L) }
+            }
+            delay(wait)
         }
-        null
     }
 
     /** unlocks and checks a package; anything not locked with this TV's key (or not well-formed) is ignored */
@@ -105,7 +161,8 @@ class PhoneSetup(val firstBox: Boolean) {
 
     companion object {
         const val PAGE = "https://abelaterence18.github.io/zapp-tv/setup/"
-        private const val RELAY = "https://ntfy.sh"
+        /** the usual drop-off and two spare ones (some VPN addresses are refused by one of them). Same list in setup/app.js */
+        private val RELAYS = listOf("https://ntfy.sh", "https://ntfy.adminforge.de", "https://ntfy.envs.net")
         const val LIFETIME = 10 * 60_000L
 
         private fun b64u(b: ByteArray) = Base64.encodeToString(b, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)

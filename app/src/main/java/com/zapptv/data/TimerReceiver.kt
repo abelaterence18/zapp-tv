@@ -25,7 +25,11 @@ class TimerReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent) {
         val app = ctx.applicationContext
         val boot = intent.action == Intent.ACTION_BOOT_COMPLETED || intent.action == "android.intent.action.QUICKBOOT_POWERON"
-        if (boot) {
+        val topUp = intent.action == GuideTopUp.ACTION
+        if (topUp) {
+            try { GuideTopUp.bookAlarm(app) } catch (_: Exception) {}        // tomorrow
+            if (!online(app)) return                                          // the booked job does it once the connection is back
+        } else if (boot) {
             // many boxes switch off almost completely in standby: book the times again, and if a timed update was
             // missed while the box was off, start it now – the data is fresh before Zapp is even opened
             try { Scheduler.schedule(app) } catch (_: Exception) {}
@@ -34,10 +38,14 @@ class TimerReceiver : BroadcastReceiver() {
         if (!online(app)) { try { Scheduler.catchUpWhenOnline(app) } catch (_: Exception) {}; return }
         val wl = try {
             (app.getSystemService(Context.POWER_SERVICE) as android.os.PowerManager)
-                .newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "zapp:timer").apply { acquire(60 * 60_000L) }
+                .newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "zapp:timer").apply { acquire(if (topUp) 15 * 60_000L else 60 * 60_000L) }
         } catch (_: Throwable) { null }
         scope.launch {
             try {
+                if (topUp) {
+                    if (!com.zapptv.sync.Updates.running && GuideTopUp.wanted()) com.zapptv.sync.Updates.run(app, 0L, true, follow = true)
+                    return@launch
+                }
                 val list = Repo.db.playlists().all()
                 // at power-on only when an update was really missed; at the set time unless updated very recently
                 val run = if (boot) Scheduler.isDue() else list.isNotEmpty() && !list.all { System.currentTimeMillis() - it.lastUpdated < 45 * 60_000L }
