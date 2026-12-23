@@ -38,9 +38,14 @@ object EpgMatcher {
         val chans = Repo.db.epg().allChannels()
         if (chans.isEmpty()) return emptyList()
         val pref = Prefs.epgCountries.split(',').map { it.trim() }.filter { it.isNotEmpty() }
-        val bySource = chans.groupBy { it.source }.toSortedMap()
+        // by the source itself, in today's order. (The number stored with a guide channel is its source's place on the day it
+        // was read: channels of guides you no longer use may carry the same number, and hid a playlist's own guide.)
+        val place = EpgSources.resolve().associate { it.key to it.priority }
+        val bySource = chans.groupBy { it.id.substringBefore('|') }
+        val used = if (place.isEmpty()) bySource.keys.sortedBy { k -> bySource.getValue(k).minOf { it.source } }
+            else bySource.keys.filter { it in place }.sortedBy { place.getValue(it) }
         val out = ArrayList<SrcIndex>()
-        for ((_, list) in bySource) out.add(index(list.first().id.substringBefore('|'), list, pref))
+        for (k in used) out.add(index(k, bySource.getValue(k), pref))
         return out
     }
 
@@ -194,7 +199,8 @@ object EpgMatcher {
         val all = HashSet<String>()
         // a playlist with a guide of its own is matched only against that guide
         val allowed = PlaylistGuide.allowedKeys(pid)
-        val settings = guideSettings() + "|" + PlaylistGuide.get(pid)
+        // ("own2": matches of playlists with their own guide, remembered by an older version, are made again once)
+        val settings = guideSettings() + "|" + PlaylistGuide.get(pid) + (if (allowed != null) "|own2" else "")
         val oldIds = arrayOf("")
         val cache = loadCache(pid, settings, oldIds)
         val idsNow = guideIds.fingerprint()

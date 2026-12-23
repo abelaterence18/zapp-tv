@@ -35,6 +35,13 @@ object Repo {
         return p ?: db.playlists().all().firstOrNull()?.also { Prefs.activePlaylist = it.id }
     }
 
+    /** the channel this playlist was last watching: the remembered one, else the newest in its history that still exists */
+    suspend fun lastLive(p: Playlist): LiveChannel? {
+        val id = Prefs.lastChannelOf(p.id)
+        if (id.isNotEmpty()) db.live().get(p.id, id)?.let { return it }
+        return db.live().recentList(p.id, 1).firstOrNull()?.also { Prefs.setLast(p.id, it.streamId, it.categoryId) }
+    }
+
     suspend fun saveXtream(id: Long, name: String, server: String, user: String, pass: String): Long {
         var s = server.trim()
         if (!s.startsWith("http://") && !s.startsWith("https://")) s = "http://$s"
@@ -82,6 +89,8 @@ object Repo {
         db.playlists().delete(id)
         invalidate(id)
         try { Importer.forget(appCtx, id) } catch (_: Throwable) {}
+        Prefs.forgetLast(id)
+        com.zapptv.epg.PlaylistGuide.set(id, com.zapptv.epg.PlaylistGuide.FOLLOW)
         if (Prefs.activePlaylist == id) Prefs.activePlaylist = 0
     }
 

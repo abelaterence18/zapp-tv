@@ -12,6 +12,7 @@ object Prefs {
         val split = SplitPrefs(ctx, inUpdater)
         if (!inUpdater) migrateSyncKeys(ctx)
         sp = split
+        if (!inUpdater) migrateLast()
     }
     /** updater process: pick up settings changed in the app since the last run */
     fun reload() { (sp as? SplitPrefs)?.reloadMain() }
@@ -52,8 +53,19 @@ object Prefs {
     var autoReconnect: Boolean get() = b("autoReconnect", true); set(v) = sp.edit().putBoolean("autoReconnect", v).apply()
     var stallTimeoutSec: Int get() = i("stallTimeout", 8); set(v) = sp.edit().putInt("stallTimeout", v).apply()
     var resumeLastChannel: Boolean get() = b("resumeLast2", true); set(v) = sp.edit().putBoolean("resumeLast2", v).apply()
-    var lastChannel: String get() = s("lastChannel", ""); set(v) = sp.edit().putString("lastChannel", v).apply()
-    var lastCat: String get() = s("lastCat", ""); set(v) = sp.edit().putString("lastCat", v).apply()
+    /** the last channel and its folder, remembered for every playlist (these two: of the playlist you are watching) */
+    val lastChannel: String get() = lastChannelOf(activePlaylist)
+    val lastCat: String get() = s("lastCat_$activePlaylist", "")
+    fun lastChannelOf(pid: Long): String = s("lastCh_$pid", "")
+    fun setLast(pid: Long, streamId: String, cat: String) = sp.edit().putString("lastCh_$pid", streamId).putString("lastCat_$pid", cat).apply()
+    fun forgetLast(pid: Long) = sp.edit().remove("lastCh_$pid").remove("lastCat_$pid").apply()
+    /** older versions had one last channel for all playlists: it goes to the playlist in use */
+    private fun migrateLast() {
+        val ch = s("lastChannel", ""); val pid = activePlaylist
+        if (ch.isEmpty() || pid == 0L) return
+        if (lastChannelOf(pid).isEmpty()) setLast(pid, ch, s("lastCat", ""))
+        sp.edit().remove("lastChannel").remove("lastCat").apply()
+    }
 
     // player
     var bufferProfile: Int get() = i("bufferProfile", 1); set(v) = sp.edit().putInt("bufferProfile", v).apply()

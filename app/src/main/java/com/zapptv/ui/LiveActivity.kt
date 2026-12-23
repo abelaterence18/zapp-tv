@@ -919,8 +919,7 @@ class LiveActivity : BaseActivity() {
         zapTarget = null
         playCat = context
         PlayerHub.playLive(Repo.liveUrl(pl, ch), ch.name, ch.logo)
-        Prefs.lastChannel = ch.streamId
-        Prefs.lastCat = context
+        Prefs.setLast(pl.id, ch.streamId, context)
         chAdapter.notifyItemRangeChanged(0, chAdapter.itemCount, "playing")
         updateEpgPanel(ch)
         lifecycleScope.launch {

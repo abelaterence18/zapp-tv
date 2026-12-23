@@ -1,50 +1,26 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="wrap_content"
+<!-- one playlist: name and numbers on the left, how long it still runs on the right -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="62dp"
     android:layout_marginTop="8dp" android:background="@drawable/upd_card" android:clickable="true" android:focusable="true"
-    android:gravity="center_vertical" android:minHeight="64dp" android:orientation="horizontal" android:paddingStart="14dp" android:paddingTop="11dp" android:paddingEnd="14dp" android:paddingBottom="11dp">
-    <TextView android:id="@+id/pcAvatar" android:layout_width="38dp" android:layout_height="38dp" android:layout_gravity="top" android:background="@drawable/avatar_bg"
-        android:gravity="center" android:textColor="#FFFFFFFF" android:textSize="16sp" android:textStyle="bold" />
-    <ImageView android:id="@+id/pcIcon" android:layout_width="38dp" android:layout_height="38dp" android:background="@drawable/icon_circle" android:padding="9dp"
-        android:src="@drawable/ic_add" android:visibility="gone" />
+    android:gravity="center_vertical" android:orientation="horizontal" android:paddingStart="14dp" android:paddingEnd="16dp">
+    <TextView android:id="@+id/pcAvatar" android:layout_width="36dp" android:layout_height="36dp" android:background="@drawable/avatar_bg"
+        android:gravity="center" android:textColor="#FFFFFFFF" android:textSize="15sp" android:textStyle="bold" />
     <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginStart="14dp" android:orientation="vertical">
         <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal">
-            <TextView android:id="@+id/pcName" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:ellipsize="end" android:singleLine="true"
-                android:textColor="#FFFFFFFF" android:textSize="16sp" android:textStyle="bold" />
-            <TextView android:id="@+id/pcActive" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="12dp"
-                android:background="@drawable/rec_badge" android:paddingStart="8dp" android:paddingTop="2dp" android:paddingEnd="8dp" android:paddingBottom="2dp"
-                android:text="✓  Watching" android:textColor="#FFFFFFFF" android:textSize="11sp" android:textStyle="bold" android:visibility="gone" />
+            <TextView android:id="@+id/pcName" android:layout_width="wrap_content" android:layout_height="wrap_content" android:ellipsize="end" android:maxWidth="190dp"
+                android:singleLine="true" android:textColor="#FFFFFFFF" android:textSize="15sp" android:textStyle="bold" />
+            <TextView android:id="@+id/pcActive" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="10dp"
+                android:background="@drawable/rec_badge" android:paddingStart="7dp" android:paddingTop="1dp" android:paddingEnd="7dp" android:paddingBottom="1dp"
+                android:singleLine="true" android:text="✓  Watching" android:textColor="#FFFFFFFF" android:textSize="10.5sp" android:textStyle="bold" android:visibility="gone" />
         </LinearLayout>
-        <!-- add-playlist card: one plain line -->
-        <TextView android:id="@+id/pcCounts" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="2dp"
-            android:textColor="#E6FFFFFF" android:textSize="12.5sp" android:visibility="gone" />
-        <!-- playlist card: numbers you can read at a glance -->
-        <LinearLayout android:id="@+id/pcStats" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:orientation="horizontal">
-            <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginEnd="20dp" android:orientation="vertical">
-                <TextView android:id="@+id/pcLive" android:layout_width="wrap_content" android:layout_height="wrap_content" android:fontFeatureSettings="tnum"
-                    android:includeFontPadding="false" android:textColor="#FFFFFFFF" android:textSize="15sp" android:textStyle="bold" />
-                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="1dp" android:text="Channels"
-                    android:textColor="#B3FFFFFF" android:textSize="11sp" />
-            </LinearLayout>
-            <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginEnd="20dp" android:orientation="vertical">
-                <TextView android:id="@+id/pcMovies" android:layout_width="wrap_content" android:layout_height="wrap_content" android:fontFeatureSettings="tnum"
-                    android:includeFontPadding="false" android:textColor="#FFFFFFFF" android:textSize="15sp" android:textStyle="bold" />
-                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:text="Movies"
-                    android:textColor="#B3FFFFFF" android:textSize="11sp" />
-            </LinearLayout>
-            <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginEnd="20dp" android:orientation="vertical">
-                <TextView android:id="@+id/pcSeries" android:layout_width="wrap_content" android:layout_height="wrap_content" android:fontFeatureSettings="tnum"
-                    android:includeFontPadding="false" android:textColor="#FFFFFFFF" android:textSize="15sp" android:textStyle="bold" />
-                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:text="Series"
-                    android:textColor="#B3FFFFFF" android:textSize="11sp" />
-            </LinearLayout>
-        </LinearLayout>
-        <LinearLayout android:id="@+id/pcMeta" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:orientation="horizontal">
-            <TextView android:id="@+id/pcExpiry" android:layout_width="wrap_content" android:layout_height="22dp" android:layout_marginEnd="6dp" android:background="@drawable/tile_bg"
-                android:fontFeatureSettings="tnum" android:gravity="center_vertical" android:paddingStart="8dp" android:paddingEnd="8dp" android:singleLine="true"
-                android:textColor="#E6FFFFFF" android:textSize="11sp" android:visibility="gone" />
-            <TextView android:id="@+id/pcConn" android:layout_width="wrap_content" android:layout_height="22dp" android:layout_marginEnd="6dp" android:background="@drawable/tile_bg"
-                android:fontFeatureSettings="tnum" android:gravity="center_vertical" android:paddingStart="8dp" android:paddingEnd="8dp" android:singleLine="true"
-                android:textColor="#E6FFFFFF" android:textSize="11sp" android:visibility="gone" />
-        </LinearLayout>
+        <TextView android:id="@+id/pcCounts" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:ellipsize="end"
+            android:fontFeatureSettings="tnum" android:singleLine="true" android:textColor="#B3FFFFFF" android:textSize="12sp" />
+    </LinearLayout>
+    <LinearLayout android:id="@+id/pcMeta" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="12dp"
+        android:gravity="end" android:orientation="vertical" android:visibility="gone">
+        <TextView android:id="@+id/pcDays" android:layout_width="wrap_content" android:layout_height="wrap_content" android:fontFeatureSettings="tnum"
+            android:singleLine="true" android:textColor="#FFFFFFFF" android:textSize="12sp" android:textStyle="bold" />
+        <TextView android:id="@+id/pcExpiry" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="3dp" android:fontFeatureSettings="tnum"
+            android:singleLine="true" android:textColor="#B3FFFFFF" android:textSize="11sp" />
     </LinearLayout>
 </LinearLayout>

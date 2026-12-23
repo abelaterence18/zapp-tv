@@ -140,7 +140,9 @@ object EpgImporter {
             return Result.success(0)
         }
         // other playlists (another provider): their guide comes from your normal sources, the cloud playlists are left alone
-        return importAllInner(ctx, force).also { purgeInBackground() }
+        val cloudReport = report
+        report = ""
+        return importAllInner(ctx, force).also { if (cloudReport.isNotEmpty()) report = (cloudReport + "\n" + report).trim(); purgeInBackground() }
     }
 
     private suspend fun importAllInner(ctx: Context, force: Boolean): Result<Int> = withContext(com.zapptv.core.Bg.io) {
@@ -387,6 +389,7 @@ object EpgImporter {
         for (p in db.playlists().all()) {
             sb.append(p.id).append(':').append(Prefs.sig(p.id, "live")).append(Prefs.sig(p.id, "m3u")).append(':').append(p.liveCount).append(':')
             sb.append(db.user().overrides(p.id).joinToString(",") { it.streamId + "=" + it.epgId }.hashCode()).append(';')
+            PlaylistGuide.get(p.id).let { if (it.isNotEmpty()) sb.append("own2:").append(it).append(';') }
         }
         for ((s, _, _) in results) sb.append(s.key).append('=').append(meta.optJSONObject(s.key)?.optString("ch").orEmpty()).append(',')
         return sb.toString().hashCode().toString() + "_" + sb.length

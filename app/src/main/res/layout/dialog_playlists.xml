@@ -9,4 +9,12 @@
         android:clipToPadding="false" android:fadingEdgeLength="16dp" android:paddingBottom="4dp" android:requiresFadingEdge="vertical" android:scrollbars="none">
         <LinearLayout android:id="@+id/plsList" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" />
     </ScrollView>
+    <!-- always in full view, whatever the number of playlists -->
+    <LinearLayout android:id="@+id/plsAdd" android:layout_width="match_parent" android:layout_height="46dp" android:layout_marginTop="4dp"
+        android:background="@drawable/upd_card" android:clickable="true" android:focusable="true" android:gravity="center_vertical" android:orientation="horizontal"
+        android:paddingStart="19dp" android:paddingEnd="16dp">
+        <ImageView android:layout_width="26dp" android:layout_height="26dp" android:background="@drawable/icon_circle" android:padding="6dp" android:src="@drawable/ic_add" />
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="19dp" android:text="Add Playlist"
+            android:textColor="#FFFFFFFF" android:textSize="14sp" android:textStyle="bold" />
+    </LinearLayout>
 </LinearLayout>

@@ -175,7 +175,8 @@ object CloudGuide {
                         }
                         mode = "file"; bytes = spec0.getLong("size")
                         File(dir(ctx), "progidx.bin").delete()
-                        Prefs.epgLastSources = "cloud"
+                        // (a playlist with a guide of its own keeps it in the database: it stays a quick refresh)
+                        if (wipeOld) Prefs.epgLastSources = "cloud"
                         // what the database still holds from before is only history now: it goes in the background
                         EpgImporter.purgeWanted = true
                     } catch (e: Exception) {

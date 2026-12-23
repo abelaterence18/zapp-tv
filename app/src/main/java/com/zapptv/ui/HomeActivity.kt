@@ -257,7 +257,9 @@ class HomeActivity : BaseActivity() {
     private fun showCoverFromLive() {
         val cover = findViewById<android.widget.ImageView>(R.id.homeCover)
         val since = System.currentTimeMillis()
+        val gen = ++coverGen
         fun hide() {
+            if (gen != coverGen) return
             PlayerHub.onPictureVisible = null; PlayerHub.onHomeCover = null; PlayerHub.blackLimit = 3
             if (cover.visibility == View.VISIBLE) cover.animate().alpha(0f).setDuration(200).withEndAction { cover.visibility = View.GONE; cover.setImageDrawable(null) }.start()
             PlayerHub.homeCover = null
@@ -328,6 +330,8 @@ class HomeActivity : BaseActivity() {
         val lastCheck = Prefs.sig(0, "openGuideCheck").toLongOrNull() ?: 0L
         if (now - maxOf(Prefs.epgLastUpdated, lastCheck) < 3 * 3600_000L) return
         if (com.zapptv.sync.Updates.running) return
+        // updates at set times: opening Zapp never starts one by itself
+        if (Scheduler.times().isNotEmpty()) return
         Prefs.setSig(0, "openGuideCheck", now.toString())
         val app = applicationContext
         kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO).launch {
@@ -358,16 +362,69 @@ class HomeActivity : BaseActivity() {
         pendingAutoLive = false
     }
 
-    private fun startPreview() {
+    /** another playlist: the old channel ends at once and the last channel of this playlist takes its place */
+    private fun watchPlaylist(p: com.zapptv.data.Playlist) {
+        if (Prefs.activePlaylist != p.id) toast("Now watching ${p.name}")
+        Prefs.activePlaylist = p.id
+        previewJob?.cancel()
+        PlayerHub.homeCover = null; PlayerHub.handoffFrame = null
+        PlayerHub.stopIfOwner(this)
+        findViewById<TextView>(R.id.liveName).text = ""
+        findViewById<TextView>(R.id.liveNow).text = ""
+        findViewById<View>(R.id.liveProg).show(false)
+        loadInfo()
+        startPreview(switched = true)
+    }
+
+    /** the new channel's logo covers the card until its first picture (no black card, no picture of the old channel) */
+    private fun coverUntilPicture(logo: String) {
+        val cover = findViewById<ImageView>(R.id.homeCover)
+        PlayerHub.onPictureVisible = null; PlayerHub.onHomeCover = null; PlayerHub.blackLimit = 3
+        cover.animate().cancel()
+        cover.setBackgroundResource(R.drawable.hero_inner)
+        val pad = dp(48); cover.setPadding(pad, pad, pad, pad)
+        cover.scaleType = ImageView.ScaleType.FIT_CENTER
+        cover.load(logo.ifEmpty { null }) { crossfade(false); error(R.drawable.live_play_big) }
+        cover.alpha = 1f; cover.visibility = View.VISIBLE
+        val gen = ++coverGen
+        val player = PlayerHub.player()
+        var listener: androidx.media3.common.Player.Listener? = null
+        fun end() {
+            listener?.let { player.removeListener(it) }; listener = null
+            if (gen != coverGen) return
+            coverGen++
+            cover.animate().alpha(0f).setDuration(200).withEndAction { cover.visibility = View.GONE; cover.setImageDrawable(null) }.start()
+        }
+        listener = object : androidx.media3.common.Player.Listener {
+            override fun onRenderedFirstFrame() { cover.postDelayed({ end() }, 120) }
+        }.also { player.addListener(it) }
+        // the player may have been made anew meanwhile: then a running stream is the sign. A channel that does not start
+        // keeps its logo – what is behind it is the last picture of the old channel
+        val check = object : Runnable {
+            override fun run() {
+                if (gen != coverGen || isDestroyed) { listener?.let { player.removeListener(it) }; listener = null; return }
+                if (PlayerHub.current != null && PlayerHub.player().isPlaying) end() else cover.postDelayed(this, 1500)
+            }
+        }
+        cover.postDelayed(check, 4000)
+    }
+    /** which cover is on the card: an older one's timer never removes a newer one */
+    private var coverGen = 0
+
+    private fun startPreview(switched: Boolean = false) {
         previewJob?.cancel()
         previewJob = lifecycleScope.launch {
             val p = Repo.active() ?: return@launch
-            val id = Prefs.lastChannel
-            val ch = if (id.isNotEmpty()) Repo.db.live().get(p.id, id) else null
+            val ch = Repo.lastLive(p)
             val icon = findViewById<View>(R.id.liveIcon)
             val badge = findViewById<View>(R.id.liveBadge)
             if (ch == null) {
-                // clean empty state with a gently pulsing play button
+                // clean empty state with a gently pulsing play button (nothing watched in this playlist yet)
+                findViewById<androidx.media3.ui.PlayerView>(homePv).player = null
+                if (switched) findViewById<ImageView>(R.id.homeCover).apply {
+                    // hides the last picture of the other playlist's channel
+                    coverGen++; animate().cancel(); setImageDrawable(null); setBackgroundResource(R.drawable.hero_inner); alpha = 1f; visibility = View.VISIBLE
+                }
                 icon.show(true); badge.show(false)
                 findViewById<TextView>(R.id.liveName).text = ""
                 findViewById<TextView>(R.id.liveNow).text = ""
@@ -386,8 +443,9 @@ class HomeActivity : BaseActivity() {
                 PlayerHub.claim(this@HomeActivity)
                 PlayerHub.player().volume = 1f
                 PlayerHub.attach(pv)
+                if (switched) coverUntilPicture(ch.logo)
                 PlayerHub.playLive(Repo.liveUrl(p, ch), ch.name, ch.logo)
-            } else icon.show(false)
+            } else { icon.show(false); if (switched) findViewById<View>(R.id.homeCover).visibility = View.GONE }
             while (true) {
                 val now = com.zapptv.epg.EpgRepo.upcoming(ch.epgId).firstOrNull { it.start <= System.currentTimeMillis() }
                 findViewById<TextView>(R.id.liveNow).text = now?.let { "Now: ${it.title}  •  until ${Fmt.time(it.stop)}" } ?: "Press OK to continue watching"
@@ -475,6 +533,20 @@ class HomeActivity : BaseActivity() {
         v.findViewById<View>(R.id.updAll).requestFocus()
     }
 
+    /** "53,256 Channels   51,224 Movies   13,367 Series": the numbers stand out, the words stay quiet */
+    private fun counts(p: com.zapptv.data.Playlist): CharSequence {
+        val sb = android.text.SpannableStringBuilder()
+        for ((n, w) in listOf(p.liveCount to "Channels", p.movieCount to "Movies", p.seriesCount to "Series")) {
+            if (sb.isNotEmpty()) sb.append("    ")
+            val a = sb.length
+            sb.append("%,d".format(n))
+            sb.setSpan(android.text.style.StyleSpan(android.graphics.Typeface.BOLD), a, sb.length, 0)
+            sb.setSpan(android.text.style.ForegroundColorSpan(0xFFFFFFFF.toInt()), a, sb.length, 0)
+            sb.append(" ").append(w)
+        }
+        return sb
+    }
+
     private fun switchPlaylist() {
         lifecycleScope.launch {
             val all = Repo.db.playlists().all()
@@ -488,58 +560,44 @@ class HomeActivity : BaseActivity() {
                 val c = layoutInflater.inflate(R.layout.item_playlist_card, list, false)
                 c.findViewById<TextView>(R.id.pcAvatar).text = p.name.trim().take(1).uppercase().ifEmpty { "P" }
                 c.findViewById<TextView>(R.id.pcName).text = p.name
-                c.findViewById<TextView>(R.id.pcLive).text = "%,d".format(p.liveCount)
-                c.findViewById<TextView>(R.id.pcMovies).text = "%,d".format(p.movieCount)
-                c.findViewById<TextView>(R.id.pcSeries).text = "%,d".format(p.seriesCount)
+                c.findViewById<TextView>(R.id.pcCounts).text = counts(p)
                 val days = if (p.expiry > 0) (p.expiry - System.currentTimeMillis()) / 86_400_000L else -1L
-                c.findViewById<TextView>(R.id.pcExpiry).apply {
-                    text = when {
-                        p.expiry <= 0 -> ""
-                        days < 0 -> "Expired"
-                        days == 0L -> "Expires Today"
-                        else -> "Expires ${Fmt.date(p.expiry)}  ·  $days ${if (days == 1L) "Day" else "Days"} Left"
+                c.findViewById<View>(R.id.pcMeta).show(p.expiry > 0)
+                if (p.expiry > 0) {
+                    c.findViewById<TextView>(R.id.pcDays).apply {
+                        text = when { days < 0 -> "Expired"; days == 0L -> "Expires Today"; days == 1L -> "1 Day Left"; else -> "$days Days Left" }
+                        if (days <= 7) setTextColor(0xFFFFB74D.toInt())
                     }
-                    show(text.isNotEmpty())
-                    if (p.expiry > 0 && days <= 7) setTextColor(0xFFFFB74D.toInt())
-                }
-                c.findViewById<TextView>(R.id.pcConn).apply {
-                    text = if (p.maxConn > 0) "${p.maxConn} ${if (p.maxConn == 1) "Connection" else "Connections"}" else ""
-                    show(text.isNotEmpty())
+                    c.findViewById<TextView>(R.id.pcExpiry).text = Fmt.date(p.expiry)
                 }
                 val active = p.id == Prefs.activePlaylist
                 c.findViewById<View>(R.id.pcActive).show(active)
                 if (active) focus = c
                 c.setOnClickListener {
                     d?.dismiss()
-                    if (!active) { Prefs.activePlaylist = p.id; loadInfo(); toast("Now watching ${p.name}") }
+                    if (!active) watchPlaylist(p)
                 }
                 // long press OK: watch or delete it
                 c.setOnLongClickListener {
                     val items = ArrayList<OptionGrid.Item>()
-                    if (!active) items.add(OptionGrid.Item("Watch This", R.drawable.ic_play) { d?.dismiss(); Prefs.activePlaylist = p.id; loadInfo(); toast("Now watching ${p.name}") })
+                    if (!active) items.add(OptionGrid.Item("Watch This", R.drawable.ic_play) { d?.dismiss(); watchPlaylist(p) })
                     items.add(OptionGrid.Item("Delete Playlist", R.drawable.ic_delete) { confirmDelete(p, d) })
-                    OptionGrid.show(this@HomeActivity, p.name, "%,d channels  ·  %,d movies  ·  %,d series".format(p.liveCount, p.movieCount, p.seriesCount), null, items, cols = items.size)
+                    OptionGrid.show(this@HomeActivity, p.name, listOfNotNull(
+                        if (p.expiry > 0) "Expires ${Fmt.date(p.expiry)}" else null,
+                        if (p.maxConn > 0) "${p.maxConn} ${if (p.maxConn == 1) "Connection" else "Connections"}" else null).joinToString("  ·  "), null, items, cols = items.size)
                     true
                 }
                 list.addView(c)
             }
-            val add = layoutInflater.inflate(R.layout.item_playlist_card, list, false)
-            add.findViewById<View>(R.id.pcAvatar).show(false)
-            add.findViewById<View>(R.id.pcIcon).show(true)
-            add.findViewById<TextView>(R.id.pcName).text = "Add Playlist"
-            add.findViewById<TextView>(R.id.pcCounts).apply { text = "Xtream login, M3U link or set up with your phone"; show(true) }
-            add.findViewById<View>(R.id.pcStats).show(false)
-            add.findViewById<View>(R.id.pcMeta).show(false)
-            add.setOnClickListener { d?.dismiss(); startActivity(Intent(this@HomeActivity, AddPlaylistActivity::class.java)) }
-            list.addView(add)
-            // the list never runs off the screen: it scrolls inside the window
+            // Add Playlist stays below the list, always in full view; only the playlists scroll when there are many
+            v.findViewById<View>(R.id.plsAdd).setOnClickListener { d?.dismiss(); startActivity(Intent(this@HomeActivity, AddPlaylistActivity::class.java)) }
             val sc = v.findViewById<View>(R.id.plsScroll)
-            val maxH = (resources.displayMetrics.heightPixels * 0.58).toInt()
+            val maxH = (resources.displayMetrics.heightPixels * 0.46).toInt()
             sc.post { if (sc.height > maxH) sc.layoutParams = sc.layoutParams.apply { height = maxH } }
             d = androidx.appcompat.app.AlertDialog.Builder(this@HomeActivity).setView(v).setNegativeButton("Close", null).show()
-            d.window?.setLayout(minOf(dp(460), (resources.displayMetrics.widthPixels * 0.9).toInt()), android.view.ViewGroup.LayoutParams.WRAP_CONTENT)
+            d.window?.setLayout(minOf(dp(540), (resources.displayMetrics.widthPixels * 0.9).toInt()), android.view.ViewGroup.LayoutParams.WRAP_CONTENT)
             // lands on the playlist you are watching (after the window is up, so the system does not move it)
-            val target = focus ?: list.getChildAt(0)
+            val target = focus ?: list.getChildAt(0) ?: v.findViewById<View>(R.id.plsAdd)
             list.post { target?.requestFocus() }
         }
     }
@@ -559,7 +617,7 @@ class HomeActivity : BaseActivity() {
                     list?.dismiss()
                     toast("${p.name} deleted")
                     if (left.isEmpty()) { startActivity(Intent(this@HomeActivity, AddPlaylistActivity::class.java)); finish(); return@launch }
-                    loadInfo()
+                    if (wasActive) Repo.active()?.let { watchPlaylist(it) } else loadInfo()
                     switchPlaylist()     // the list again, without the deleted one
                 }
             }
