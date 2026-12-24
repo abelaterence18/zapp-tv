@@ -219,6 +219,32 @@ object PlayerHub {
         return f.height > 1100 || f.width > 2000 || (f.height >= 1000 && fps > 32)
     }
 
+    /** a 4K picture: its decoder is never handed from one screen to another while playing (HDR ones can stand still then) */
+    val ultraHd: Boolean get() = (try { exo?.videoFormat } catch (_: Throwable) { null })?.let { it.height > 1100 || it.width > 2000 } ?: false
+
+    // channels known to be heavy from the last time they played (only a number per address, the newest 60), so Home can
+    // start them on the box's own video layer at once instead of moving them there while they play
+    private fun heavyKey(url: String) = Integer.toHexString(url.hashCode())
+    private var heavyNoted = ""
+    private fun noteHeavy() {
+        val url = current?.mediaId ?: return
+        if (!isLive) return
+        val f = try { exo?.videoFormat } catch (_: Throwable) { null } ?: return
+        val heavy = heavyVideo
+        if (!heavy && f.frameRate <= 0 && measuredFps < 10) return      // cannot tell yet
+        val k = heavyKey(url)
+        if (heavyNoted == "$k$heavy") return
+        heavyNoted = "$k$heavy"
+        val l = Prefs.sig(0, "heavyCh").split(",").filter { it.isNotEmpty() }
+        val n = if (heavy) (l - k + k).takeLast(60) else l - k
+        if (n != l) Prefs.setSig(0, "heavyCh", n.joinToString(","))
+    }
+    private val uhdName = Regex("(^|[^A-Z0-9])(4K|8K|UHD|2160P?|3840P?)([^A-Z0-9]|$)")
+    /** a channel that is heavy for sure or very likely: seen before, or its name says 4K / UHD (also in small raised letters) */
+    fun heavyExpected(url: String, name: String): Boolean =
+        heavyKey(url) in Prefs.sig(0, "heavyCh").split(",") ||
+            uhdName.containsMatchIn(java.text.Normalizer.normalize(name, java.text.Normalizer.Form.NFKC).uppercase(java.util.Locale.ROOT))
+
     // frames the box had to drop since the picture moved to its current screen
     private var dropMark = -1L
     private var rendMark = 0L
@@ -569,7 +595,7 @@ object PlayerHub {
                         }
                     }
                     Player.STATE_READY -> {
-                        if (p.isPlaying) { sampleFps(p, now); sampleBitrate(p); notePicture() }
+                        if (p.isPlaying) { sampleFps(p, now); sampleBitrate(p); notePicture(); noteHeavy() }
                         // frozen picture with sound still going: no new video frame for 3.5 s -> a new decoder takes over
                         if (p.isPlaying && hasVideo(p)) {
                             val c = p.videoDecoderCounters
@@ -578,7 +604,7 @@ object PlayerHub {
                                 val r = c.renderedOutputBufferCount.toLong()
                                 if (r != lastRendered) { lastRendered = r; renderedAt = now }
                                 // also before the frame rate is known (right after a zap / coming back from Home): a little longer then
-                                else if (renderedAt > 0 && now - renderedAt > (if (measuredFps >= 10) 3500 else 10_000) && !retryPending) { renderedAt = now; freshNext = true; retry("Picture froze") }
+                                else if (renderedAt > 0 && now - renderedAt > (if (measuredFps >= 10 || ultraHd) 3500 else 10_000) && !retryPending) { renderedAt = now; freshNext = true; retry("Picture froze") }
                             }
                         } else renderedAt = now
                         // frames still reaching the screen (e.g. after moving to another screen's video view) = picture is fine

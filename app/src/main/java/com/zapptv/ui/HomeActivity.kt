@@ -46,9 +46,13 @@ class HomeActivity : BaseActivity() {
     private val previewGuard = object : Runnable {
         override fun run() {
             if (!lite && !surfacePreview && PlayerHub.current != null && (PlayerHub.heavyVideo || PlayerHub.struggling())) {
+                // 4K: opened again on the new layer (behind the dimmed last picture); its running decoder would stand still there
+                val again = PlayerHub.ultraHd
+                val last = if (again) dimmedPicture() else null
                 findViewById<androidx.media3.ui.PlayerView>(R.id.homePlayer).player = null
                 surfacePreview = true; showPreviewView()
-                PlayerHub.attach(findViewById(R.id.homePlayerLite))
+                if (again) { coverUntilPicture(last); PlayerHub.attachFresh(findViewById(R.id.homePlayerLite), fresh = true) }
+                else PlayerHub.attach(findViewById(R.id.homePlayerLite))
             }
             if (!surfacePreview && !lite) status.postDelayed(this, 1500)
         }
@@ -422,7 +426,7 @@ class HomeActivity : BaseActivity() {
         if (cover.alpha < 1f) cover.animate().alpha(1f).setStartDelay(0).setDuration(180).start()
         covered = true
         val gen = ++coverGen
-        val player = PlayerHub.player()
+        var player = PlayerHub.player()
         var listener: androidx.media3.common.Player.Listener? = null
         fun end() {
             listener?.let { player.removeListener(it) }; listener = null
@@ -433,7 +437,11 @@ class HomeActivity : BaseActivity() {
             else cover.animate().alpha(0f).setStartDelay(0).setDuration(200).withEndAction { cover.visibility = View.GONE; cover.setImageDrawable(null); cover.background = null }.start()
         }
         listener = object : androidx.media3.common.Player.Listener {
-            override fun onRenderedFirstFrame() { cover.postDelayed({ end() }, 120) }
+            override fun onRenderedFirstFrame() {
+                val of = player
+                // a last picture of a player that is being replaced does not count
+                cover.postDelayed({ if (PlayerHub.player() === of) end() }, 120)
+            }
         }.also { player.addListener(it) }
         // the player may have been made anew meanwhile: then a running stream is the sign. A channel that does not start
         // stays covered – what is behind it is the last picture of the old channel
@@ -444,6 +452,17 @@ class HomeActivity : BaseActivity() {
             }
         }
         cover.postDelayed(check, 4000)
+        // a stream opened again gets a new player: its first picture is the one that counts
+        val follow = object : Runnable {
+            override fun run() {
+                val l = listener ?: return
+                if (gen != coverGen || isDestroyed) return
+                val now = PlayerHub.player()
+                if (now !== player) { player.removeListener(l); player = now; now.addListener(l) }
+                cover.postDelayed(this, 100)
+            }
+        }
+        cover.postDelayed(follow, 100)
     }
     /** which cover is on the card: an older one's timer never removes a newer one */
     private var coverGen = 0
@@ -476,14 +495,27 @@ class HomeActivity : BaseActivity() {
             badge.show(true)
             if (Prefs.homePreview) {
                 icon.show(false)
+                val url = Repo.liveUrl(p, ch)
+                val fresh = switched || PlayerHub.current == null
+                // a 4K or 50/60 fps channel starts on the box's own video layer, so it never has to move there while playing
+                val direct = !lite && !surfacePreview && fresh && PlayerHub.heavyExpected(url, ch.name)
+                if (direct) {
+                    findViewById<androidx.media3.ui.PlayerView>(R.id.homePlayer).player = null
+                    surfacePreview = true; showPreviewView()
+                }
                 val pv = findViewById<androidx.media3.ui.PlayerView>(homePv)
                 PlayerHub.claim(this@HomeActivity)
                 PlayerHub.player().volume = 1f
                 PlayerHub.attach(pv)
                 // the stream starts here (Zapp just opened, back from Movies or Settings, another playlist): the card's
                 // own background, or the dimmed last picture, until the channel is there – never a black card
-                if (switched || PlayerHub.current == null) coverUntilPicture(last)
-                PlayerHub.playLive(Repo.liveUrl(p, ch), ch.name, ch.logo)
+                if (fresh) coverUntilPicture(last)
+                // the stream opens once that layer exists (normally a few hundredths of a second)
+                if (direct) {
+                    var tries = 0
+                    while (tries++ < 40 && (pv.videoSurfaceView as? android.view.SurfaceView)?.let { it.width > 0 && it.holder.surface?.isValid == true } == false) kotlinx.coroutines.delay(30)
+                }
+                if (!launchingLive) PlayerHub.playLive(url, ch.name, ch.logo)
             } else { icon.show(false); if (switched) findViewById<View>(R.id.homeCover).visibility = View.GONE }
             while (true) {
                 val now = com.zapptv.epg.EpgRepo.upcoming(ch.epgId).firstOrNull { it.start <= System.currentTimeMillis() }
