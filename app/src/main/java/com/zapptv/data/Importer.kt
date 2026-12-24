@@ -129,6 +129,25 @@ object Importer {
         return Account(ui.optString("status"), exp, ui.optString("max_connections").toIntOrNull() ?: 0)
     }
 
+    /** some servers send no date any more once a login has expired: the known one stays */
+    private fun endOf(p: Playlist, a: Account): Long = if (a.expiry <= 0L && a.status.equals("Expired", ignoreCase = true)) p.expiry else a.expiry
+
+    private val asked = java.util.concurrent.ConcurrentHashMap<Long, Long>()
+    /**
+     * Asks the provider only for the end date (one tiny answer, no lists): a renewed playlist loses its yellow or red
+     * mark straight away instead of at the next update. At most every 10 minutes. true = something changed.
+     */
+    suspend fun checkAccount(p: Playlist): Boolean = withContext(kotlinx.coroutines.Dispatchers.IO) {
+        val now = System.currentTimeMillis()
+        if (now - (asked[p.id] ?: 0L) < 10 * 60_000L) return@withContext false
+        asked[p.id] = now
+        val a = try { account(p) } catch (_: Exception) { null } ?: return@withContext false
+        val end = endOf(p, a)
+        if (end == p.expiry && a.maxConn == p.maxConn && a.status == p.status) return@withContext false
+        Repo.db.playlists().setAccount(p.id, end, a.maxConn, a.status)
+        true
+    }
+
     // ------------------------------------------------------------------ xtream
     /** How one kind of list (live / movies / series) is stored. */
     private class Store<T>(
@@ -472,7 +491,7 @@ object Importer {
             }.awaitAll()
         }
         return p.copy(
-            expiry = acc.expiry, maxConn = acc.maxConn, status = acc.status,
+            expiry = endOf(p, acc), maxConn = acc.maxConn, status = acc.status,
             liveCount = live, movieCount = movies, seriesCount = series
         ) to liveChanged
     }
@@ -743,7 +762,7 @@ object Importer {
         Repo.invalidate(p.id)
         return p.copy(
             epgUrlEnc = epgEnc,
-            expiry = acc?.expiry ?: p.expiry, maxConn = acc?.maxConn ?: p.maxConn, status = acc?.status ?: p.status,
+            expiry = acc?.let { endOf(p, it) } ?: p.expiry, maxConn = acc?.maxConn ?: p.maxConn, status = acc?.status ?: p.status,
             liveCount = liveIdx, movieCount = movieIdx, seriesCount = seriesIdx
         ) to true
     }

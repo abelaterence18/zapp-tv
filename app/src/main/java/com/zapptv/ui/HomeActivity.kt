@@ -145,6 +145,7 @@ class HomeActivity : BaseActivity() {
                     val txt = when {
                         a.running -> "⟳ ${a.stage}"
                         b.running -> "⟳ ${b.stage}"
+                        a.error.isNotEmpty() && a.finishedAt > 0 && shownLevel == Expiry.Level.EXPIRED -> "Playlist expired. Renew it with your provider"
                         a.error.isNotEmpty() && a.finishedAt > 0 -> "Playlist update failed: ${a.error}"
                         else -> statusIdle()
                     }
@@ -155,6 +156,9 @@ class HomeActivity : BaseActivity() {
                 }
             }
         }
+
+        // Zapp left open for days: the colour follows the calendar by itself
+        lifecycleScope.launch { repeatOnLifecycle(Lifecycle.State.STARTED) { while (true) { kotlinx.coroutines.delay(60_000); shownPl?.let { paintExpiry(it) } } } }
 
         // catch up on missed automatic updates, check app updates & rights table
         // once per app start (not every time Home comes back): continue a stopped update or catch up a missed one.
@@ -524,6 +528,27 @@ class HomeActivity : BaseActivity() {
         }
     }
 
+    private var shownPl: com.zapptv.data.Playlist? = null
+    private var shownLevel: Expiry.Level? = null
+
+    /** the playlist button: normal, yellow in the last 3 days, red once expired */
+    private fun paintExpiry(p: com.zapptv.data.Playlist) {
+        shownPl = p
+        val lv = Expiry.level(p)
+        // when it is about to end, only that matters: no connection count then
+        val text = Expiry.line(p) + (if (p.maxConn > 0 && (lv == Expiry.Level.OK || lv == Expiry.Level.UNKNOWN)) "  •  ${p.maxConn} connection${if (p.maxConn == 1) "" else "s"}" else "")
+        if (plInfo.text.toString() != text) plInfo.text = text
+        if (lv == shownLevel) return
+        shownLevel = lv
+        val b = findViewById<View>(R.id.accountBtn)
+        val l = b.paddingLeft; val t = b.paddingTop; val r = b.paddingRight; val bt = b.paddingBottom
+        b.setBackgroundResource(when (lv) { Expiry.Level.SOON -> R.drawable.glass_chip_soon; Expiry.Level.EXPIRED -> R.drawable.glass_chip_expired; else -> R.drawable.glass_chip })
+        b.setPadding(l, t, r, bt)
+        val strong = lv == Expiry.Level.SOON || lv == Expiry.Level.EXPIRED
+        plInfo.setTextColor(when (lv) { Expiry.Level.SOON -> Expiry.YELLOW; Expiry.Level.EXPIRED -> 0xFFFFFFFF.toInt(); else -> attrColor(R.attr.zTextDim) })
+        plInfo.setTypeface(null, if (strong) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
+    }
+
     private fun loadInfo() {
         lifecycleScope.launch {
             val p = Repo.active() ?: run {
@@ -531,18 +556,13 @@ class HomeActivity : BaseActivity() {
             }
             plName.text = p.name
             findViewById<TextView>(R.id.plAvatar).text = p.name.trim().take(1).uppercase()
-            val days = if (p.expiry > 0) ((p.expiry - System.currentTimeMillis()) / 86400_000L) else -1
-            val exp = when {
-                p.expiry <= 0 -> "No expiry date"
-                days < 0 -> "Expired"
-                days == 0L -> "Expires today"
-                else -> "Expires ${Fmt.date(p.expiry)} • $days days"
-            }
-            val conn = if (p.maxConn > 0) "  •  ${p.maxConn} connection${if (p.maxConn == 1) "" else "s"}" else ""
-            plInfo.text = exp + conn
+            paintExpiry(p)
             // the playlist box only ever grows while this screen is open, so the buttons beside it never jump
             findViewById<View>(R.id.accountBtn).let { b -> b.post { b.minimumWidth = maxOf(b.minimumWidth, b.width) } }
-            plInfo.setTextColor(if (days in 0..7) 0xFFFFB74D.toInt() else attrColor(R.attr.zTextDim))
+            // about to run out or expired: has it been renewed meanwhile?
+            if (Expiry.level(p) == Expiry.Level.SOON || Expiry.level(p) == Expiry.Level.EXPIRED) lifecycleScope.launch {
+                if (Importer.checkAccount(p)) Repo.db.playlists().get(p.id)?.let { if (it.id == Prefs.activePlaylist) paintExpiry(it) }
+            }
             lastUpdatedText = Fmt.whenAt(p.lastUpdated)
             guideFollows = com.zapptv.epg.PlaylistGuide.followsBox(p.id)
             guideAt = com.zapptv.epg.PlaylistGuide.updated(p.id)
@@ -599,15 +619,14 @@ class HomeActivity : BaseActivity() {
                 c.findViewById<TextView>(R.id.pcAvatar).text = p.name.trim().take(1).uppercase().ifEmpty { "P" }
                 c.findViewById<TextView>(R.id.pcName).text = p.name
                 c.findViewById<TextView>(R.id.pcCounts).text = counts(p)
-                val days = if (p.expiry > 0) (p.expiry - System.currentTimeMillis()) / 86_400_000L else -1L
-                c.findViewById<View>(R.id.pcMeta).show(p.expiry > 0)
-                if (p.expiry > 0) {
-                    c.findViewById<TextView>(R.id.pcDays).apply {
-                        text = when { days < 0 -> "Expired"; days == 0L -> "Expires Today"; days == 1L -> "1 Day Left"; else -> "$days Days Left" }
-                        if (days <= 7) setTextColor(0xFFFFB74D.toInt())
-                    }
-                    c.findViewById<TextView>(R.id.pcExpiry).text = Fmt.date(p.expiry)
+                val lv = Expiry.level(p)
+                c.findViewById<View>(R.id.pcMeta).show(lv != Expiry.Level.UNKNOWN)
+                c.findViewById<TextView>(R.id.pcDays).apply {
+                    text = Expiry.short(p)
+                    if (lv == Expiry.Level.SOON) setTextColor(Expiry.YELLOW)
+                    if (lv == Expiry.Level.EXPIRED) { setBackgroundResource(R.drawable.expired_badge); setPadding(dp(8), dp(1), dp(8), dp(1)) }
                 }
+                c.findViewById<TextView>(R.id.pcExpiry).apply { text = if (p.expiry > 0) Fmt.date(p.expiry) else ""; show(p.expiry > 0) }
                 val active = p.id == Prefs.activePlaylist
                 c.findViewById<View>(R.id.pcActive).show(active)
                 if (active) focus = c
@@ -621,7 +640,7 @@ class HomeActivity : BaseActivity() {
                     if (!active) items.add(OptionGrid.Item("Watch This", R.drawable.ic_play) { d?.dismiss(); watchPlaylist(p) })
                     items.add(OptionGrid.Item("Delete Playlist", R.drawable.ic_delete) { confirmDelete(p, d) })
                     OptionGrid.show(this@HomeActivity, p.name, listOfNotNull(
-                        if (p.expiry > 0) "Expires ${Fmt.date(p.expiry)}" else null,
+                        if (Expiry.level(p) != Expiry.Level.UNKNOWN) Expiry.line(p) else null,
                         if (p.maxConn > 0) "${p.maxConn} ${if (p.maxConn == 1) "Connection" else "Connections"}" else null).joinToString("  ·  "), null, items, cols = items.size)
                     true
                 }

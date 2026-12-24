@@ -16,6 +16,7 @@ interface PlaylistDao {
     @Query("SELECT * FROM playlist WHERE id = :id") fun observe(id: Long): Flow<Playlist?>
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun upsert(p: Playlist): Long
     @Query("DELETE FROM playlist WHERE id = :id") suspend fun delete(id: Long)
+    @Query("UPDATE playlist SET expiry = :expiry, maxConn = :conn, status = :status WHERE id = :id") suspend fun setAccount(id: Long, expiry: Long, conn: Int, status: String)
 }
 
 @Dao

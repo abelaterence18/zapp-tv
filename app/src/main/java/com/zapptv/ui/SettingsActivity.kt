@@ -35,7 +35,9 @@ class SettingsActivity : BaseActivity() {
      */
     private class SItem(val title: String, val value: () -> String = { "" }, val help: () -> String = { "" }, val toggle: (() -> Boolean)? = null,
                         /** value rows that mean "switched on" are highlighted exactly like an ON switch */
-                        val lit: (() -> Boolean)? = null, val good: Boolean = false, val action: () -> Unit)
+                        val lit: (() -> Boolean)? = null, val good: Boolean = false,
+                        /** a warning colour for the value (0 = none) */
+                        val tint: Int = 0, val action: () -> Unit)
     private fun toggle(title: String, help: String, get: () -> Boolean, set: (Boolean) -> Unit, after: (() -> Unit)? = null) =
         SItem(title, { "" }, { help }, get) { set(!get()); refresh(); after?.invoke() }
 
@@ -286,9 +288,13 @@ class SettingsActivity : BaseActivity() {
 
     private fun build(i: Int): List<SItem> = when (i) {
         0 -> playlistsCache.map { p ->
-            SItem(p.name, { if (p.id == Prefs.activePlaylist) "Watching" else "" }, lit = { p.id == Prefs.activePlaylist }, help = {
+            val lv = Expiry.level(p)
+            val warn = lv == Expiry.Level.SOON || lv == Expiry.Level.EXPIRED
+            SItem(p.name, { listOfNotNull(if (p.id == Prefs.activePlaylist) "Watching" else null, if (warn) Expiry.short(p) else null).joinToString("  •  ") },
+                lit = { p.id == Prefs.activePlaylist },
+                tint = if (!warn) 0 else if (lv == Expiry.Level.SOON) Expiry.YELLOW else Expiry.RED, help = {
                 val err = if (p.lastError.isNotEmpty()) "  •  Last update failed: ${p.lastError}" else ""
-                "${"%,d".format(p.liveCount)} channels • ${"%,d".format(p.movieCount)} movies • ${"%,d".format(p.seriesCount)} series  •  ${Fmt.expiry(p.expiry)}\n" +
+                "${"%,d".format(p.liveCount)} channels • ${"%,d".format(p.movieCount)} movies • ${"%,d".format(p.seriesCount)} series  •  ${Expiry.line(p)}\n" +
                     "Updated ${if (p.lastUpdated > 0) Fmt.ago(p.lastUpdated) else "never"}${if (p.maxConn > 0) "  •  ${p.maxConn} connection(s)" else ""}$err"
             }) { playlistMenu(p) }
         } + SItem("Add Playlist", help = { "Xtream Codes login or an M3U link." }) { startActivity(Intent(this, AddPlaylistActivity::class.java)) }
@@ -737,6 +743,8 @@ class SettingsActivity : BaseActivity() {
                 v.setTextColor(if (focused) 0xFFFFFFFF.toInt() else 0xCCFFFFFF.toInt())
                 v.show(value.isNotEmpty())
             }
+            // a playlist about to end (yellow) or expired (red): the same with and without the highlight
+            if (it.tint != 0 && v.text.isNotEmpty()) { v.background = pill(it.tint); v.setTextColor(if (it.tint == Expiry.YELLOW) 0xFF2A1E00.toInt() else 0xFFFFFFFF.toInt()) }
             // the arrow keeps its place on every row (hidden on switches), so all values line up in one column
             row.findViewById<View>(R.id.chev).visibility = if (t == null) View.VISIBLE else View.INVISIBLE
         }
