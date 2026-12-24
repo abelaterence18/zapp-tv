@@ -90,7 +90,7 @@ object PlayerHub {
             val list = MediaCodecSelector.DEFAULT.getDecoderInfos(mime, secure, tunneling)
             if (sw) list.sortedBy { if (it.hardwareAccelerated) 1 else 0 } else list
         }
-        val renderers = (if (Prefs.safeVideoSwitch || Prefs.steadyScreen) SafeRenderersFactory(app, Prefs.safeVideoSwitch, Prefs.steadyScreen) else DefaultRenderersFactory(app))
+        val renderers = (if (Prefs.safeVideoSwitch) SafeRenderersFactory(app) else DefaultRenderersFactory(app))
             .setEnableDecoderFallback(true)
             .setMediaCodecSelector(selector)
             // the box's own decoders first (hardware, passthrough to a soundbar); FFmpeg only for what the box cannot
@@ -148,8 +148,6 @@ object PlayerHub {
             .build()
         p.setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
         p.addListener(listener)
-        // Steady Screen: the player does not suggest a refresh rate to the TV either
-        if (Prefs.steadyScreen) p.videoChangeFrameRateStrategy = C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_OFF
         return p
     }
 
@@ -210,9 +208,7 @@ object PlayerHub {
         val f = try { exo?.videoFormat } catch (_: Throwable) { null } ?: return
         fun name(t: Int?) = when (t) { 7 -> "HDR (HLG)"; 6 -> "HDR10"; 3 -> "normal colours"; else -> "colours not stated" }
         val fps = if (f.frameRate > 0) Math.round(f.frameRate) else measuredFps
-        val out = if (Prefs.safeVideoSwitch || Prefs.steadyScreen) SteadyVideoRenderer.outTransfer else 0
-        pictureInfo = "${f.width}×${f.height}" + (if (fps > 0) " · $fps fps" else "") + " · ${f.sampleMimeType.orEmpty().removePrefix("video/")} · " + name(f.colorInfo?.colorTransfer) +
-            (if (out != 0) " → " + name(out) else "")
+        pictureInfo = "${f.width}×${f.height}" + (if (fps > 0) " · $fps fps" else "") + " · ${f.sampleMimeType.orEmpty().removePrefix("video/")} · " + name(f.colorInfo?.colorTransfer)
     }
 
     /** A picture this heavy (4K, or Full HD at 50/60 fps) is too much for most boxes to draw through a small

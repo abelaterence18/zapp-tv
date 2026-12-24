@@ -373,7 +373,6 @@ class SettingsActivity : BaseActivity() {
             SItem("Video Decoder", { if (Prefs.softwareDecoder) "Software" else "Hardware" }, { "Hardware is fastest. Software only if a channel shows no picture." }) {
                 Dialogs.choose(this, "Video decoder", listOf("Hardware (fastest, recommended)", "Software (compatibility)"), if (Prefs.softwareDecoder) 1 else 0) { Prefs.softwareDecoder = it == 1; PlayerHub.rebuild(); refresh() }
             },
-            toggle("Steady Screen", "The TV keeps one picture mode, so the screen does not go black for a second between channels. HDR channels are shown in normal colours. Android 12 or newer.", { Prefs.steadyScreen }, { Prefs.steadyScreen = it }) { PlayerHub.rebuild() },
             toggle("Match Frame Rate", "The TV switches to each channel's frame rate. Turn on if 50 fps channels look jerky – the screen blanks a moment on a switch.", { Prefs.matchFrameRate }, { Prefs.matchFrameRate = it }),
             toggle("Tunneled Playback", "Only for boxes that support it. Turn off if the picture or sound misbehaves.", { Prefs.tunneling }, { Prefs.tunneling = it }) { PlayerHub.rebuild() },
             SItem("Aspect Ratio", { listOf("Fit", "Stretch", "Zoom")[Prefs.aspectMode] }, { "How the picture fills the screen." }) { Dialogs.choose(this, "Aspect ratio", listOf("Fit", "Stretch", "Zoom"), Prefs.aspectMode) { Prefs.aspectMode = it; refresh() } },
@@ -682,7 +681,7 @@ class SettingsActivity : BaseActivity() {
             @Suppress("DEPRECATION") val d = windowManager.defaultDisplay
             if (android.os.Build.VERSION.SDK_INT >= 23) d.mode.let { "TV ${it.physicalWidth}×${it.physicalHeight} at ${Math.round(it.refreshRate)} Hz" } else ""
         } catch (_: Throwable) { "" }
-        return PlayerHub.pictureInfo.ifEmpty { "No channel played yet" } + "\n" + tv + "  ·  Steady Screen " + (if (Prefs.steadyScreen) "on" else "off") + "  ·  Android ${android.os.Build.VERSION.RELEASE}"
+        return PlayerHub.pictureInfo.ifEmpty { "No channel played yet" } + "\n" + tv + "  ·  Android ${android.os.Build.VERSION.RELEASE}"
     }
 
     private fun soundLine(): String = try {
