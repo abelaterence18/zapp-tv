@@ -66,8 +66,6 @@ object PlayerHub {
     fun claim(o: Any) { owner = o }
     /** Last picture of the Home preview, shown by Live TV until its own first frame arrives (no black flash). */
     var handoffFrame: android.graphics.Bitmap? = null
-    /** Live TV was opened before the Home preview had a picture: it shows the logo until there is one */
-    @Volatile var noPictureYet = false
     /** Last picture of Live TV, shown on the Home card until the live picture is confirmed on screen (never black). */
     @Volatile var homeCover: android.graphics.Bitmap? = null
     @Volatile var homeCoverAt = 0L
@@ -188,7 +186,19 @@ object PlayerHub {
     /** fresh: a brand-new decoder too (a heavy picture, or one the box was struggling with, is never carried over) */
     fun attachFresh(view: androidx.media3.ui.PlayerView, fresh: Boolean = false) {
         attach(view, reopenIfSafe = false)
-        if (isLive && current != null) handler.postDelayed({ if (attached?.get() === view) { blackFixes = 0; reopen(fresh = fresh) } }, 60)
+        if (!isLive || current == null) return
+        // only when this screen's video surface really exists. The first opening after Zapp starts is slower, and a stream
+        // started before its surface was there kept the sound without a picture on some boxes
+        var tries = 0
+        val go = object : Runnable {
+            override fun run() {
+                if (attached?.get() !== view) return
+                val ready = (view.videoSurfaceView as? android.view.SurfaceView)?.let { it.width > 0 && it.holder.surface?.isValid == true } ?: true
+                if (!ready && tries++ < 40) { handler.postDelayed(this, 30); return }
+                blackFixes = 0; reopen(fresh = fresh)
+            }
+        }
+        handler.postDelayed(go, 60)
     }
 
     /** A picture this heavy (4K, or Full HD at 50/60 fps) is too much for most boxes to draw through a small
@@ -448,7 +458,7 @@ object PlayerHub {
     private var pixelBusy = false
     /** looks at the picture every 0.4 s for 9 s: a black picture with sound is caught in about 1.2 s and re-opened */
     private fun armPixelCheck() {
-        pixelCheckUntil = System.currentTimeMillis() + 9000; blackSamples = 0
+        pixelCheckUntil = System.currentTimeMillis() + 9000; blackSamples = 0; pixelBusy = false
         handler.removeCallbacks(pixelTick); handler.postDelayed(pixelTick, 400)
     }
     private val pixelTick = object : Runnable {
@@ -469,6 +479,13 @@ object PlayerHub {
         return true
     }
 
+    // can the full-screen picture be read back on this box? "" = not known yet, "1" = yes, "x" = no. 4K is often drawn
+    // differently from HD, so each has its own answer
+    private fun copyKey() = if ((try { exo?.videoFormat?.height } catch (_: Throwable) { null } ?: 0) > 1100) "copyUhd" else "copyHd"
+    private fun copyState() = Prefs.sig(0, copyKey())
+    fun copyWorks() { if (copyState().isEmpty()) Prefs.setSig(0, copyKey(), "1") }
+    private var surfaceFixes = 0
+
     /** answers true = black, false = picture visible, null = cannot tell (then nothing is done) */
     private fun samplePicture(v: androidx.media3.ui.PlayerView, done: (Boolean?) -> Unit) {
         try {
@@ -478,7 +495,18 @@ object PlayerHub {
                     val b = sv.getBitmap(32, 18) ?: run { done(null); return }
                     val black = isBlack(b); b.recycle(); done(black)
                 }
-                // full-screen surfaces cannot be read back reliably on every box: never guessed (other guards cover them)
+                // full screen: some boxes draw the video in a layer that cannot be read back (always black). So a black copy
+                // only counts on a box where a real picture has been read back before – never guessed
+                is android.view.SurfaceView -> {
+                    if (android.os.Build.VERSION.SDK_INT < 24 || !sv.holder.surface.isValid || sv.width == 0 || copyState() == "x") { done(null); return }
+                    val b = android.graphics.Bitmap.createBitmap(32, 18, android.graphics.Bitmap.Config.ARGB_8888)
+                    android.view.PixelCopy.request(sv, b, { r ->
+                        val black = if (r == android.view.PixelCopy.SUCCESS) isBlack(b) else null
+                        b.recycle()
+                        if (black == false) copyWorks()
+                        done(if (black == true && copyState() != "1") null else black)
+                    }, handler)
+                }
                 else -> done(null)
             }
         } catch (_: Throwable) { done(null) }
@@ -492,16 +520,22 @@ object PlayerHub {
         samplePicture(v) { black ->
             pixelBusy = false
             when (black) {
-                true -> if (++blackSamples >= blackLimit) {
+                // (full screen: a little longer, a film may simply be dark for a moment)
+                true -> if (++blackSamples >= (if (v.videoSurfaceView is android.view.SurfaceView) 7 else blackLimit)) {
                     blackSamples = 0
-                    if (blackFixes < 3) {
+                    if (v.videoSurfaceView is android.view.SurfaceView) {
+                        // sound with a black full-screen picture: opened again on a new decoder, twice at most. Still black
+                        // then: the copy cannot be trusted for this kind of picture and is never used for it again
+                        if (++surfaceFixes > 2) { surfaceFixes = 0; Prefs.setSig(0, copyKey(), "x"); pixelCheckUntil = 0L; return@samplePicture }
+                        reopen(fresh = true)
+                    } else if (blackFixes < 3) {
                         // 3 seconds of sound with a black picture: open the stream again on this screen (then on a new player)
                         blackFixes++
                         reopen(fresh = blackFixes >= 2)
                     } else if (!retryPending) { freshNext = true; retry("No picture") }   // never left on a black screen
                     armPixelCheck()
                 }
-                false -> { blackSamples = 0; pixelCheckUntil = 0L; onPictureVisible?.invoke() }   // picture is there: done
+                false -> { blackSamples = 0; surfaceFixes = 0; pixelCheckUntil = 0L; onPictureVisible?.invoke() }   // picture is there: done
                 null -> {}
             }
         }

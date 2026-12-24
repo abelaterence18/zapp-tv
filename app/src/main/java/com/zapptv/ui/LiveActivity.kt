@@ -127,7 +127,7 @@ class LiveActivity : BaseActivity() {
         findViewById<View>(R.id.liveSearchBtn).setOnClickListener { openSearch() }
         setupInfoPanel()
         PlayerHub.handoffFrame?.let { bmp ->
-            PlayerHub.handoffFrame = null; hadHandoff = true
+            PlayerHub.handoffFrame = null
             overridePendingTransition(0, 0)
             val iv = findViewById<ImageView>(R.id.handoff)
             // same framing as the full-screen video (fit / stretch / zoom), so nothing jumps when it switches
@@ -250,10 +250,7 @@ class LiveActivity : BaseActivity() {
 
     override fun onStart() {
         // the first real picture of the channel removes its card at once
-        val started = System.currentTimeMillis()
         PlayerHub.onFrame = {
-            val now = System.currentTimeMillis()
-            if (now - started > 100) firstFrameSeen = true
             val zap = zapArmedAt
             // the picture reaches the screen a moment after it is reported: only then the curtain goes
             root.postDelayed({ if (zap == zapArmedAt) { zapSeen = true; zapLastMove = System.currentTimeMillis(); curtain.clear() } }, 40)
@@ -266,10 +263,7 @@ class LiveActivity : BaseActivity() {
         // coming from Home with a heavy picture (4K / 50-60 fps) or one the box was struggling with there: it starts again on
         // a brand-new decoder here (a decoder that fell behind on Home would otherwise freeze and need a reconnect)
         val heavy = PlayerHub.current != null && (PlayerHub.heavyVideo || PlayerHub.struggling())
-        if (!startedOnce && (Prefs.safeVideoSwitch || heavy) && intent.getStringExtra("streamId") != null && PlayerHub.current != null) {
-            PlayerHub.attachFresh(playerView, fresh = heavy)
-            startsOver = !hadHandoff          // the stream is opened again here: the logo instead of a black screen
-        }
+        if (!startedOnce && (Prefs.safeVideoSwitch || heavy) && intent.getStringExtra("streamId") != null && PlayerHub.current != null) PlayerHub.attachFresh(playerView, fresh = heavy)
         else PlayerHub.attach(playerView)
         startedOnce = true
         if (PlayerHub.current == null) playing?.let { stopTimeshiftUi(); PlayerHub.playLive(Repo.liveUrl(pl, it), it.name, it.logo) }
@@ -294,7 +288,7 @@ class LiveActivity : BaseActivity() {
                 android.view.PixelCopy.request(sv, bmp, { r ->
                     // some boxes draw full-screen video in a layer a screenshot cannot see (the copy comes out black):
                     // such a copy is never used
-                    if (r == android.view.PixelCopy.SUCCESS && !mostlyBlack(bmp)) { PlayerHub.homeCover = bmp; PlayerHub.homeCoverAt = System.currentTimeMillis(); PlayerHub.onHomeCover?.invoke() }
+                    if (r == android.view.PixelCopy.SUCCESS && !mostlyBlack(bmp)) { PlayerHub.copyWorks(); PlayerHub.homeCover = bmp; PlayerHub.homeCoverAt = System.currentTimeMillis(); PlayerHub.onHomeCover?.invoke() }
                 }, android.os.Handler(android.os.Looper.getMainLooper()))
             }
         } catch (_: Throwable) {}
@@ -397,7 +391,6 @@ class LiveActivity : BaseActivity() {
                 focusPlaying()
             }
         }
-        if (zapWaiting) curtain.showName(infoBar.visibility != View.VISIBLE)
     }
 
     // The menu stays invisible while the list lays itself out and scrolls to your channel, then fades in
@@ -489,9 +482,9 @@ class LiveActivity : BaseActivity() {
     }
 
     // ------------------------------------------------------------------ between two channels
-    // The last picture dims softly under the new channel's logo (ZapCurtain) and the first real picture removes it.
+    // The last picture dims softly (ZapCurtain) and the first real picture removes that.
     // A channel that does not start must never leave the previous channel's picture on screen: after 1.2 s without a
-    // picture the curtain closes completely (logo, name, "Connecting…"), and if the channel fails it says so (the full
+    // picture the curtain closes completely (name, "Connecting…"), and if the channel fails it says so (the full
     // offline page follows in full screen).
     private val curtain by lazy { ZapCurtain(playerView.overlayFrameLayout ?: root, Prefs.liteMode || !Prefs.animations) { dp(it) } }
     /** true from a switch until the new channel has played steadily for 3 s (or turned out to be radio) */
@@ -503,10 +496,6 @@ class LiveActivity : BaseActivity() {
     private var zapLastMove = 0L
     private var zapStreak = 0
     private var zapRetryAt = 0L
-    // opened from Home: is there a picture to carry over, or does the stream start here?
-    private var hadHandoff = false
-    private var startsOver = false
-    private var firstFrameSeen = false
     /**
      * Watches a channel you switched to until its picture really runs. A few frames that then stop (a broken stream)
      * do not count: the curtain closes over the dead picture and the channel is reconnected every few seconds –
@@ -522,8 +511,9 @@ class LiveActivity : BaseActivity() {
             val p = PlayerHub.player()
             val radio = p.playbackState == androidx.media3.common.Player.STATE_READY && p.isPlaying &&
                 !p.currentTracks.isEmpty && !p.currentTracks.isTypeSelected(androidx.media3.common.C.TRACK_TYPE_VIDEO)
-            // sound only: its logo stays (never the old channel's picture); should a picture come after all, it shows
-            if (radio) { endZap(); curtain.state("Radio", ZapCurtain.QUIET); curtain.full(); return }
+            // sound only: its name stays (never the old channel's picture). Looked at again every second: the moment a
+            // picture comes after all, it shows
+            if (radio && zapStreak == 0) { curtain.state("Radio", ZapCurtain.QUIET); curtain.full(); zapLastMove = now; root.postDelayed(this, 1000); return }
             if (zapStreak >= 6) { endZap(); curtain.clear(); return }          // 3 s of steady picture
             val still = now - zapLastMove
             // the picture is moving right now: nothing covers it; no new picture for a while: the curtain closes
@@ -540,7 +530,7 @@ class LiveActivity : BaseActivity() {
 
     private fun armZap(ch: LiveChannel) {
         zapWaiting = true; zapSeen = false
-        curtain.begin(ch.logo, ch.name, withName = infoBar.visibility != View.VISIBLE)
+        curtain.begin(ch.name)
         root.removeCallbacks(zapMonitor); root.removeCallbacks(zapFirstLook)
         val now = System.currentTimeMillis()
         zapArmedAt = now; zapLastMove = now; zapStreak = 0; zapRetryAt = now; zapLastFrames = -1L
@@ -910,11 +900,7 @@ class LiveActivity : BaseActivity() {
         stopTimeshiftUi()
         // a different channel: the last picture stays only for a moment (a normal zap), then the channel's own card
         // (only when a different stream really starts: opening Live TV on the channel already playing is not a switch)
-        // – unless its stream only starts here (Home had no picture of it yet, or the box opens it again on this screen)
-        val sameStream = PlayerHub.current?.mediaId == Repo.liveUrl(pl, ch)
-        val noPicture = (startsOver || PlayerHub.noPictureYet) && !firstFrameSeen
-        startsOver = false; PlayerHub.noPictureYet = false
-        if (if (sameStream) noPicture else playing?.streamId != ch.streamId) armZap(ch)
+        if (playing?.streamId != ch.streamId && PlayerHub.current?.mediaId != Repo.liveUrl(pl, ch)) armZap(ch)
         playing = ch
         zapTarget = null
         playCat = context
