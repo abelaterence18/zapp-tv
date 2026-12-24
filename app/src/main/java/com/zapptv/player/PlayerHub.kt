@@ -66,6 +66,8 @@ object PlayerHub {
     fun claim(o: Any) { owner = o }
     /** Last picture of the Home preview, shown by Live TV until its own first frame arrives (no black flash). */
     var handoffFrame: android.graphics.Bitmap? = null
+    /** Live TV was opened before the Home preview had a picture: it shows the logo until there is one */
+    @Volatile var noPictureYet = false
     /** Last picture of Live TV, shown on the Home card until the live picture is confirmed on screen (never black). */
     @Volatile var homeCover: android.graphics.Bitmap? = null
     @Volatile var homeCoverAt = 0L

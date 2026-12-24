@@ -267,7 +267,7 @@ class HomeActivity : BaseActivity() {
     private fun showCoverFromLive() {
         val cover = findViewById<android.widget.ImageView>(R.id.homeCover)
         val since = System.currentTimeMillis()
-        val gen = ++coverGen
+        val gen = ++coverGen; logoUp = false
         fun hide() {
             if (gen != coverGen) return
             PlayerHub.onPictureVisible = null; PlayerHub.onHomeCover = null; PlayerHub.blackLimit = 3
@@ -378,32 +378,59 @@ class HomeActivity : BaseActivity() {
         Prefs.activePlaylist = p.id
         previewJob?.cancel()
         PlayerHub.homeCover = null; PlayerHub.handoffFrame = null
+        val last = dimmedPicture()
         PlayerHub.stopIfOwner(this)
         findViewById<TextView>(R.id.liveName).text = ""
         findViewById<TextView>(R.id.liveNow).text = ""
         findViewById<View>(R.id.liveProg).show(false)
         loadInfo()
-        startPreview(switched = true)
+        startPreview(switched = true, last = last)
     }
 
+    /** the card's last picture, dimmed: the ground for the next channel's logo (null where the box draws the video itself) */
+    private fun dimmedPicture(): android.graphics.Bitmap? = try {
+        val tv = if (lite || surfacePreview || logoUp || PlayerHub.current == null) null
+            else findViewById<androidx.media3.ui.PlayerView>(R.id.homePlayer).videoSurfaceView as? android.view.TextureView
+        val card = findViewById<View>(R.id.homeCover).parent as View
+        val b = if (tv != null && tv.isAvailable && tv.width > 0 && card.width > 0) tv.getBitmap(480, (480L * tv.height / tv.width).toInt().coerceIn(1, 480)) else null
+        b?.let {
+            // cropped exactly like the picture on the card, so nothing jumps
+            val want = card.width.toFloat() / card.height
+            val w = minOf(it.width, Math.round(it.height * want)); val h = minOf(it.height, Math.round(it.width / want))
+            val out = android.graphics.Bitmap.createBitmap(it, (it.width - w) / 2, (it.height - h) / 2, w, h).let { c -> if (c.isMutable) c else c.copy(android.graphics.Bitmap.Config.ARGB_8888, true) }
+            android.graphics.Canvas(out).drawColor(0x9E070B14.toInt())
+            out
+        }
+    } catch (_: Throwable) { null }
+
+    /** the logo is on the card because there is no picture yet */
+    private var logoUp = false
+
     /** the new channel's logo covers the card until its first picture (no black card, no picture of the old channel) */
-    private fun coverUntilPicture(logo: String) {
+    private fun coverUntilPicture(logo: String, last: android.graphics.Bitmap? = null) {
         val cover = findViewById<ImageView>(R.id.homeCover)
         PlayerHub.onPictureVisible = null; PlayerHub.onHomeCover = null; PlayerHub.blackLimit = 3
         cover.animate().cancel()
-        cover.setBackgroundResource(R.drawable.hero_inner)
+        if (last != null) cover.background = android.graphics.drawable.BitmapDrawable(resources, last) else cover.setBackgroundResource(R.drawable.hero_inner)
         val pad = dp(48); cover.setPadding(pad, pad, pad, pad)
         cover.scaleType = ImageView.ScaleType.FIT_CENTER
         cover.load(logo.ifEmpty { null }) { crossfade(false); error(R.drawable.live_play_big) }
-        cover.alpha = 1f; cover.visibility = View.VISIBLE
+        val calm = lite || !Prefs.animations
+        // softly over the last picture; at once on slower boxes
+        if (calm || cover.visibility == View.VISIBLE) cover.alpha = 1f else cover.alpha = 0f
+        cover.visibility = View.VISIBLE
+        if (cover.alpha < 1f) cover.animate().alpha(1f).setStartDelay(0).setDuration(180).start()
+        logoUp = true
         val gen = ++coverGen
         val player = PlayerHub.player()
         var listener: androidx.media3.common.Player.Listener? = null
         fun end() {
             listener?.let { player.removeListener(it) }; listener = null
             if (gen != coverGen) return
-            coverGen++
-            cover.animate().alpha(0f).setDuration(200).withEndAction { cover.visibility = View.GONE; cover.setImageDrawable(null) }.start()
+            coverGen++; logoUp = false
+            cover.animate().cancel()
+            if (calm) { cover.visibility = View.GONE; cover.setImageDrawable(null); cover.background = null }
+            else cover.animate().alpha(0f).setStartDelay(0).setDuration(200).withEndAction { cover.visibility = View.GONE; cover.setImageDrawable(null); cover.background = null }.start()
         }
         listener = object : androidx.media3.common.Player.Listener {
             override fun onRenderedFirstFrame() { cover.postDelayed({ end() }, 120) }
@@ -421,7 +448,7 @@ class HomeActivity : BaseActivity() {
     /** which cover is on the card: an older one's timer never removes a newer one */
     private var coverGen = 0
 
-    private fun startPreview(switched: Boolean = false) {
+    private fun startPreview(switched: Boolean = false, last: android.graphics.Bitmap? = null) {
         previewJob?.cancel()
         previewJob = lifecycleScope.launch {
             val p = Repo.active() ?: return@launch
@@ -433,7 +460,7 @@ class HomeActivity : BaseActivity() {
                 findViewById<androidx.media3.ui.PlayerView>(homePv).player = null
                 if (switched) findViewById<ImageView>(R.id.homeCover).apply {
                     // hides the last picture of the other playlist's channel
-                    coverGen++; animate().cancel(); setImageDrawable(null); setBackgroundResource(R.drawable.hero_inner); alpha = 1f; visibility = View.VISIBLE
+                    coverGen++; logoUp = false; animate().cancel(); setImageDrawable(null); setBackgroundResource(R.drawable.hero_inner); alpha = 1f; visibility = View.VISIBLE
                 }
                 icon.show(true); badge.show(false)
                 findViewById<TextView>(R.id.liveName).text = ""
@@ -453,7 +480,9 @@ class HomeActivity : BaseActivity() {
                 PlayerHub.claim(this@HomeActivity)
                 PlayerHub.player().volume = 1f
                 PlayerHub.attach(pv)
-                if (switched) coverUntilPicture(ch.logo)
+                // the stream starts here (Zapp just opened, back from Movies or Settings, another playlist): the channel's
+                // logo until its picture – never a black card
+                if (switched || PlayerHub.current == null) coverUntilPicture(ch.logo, last)
                 PlayerHub.playLive(Repo.liveUrl(p, ch), ch.name, ch.logo)
             } else { icon.show(false); if (switched) findViewById<View>(R.id.homeCover).visibility = View.GONE }
             while (true) {
@@ -472,7 +501,8 @@ class HomeActivity : BaseActivity() {
         if (Prefs.lastChannel.isNotEmpty()) i.putExtra("streamId", Prefs.lastChannel).putExtra("playCat", Prefs.lastCat).putExtra("full", true)
         // hand the current picture over so the switch to full screen is seamless
         PlayerHub.handoffFrame = try {
-            val tv = if (lite || surfacePreview) null else findViewById<androidx.media3.ui.PlayerView>(R.id.homePlayer).videoSurfaceView as? android.view.TextureView
+            PlayerHub.noPictureYet = logoUp
+            val tv = if (lite || surfacePreview || logoUp) null else findViewById<androidx.media3.ui.PlayerView>(R.id.homePlayer).videoSurfaceView as? android.view.TextureView
             // the TextureView holds the whole video frame (the card only crops it), so it matches the full-screen picture exactly
             if (tv != null && tv.isAvailable && PlayerHub.current != null && tv.width > 0) tv.getBitmap(1280, (1280L * tv.height / tv.width).toInt()) else null
         } catch (_: Throwable) { null }

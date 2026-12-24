@@ -127,7 +127,7 @@ class LiveActivity : BaseActivity() {
         findViewById<View>(R.id.liveSearchBtn).setOnClickListener { openSearch() }
         setupInfoPanel()
         PlayerHub.handoffFrame?.let { bmp ->
-            PlayerHub.handoffFrame = null
+            PlayerHub.handoffFrame = null; hadHandoff = true
             overridePendingTransition(0, 0)
             val iv = findViewById<ImageView>(R.id.handoff)
             // same framing as the full-screen video (fit / stretch / zoom), so nothing jumps when it switches
@@ -250,7 +250,14 @@ class LiveActivity : BaseActivity() {
 
     override fun onStart() {
         // the first real picture of the channel removes its card at once
-        PlayerHub.onFrame = { root.post { if (zapWaiting) { zapLastMove = System.currentTimeMillis(); zapCard?.show(false) } } }
+        val started = System.currentTimeMillis()
+        PlayerHub.onFrame = {
+            val now = System.currentTimeMillis()
+            if (now - started > 100) firstFrameSeen = true
+            val zap = zapArmedAt
+            // the picture reaches the screen a moment after it is reported: only then the curtain goes
+            root.postDelayed({ if (zap == zapArmedAt) { zapSeen = true; zapLastMove = System.currentTimeMillis(); curtain.clear() } }, 40)
+        }
         super.onStart()
         warmConnections()
         PlayerHub.claim(this)
@@ -259,7 +266,10 @@ class LiveActivity : BaseActivity() {
         // coming from Home with a heavy picture (4K / 50-60 fps) or one the box was struggling with there: it starts again on
         // a brand-new decoder here (a decoder that fell behind on Home would otherwise freeze and need a reconnect)
         val heavy = PlayerHub.current != null && (PlayerHub.heavyVideo || PlayerHub.struggling())
-        if (!startedOnce && (Prefs.safeVideoSwitch || heavy) && intent.getStringExtra("streamId") != null && PlayerHub.current != null) PlayerHub.attachFresh(playerView, fresh = heavy)
+        if (!startedOnce && (Prefs.safeVideoSwitch || heavy) && intent.getStringExtra("streamId") != null && PlayerHub.current != null) {
+            PlayerHub.attachFresh(playerView, fresh = heavy)
+            startsOver = !hadHandoff          // the stream is opened again here: the logo instead of a black screen
+        }
         else PlayerHub.attach(playerView)
         startedOnce = true
         if (PlayerHub.current == null) playing?.let { stopTimeshiftUi(); PlayerHub.playLive(Repo.liveUrl(pl, it), it.name, it.logo) }
@@ -387,6 +397,7 @@ class LiveActivity : BaseActivity() {
                 focusPlaying()
             }
         }
+        if (zapWaiting) curtain.showName(infoBar.visibility != View.VISIBLE)
     }
 
     // The menu stays invisible while the list lays itself out and scrolls to your channel, then fades in
@@ -477,21 +488,28 @@ class LiveActivity : BaseActivity() {
         }
     }
 
-    // ------------------------------------------------------------------ zap card
-    // Switching to a channel that does not start must never leave the previous channel's picture on screen: after
-    // 1.2 s without a picture the new channel's card (logo, name, "Connecting…") covers the video, and if the channel
-    // fails it says so (the full offline page follows in full screen). The first real picture removes it.
-    private var zapCard: View? = null
+    // ------------------------------------------------------------------ between two channels
+    // The last picture dims softly under the new channel's logo (ZapCurtain) and the first real picture removes it.
+    // A channel that does not start must never leave the previous channel's picture on screen: after 1.2 s without a
+    // picture the curtain closes completely (logo, name, "Connecting…"), and if the channel fails it says so (the full
+    // offline page follows in full screen).
+    private val curtain by lazy { ZapCurtain(playerView.overlayFrameLayout ?: root, Prefs.liteMode || !Prefs.animations) { dp(it) } }
     /** true from a switch until the new channel has played steadily for 3 s (or turned out to be radio) */
     private var zapWaiting = false
+    /** the new channel has shown a picture */
+    private var zapSeen = false
     private var zapArmedAt = 0L
     private var zapLastFrames = -1L
     private var zapLastMove = 0L
     private var zapStreak = 0
     private var zapRetryAt = 0L
+    // opened from Home: is there a picture to carry over, or does the stream start here?
+    private var hadHandoff = false
+    private var startsOver = false
+    private var firstFrameSeen = false
     /**
      * Watches a channel you switched to until its picture really runs. A few frames that then stop (a broken stream)
-     * do not count: the card comes back over the dead picture and the channel is reconnected every few seconds –
+     * do not count: the curtain closes over the dead picture and the channel is reconnected every few seconds –
      * for as long as you stay on it.
      */
     private val zapMonitor = object : Runnable {
@@ -499,68 +517,46 @@ class LiveActivity : BaseActivity() {
             if (!zapWaiting) return
             val now = System.currentTimeMillis()
             val f = PlayerHub.renderedFrames()
-            if (f >= 0 && zapLastFrames >= 0 && f > zapLastFrames) { zapStreak++; zapLastMove = now } else zapStreak = 0
+            if (f >= 0 && zapLastFrames >= 0 && f > zapLastFrames) { zapStreak++; zapLastMove = now; zapSeen = true } else zapStreak = 0
             zapLastFrames = f
             val p = PlayerHub.player()
             val radio = p.playbackState == androidx.media3.common.Player.STATE_READY && p.isPlaying &&
                 !p.currentTracks.isEmpty && !p.currentTracks.isTypeSelected(androidx.media3.common.C.TRACK_TYPE_VIDEO)
-            if (radio || zapStreak >= 6) { hideZapCard(); return }          // sound-only channel, or 3 s of steady picture
+            // sound only: its logo stays (never the old channel's picture); should a picture come after all, it shows
+            if (radio) { endZap(); curtain.state("Radio", ZapCurtain.QUIET); curtain.full(); return }
+            if (zapStreak >= 6) { endZap(); curtain.clear(); return }          // 3 s of steady picture
             val still = now - zapLastMove
-            // the picture is moving right now: nothing covers it; no new picture for over a second: the card covers it
-            zapCardView().show(still > 1200)
+            // the picture is moving right now: nothing covers it; no new picture for a while: the curtain closes
+            // (the first picture stands still for a moment while the stream fills up: that is not a dead picture)
+            if (still > (if (zapSeen) 2500 else 1200)) curtain.full() else if (zapSeen) curtain.clear()
             if (still > 5000 && now - zapRetryAt > 6000 && now - zapArmedAt > 4000) {
                 zapRetryAt = now
-                zapCard?.findViewById<TextView>(R.id.zapState)?.apply { text = "No picture · trying again"; setTextColor(0xFFFFCC80.toInt()) }
+                curtain.state("No picture · trying again", 0xFFFFCC80.toInt())
                 PlayerHub.reconnectFresh()
             }
             root.postDelayed(this, 500)
         }
     }
 
-    private fun zapCardView(): View {
-        zapCard?.let { return it }
-        val box = android.widget.LinearLayout(this).apply {
-            orientation = android.widget.LinearLayout.VERTICAL; gravity = android.view.Gravity.CENTER
-            setBackgroundColor(0xF2070B14.toInt()); visibility = View.GONE; isClickable = false; isFocusable = false
-        }
-        val logo = android.widget.ImageView(this).apply { id = R.id.zapLogo; scaleType = android.widget.ImageView.ScaleType.FIT_CENTER }
-        box.addView(logo, android.widget.LinearLayout.LayoutParams(dp(120), dp(72)))
-        val name = TextView(this).apply { id = R.id.zapName; setTextColor(0xFFFFFFFF.toInt()); textSize = 18f; setTypeface(null, android.graphics.Typeface.BOLD); gravity = android.view.Gravity.CENTER; maxLines = 2 }
-        box.addView(name, android.widget.LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(12) })
-        val st = TextView(this).apply { id = R.id.zapState; setTextColor(0xB3FFFFFF.toInt()); textSize = 14f; gravity = android.view.Gravity.CENTER }
-        box.addView(st, android.widget.LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(6) })
-        // inside the player's own overlay layer: it follows the picture everywhere (full screen and the small preview)
-        playerView.overlayFrameLayout?.addView(box, android.widget.FrameLayout.LayoutParams(-1, -1))
-        zapCard = box
-        return box
-    }
-
-    private fun armZapCard(ch: LiveChannel) {
-        zapWaiting = true
-        val v = zapCardView()
-        v.findViewById<android.widget.ImageView>(R.id.zapLogo).load(ch.logo.ifEmpty { null }) { crossfade(false); error(R.drawable.ic_tv) }
-        v.findViewById<TextView>(R.id.zapName).text = ch.name
-        v.findViewById<TextView>(R.id.zapState).text = "Connecting…"
-        v.findViewById<TextView>(R.id.zapState).setTextColor(0xB3FFFFFF.toInt())
-        root.removeCallbacks(zapMonitor)
+    private fun armZap(ch: LiveChannel) {
+        zapWaiting = true; zapSeen = false
+        curtain.begin(ch.logo, ch.name, withName = infoBar.visibility != View.VISIBLE)
+        root.removeCallbacks(zapMonitor); root.removeCallbacks(zapFirstLook)
         val now = System.currentTimeMillis()
         zapArmedAt = now; zapLastMove = now; zapStreak = 0; zapRetryAt = now; zapLastFrames = -1L
         // the counter of the decoder that is about to play is read once the switch has gone through
-        root.postDelayed({ if (zapWaiting) { zapLastFrames = PlayerHub.renderedFrames(); root.postDelayed(zapMonitor, 500) } }, 300)
+        root.postDelayed(zapFirstLook, 300)
     }
+    private val zapFirstLook = Runnable { if (zapWaiting) { zapLastFrames = PlayerHub.renderedFrames(); root.postDelayed(zapMonitor, 500) } }
 
-    private fun hideZapCard() {
-        zapWaiting = false
-        root.removeCallbacks(zapMonitor)
-        zapCard?.show(false)
-    }
+    private fun endZap() { zapWaiting = false; root.removeCallbacks(zapMonitor); root.removeCallbacks(zapFirstLook) }
 
     private fun renderStatus(s: PStatus) {
         if (s.state == PStatus.ENDED) { if (tsStart > 0) goLive(); return }
         // a channel that never showed a picture since you switched to it and fails: say so at once
         if (zapWaiting && (s.state == PStatus.ERROR || s.state == PStatus.RECONNECTING)) {
-            zapCardView().show(true)
-            zapCard?.findViewById<TextView>(R.id.zapState)?.apply { text = "Channel not available right now · trying again"; setTextColor(0xFFFF8A80.toInt()) }
+            curtain.state("Channel not available right now · trying again", 0xFFFF8A80.toInt())
+            curtain.full()
         }
         val offline = (s.state == PStatus.ERROR || (s.state == PStatus.RECONNECTING && (s.attempt >= 3 || (zapWaiting && s.attempt >= 2)))) && (mode == FULL || mode == OVERLAY) && playing != null
         setOffline(offline, s)
@@ -568,8 +564,8 @@ class LiveActivity : BaseActivity() {
         when (s.state) {
             PStatus.RECONNECTING -> { statusBox.show(true); statusText.show(true); statusText.text = "Reconnecting…" }
             PStatus.ERROR -> { statusBox.show(true); statusText.show(true); statusText.text = s.message }
-            // while a channel starts: only a tiny spinner in the corner, the last picture stays on screen
-            PStatus.LOADING -> { statusBox.show(mode == FULL || mode == OVERLAY); statusText.show(false) }
+            // while a channel starts the curtain says it all; the tiny spinner in the corner is for a pause later on
+            PStatus.LOADING -> { statusBox.show((mode == FULL || mode == OVERLAY) && !(zapWaiting && !zapSeen)); statusText.show(false) }
             else -> statusBox.show(false)
         }
     }
@@ -914,7 +910,11 @@ class LiveActivity : BaseActivity() {
         stopTimeshiftUi()
         // a different channel: the last picture stays only for a moment (a normal zap), then the channel's own card
         // (only when a different stream really starts: opening Live TV on the channel already playing is not a switch)
-        if (playing?.streamId != ch.streamId && PlayerHub.current?.mediaId != Repo.liveUrl(pl, ch)) armZapCard(ch)
+        // – unless its stream only starts here (Home had no picture of it yet, or the box opens it again on this screen)
+        val sameStream = PlayerHub.current?.mediaId == Repo.liveUrl(pl, ch)
+        val noPicture = (startsOver || PlayerHub.noPictureYet) && !firstFrameSeen
+        startsOver = false; PlayerHub.noPictureYet = false
+        if (if (sameStream) noPicture else playing?.streamId != ch.streamId) armZap(ch)
         playing = ch
         zapTarget = null
         playCat = context
