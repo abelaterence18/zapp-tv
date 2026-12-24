@@ -46,7 +46,7 @@ final class SteadyVideoRenderer extends MediaCodecVideoRenderer {
         return f;
     }
 
-    @Override protected void onOutputFormatChanged(Format format, @Nullable MediaFormat mf) throws androidx.media3.exoplayer.ExoPlaybackException {
+    @Override protected void onOutputFormatChanged(Format format, @Nullable MediaFormat mf) {
         try { outTransfer = mf != null && mf.containsKey("color-transfer") ? mf.getInteger("color-transfer") : 0; } catch (RuntimeException e) { outTransfer = 0; }
         super.onOutputFormatChanged(format, mf);
     }
