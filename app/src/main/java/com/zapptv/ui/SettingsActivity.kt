@@ -373,6 +373,7 @@ class SettingsActivity : BaseActivity() {
             SItem("Video Decoder", { if (Prefs.softwareDecoder) "Software" else "Hardware" }, { "Hardware is fastest. Software only if a channel shows no picture." }) {
                 Dialogs.choose(this, "Video decoder", listOf("Hardware (fastest, recommended)", "Software (compatibility)"), if (Prefs.softwareDecoder) 1 else 0) { Prefs.softwareDecoder = it == 1; PlayerHub.rebuild(); refresh() }
             },
+            toggle("Steady Screen", "The TV keeps one picture mode, so the screen does not go black for a second between channels. HDR channels are shown in normal colours. Android 12 or newer.", { Prefs.steadyScreen }, { Prefs.steadyScreen = it }) { PlayerHub.rebuild() },
             toggle("Match Frame Rate", "The TV switches to each channel's frame rate. Turn on if 50 fps channels look jerky – the screen blanks a moment on a switch.", { Prefs.matchFrameRate }, { Prefs.matchFrameRate = it }),
             toggle("Tunneled Playback", "Only for boxes that support it. Turn off if the picture or sound misbehaves.", { Prefs.tunneling }, { Prefs.tunneling = it }) { PlayerHub.rebuild() },
             SItem("Aspect Ratio", { listOf("Fit", "Stretch", "Zoom")[Prefs.aspectMode] }, { "How the picture fills the screen." }) { Dialogs.choose(this, "Aspect ratio", listOf("Fit", "Stretch", "Zoom"), Prefs.aspectMode) { Prefs.aspectMode = it; refresh() } },
@@ -526,6 +527,7 @@ class SettingsActivity : BaseActivity() {
                     .setMessage(crash + (if (u.isNotEmpty()) "\n\n— Last update —\n$u" else "") +
                         "\n\n— Zapp Cloud Guide —\n" + com.zapptv.epg.CloudGuide.statusLine(this) +
                         "\n\n— Channel start —\n" + com.zapptv.player.ZapStats.line() +
+                        "\n\n— Picture —\n" + pictureLine() +
                         "\n\n— Sound —\n" + soundLine())
                     .setPositiveButton("Close", null)
                 if (f.exists()) b.setNegativeButton("Clear") { _, _ -> f.delete(); refresh() }
@@ -674,6 +676,15 @@ class SettingsActivity : BaseActivity() {
     }
 
     /** whether the FFmpeg sound safety net is loaded on this box */
+    /** the last picture, and what the box sends to the TV */
+    private fun pictureLine(): String {
+        val tv = try {
+            @Suppress("DEPRECATION") val d = windowManager.defaultDisplay
+            if (android.os.Build.VERSION.SDK_INT >= 23) d.mode.let { "TV ${it.physicalWidth}×${it.physicalHeight} at ${Math.round(it.refreshRate)} Hz" } else ""
+        } catch (_: Throwable) { "" }
+        return PlayerHub.pictureInfo.ifEmpty { "No channel played yet" } + "\n" + tv + "  ·  Steady Screen " + (if (Prefs.steadyScreen) "on" else "off") + "  ·  Android ${android.os.Build.VERSION.RELEASE}"
+    }
+
     private fun soundLine(): String = try {
         if (androidx.media3.decoder.ffmpeg.FfmpegLibrary.isAvailable())
             "Dolby / DTS safety net ready (FFmpeg ${androidx.media3.decoder.ffmpeg.FfmpegLibrary.getVersion() ?: ""})".replace(" )", ")")

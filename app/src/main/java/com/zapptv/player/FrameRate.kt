@@ -15,7 +15,7 @@ object FrameRate {
     private var appliedFor = 0
 
     fun apply(a: Activity, fps: Int) {
-        if (!Prefs.matchFrameRate || fps <= 0 || Build.VERSION.SDK_INT < 23) return
+        if (!Prefs.matchFrameRate || Prefs.steadyScreen || fps <= 0 || Build.VERSION.SDK_INT < 23) return
         if (fps == appliedFor) return
         val win = a.window ?: return
         val d: Display = try { if (Build.VERSION.SDK_INT >= 30) a.display ?: return else @Suppress("DEPRECATION") a.windowManager.defaultDisplay } catch (_: Throwable) { return }

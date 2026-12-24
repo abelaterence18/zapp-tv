@@ -6,7 +6,6 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.Renderer
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
-import androidx.media3.exoplayer.video.MediaCodecVideoRenderer
 import androidx.media3.exoplayer.video.VideoRendererEventListener
 
 /**
@@ -14,17 +13,16 @@ import androidx.media3.exoplayer.video.VideoRendererEventListener
  * or show a still picture when the picture moves from one screen to another (Live TV ↔ Home).
  * Instead of handing the running decoder a new screen, the decoder is closed and opened again
  * for the new screen – a fraction of a second slower, but these drivers never lock up.
+ * steady: see SteadyVideoRenderer. Boxes that need neither keep the player's own standard renderer.
  */
 @UnstableApi
-class SafeRenderersFactory(ctx: Context) : DefaultRenderersFactory(ctx) {
+class SafeRenderersFactory(ctx: Context, private val safe: Boolean, private val steady: Boolean) : DefaultRenderersFactory(ctx) {
     override fun buildVideoRenderers(
         context: Context, extensionRendererMode: Int, mediaCodecSelector: MediaCodecSelector,
         enableDecoderFallback: Boolean, eventHandler: Handler, eventListener: VideoRendererEventListener,
         allowedVideoJoiningTimeMs: Long, out: ArrayList<Renderer>
     ) {
-        out.add(object : MediaCodecVideoRenderer(context, mediaCodecSelector, allowedVideoJoiningTimeMs,
-            enableDecoderFallback, eventHandler, eventListener, MAX_DROPPED_VIDEO_FRAME_COUNT_TO_NOTIFY) {
-            override fun codecNeedsSetOutputSurfaceWorkaround(name: String): Boolean = true
-        })
+        out.add(SteadyVideoRenderer(context, mediaCodecSelector, allowedVideoJoiningTimeMs,
+            enableDecoderFallback, eventHandler, eventListener, MAX_DROPPED_VIDEO_FRAME_COUNT_TO_NOTIFY, safe, steady))
     }
 }

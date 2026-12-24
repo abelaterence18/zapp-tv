@@ -72,6 +72,8 @@ object Prefs {
     var softwareDecoder: Boolean get() = b("swDecoder", false); set(v) = sp.edit().putBoolean("swDecoder", v).apply()
     var tunneling: Boolean get() = b("tunneling", false); set(v) = sp.edit().putBoolean("tunneling", v).apply()
     /** switch the TV output to the stream's frame rate (25/50 fps channels without judder) */
+    /** the TV keeps one picture mode: HDR in normal colours, no frame rate switching (no black second between channels) */
+    var steadyScreen: Boolean get() = b("steadyScreen", false); set(v) = sp.edit().putBoolean("steadyScreen", v).apply()
     var matchFrameRate: Boolean get() = b("matchFps", false); set(v) = sp.edit().putBoolean("matchFps", v).apply()
     var limit1080: Boolean get() = b("limit1080", true); set(v) = sp.edit().putBoolean("limit1080", v).apply()
     var aspectMode: Int get() = i("aspect", 0); set(v) = sp.edit().putInt("aspect", v).apply()
