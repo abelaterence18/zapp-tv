@@ -35,8 +35,9 @@ class CenterLayoutManager(ctx: Context, private val steady: Boolean = false) : L
         when {
             // never scroll in the middle of a layout pass (RecyclerView restoring focus): do it right after
             parent.isComputingLayout -> parent.post { parent.scrollBy(0, child.top - alignedTop(parent.height - parent.paddingTop - parent.paddingBottom, child.height) - parent.paddingTop) }
-            immediate || now < snapUntil -> { stopGlide(); parent.scrollBy(0, dy) }
-            steady && (gliding || now - lastMove < 220) -> glide(parent, child)
+            immediate || now < snapUntil -> parent.scrollBy(0, dy)
+            // pressed quickly: the highlight stays in its place and the names change under it, always whole rows
+            steady && now - lastMove < 220 -> { parent.stopScroll(); parent.scrollBy(0, child.top - alignedTop(parent.height - parent.paddingTop - parent.paddingBottom, child.height) - parent.paddingTop) }
             // key held down / pressed quickly: one continuous glide at even speed, each step blending into the next
             // (a new smooth scroll starts from where the running one is, so the motion never stops or jumps)
             now - lastMove < 220 -> {
@@ -49,81 +50,78 @@ class CenterLayoutManager(ctx: Context, private val steady: Boolean = false) : L
         return true
     }
 
-    // ---- folder and channel lists, key held down: boxes hand over a held key in bursts (two steps at once, then a pause of a tenth of
-    // a second). Moving step by step copies that rhythm and looks jerky. Here the list follows the selected row at a speed
-    // that only changes gradually, worked out anew for every picture on screen, so bursts and pauses even out.
-    private var gliding = false
-    private var goal: View? = null
+    // ---- UP / DOWN held in the folder and channel lists. Boxes hand over a held key in bursts (two steps at once, then a
+    // pause), so the list keeps its own even beat instead: the highlight stays in its place, the names change under it in
+    // whole rows and are always sharp. Slow at first, faster after 2 s, fastest after 4 s.
     private var list: RecyclerView? = null
-    private var speed = 0f          // pixels per second
-    private var carry = 0f
-    private var frameAt = 0L
-    private val frame = android.view.Choreographer.FrameCallback { t -> onGlideFrame(t) }
+    private var dir = 0
+    private var downAt = 0L         // when the key went down
+    private var heardAt = 0L        // the box's last word that it is still held
+    private var beatAt = 0L
+    private val beat = android.view.Choreographer.FrameCallback { t -> onBeat(t) }
 
-    private fun glide(parent: RecyclerView, child: View) {
-        goal = child; list = parent
-        if (gliding) return
-        parent.stopScroll()
-        gliding = true; speed = 0f; carry = 0f; frameAt = 0L
-        android.view.Choreographer.getInstance().postFrameCallback(frame)
+    /** true while the list runs by itself under a held key */
+    val holding: Boolean get() = dir != 0
+    /** the key was let go: the highlight has come to rest */
+    var onRest: (() -> Unit)? = null
+
+    /** every key of a row comes by here first; true = the list takes care of it */
+    fun held(e: android.view.KeyEvent): Boolean {
+        val d = when (e.keyCode) { android.view.KeyEvent.KEYCODE_DPAD_DOWN -> 1; android.view.KeyEvent.KEYCODE_DPAD_UP -> -1; else -> 0 }
+        if (!steady || d == 0 || e.action != android.view.KeyEvent.ACTION_DOWN || e.repeatCount == 0) { rest(); return false }
+        heardAt = android.os.SystemClock.uptimeMillis(); downAt = e.downTime
+        if (dir == 0) { list?.stopScroll(); beatAt = 0L; android.view.Choreographer.getInstance().postFrameCallback(beat) }
+        dir = d
+        return true
     }
 
-    /** before a step of 3 rows: the list catches up just enough for the whole step to fit on screen (full speed) */
-    fun makeRoom(down: Boolean) {
-        val rv = list ?: return
-        val row = rv.focusedChild ?: return
-        if (!gliding || rv.isComputingLayout || row.height <= 0) return
-        val high = rv.height - rv.paddingTop - rv.paddingBottom
-        val slot = alignedTop(high, row.height)
-        val away = row.top - slot - rv.paddingTop
-        // rows there are beside the selected row's place, less the 3 of the step
-        val keep = ((if (down) high / row.height - 1 - slot / row.height else slot / row.height) - 3).coerceAtLeast(0) * row.height
-        if (down && away > keep) rv.scrollBy(0, away - keep) else if (!down && away < -keep) rv.scrollBy(0, away + keep)
+    private fun rest() {
+        if (dir == 0) return
+        dir = 0
+        android.view.Choreographer.getInstance().removeFrameCallback(beat)
+        onRest?.invoke()
     }
 
-    private fun stopGlide() {
-        if (!gliding) return
-        gliding = false; goal = null; list = null
-        android.view.Choreographer.getInstance().removeFrameCallback(frame)
+    private fun onBeat(t: Long) {
+        val rv = list
+        val now = android.os.SystemClock.uptimeMillis()
+        // let go (also when the box forgets to say so), or the highlight went somewhere else
+        if (dir == 0 || rv == null || !rv.isAttachedToWindow || now - heardAt > 300 || rv.focusedChild == null) return rest()
+        android.view.Choreographer.getInstance().postFrameCallback(beat)
+        val time = now - downAt
+        val lite = com.zapptv.core.Prefs.liteMode
+        // low-end boxes: fewer, bigger steps
+        val every = if (time <= 2000 || lite) 50 else 33
+        val rows = when { time > 4000 -> if (lite) 6 else 4; time > 2000 -> if (lite) 3 else 2; else -> 1 }
+        if (beatAt != 0L && (t - beatAt) / 1_000_000 < every - 8) return
+        beatAt = t
+        var left = rows
+        while (left > 0) { val n = step(rv, left); if (n == 0) break; left -= n }
     }
 
-    private fun onGlideFrame(t: Long) {
-        val rv = list ?: return stopGlide()
-        // always measured from where the selected row really is, so the end position is exact
-        val row = rv.focusedChild ?: goal ?: return stopGlide()
-        if (!rv.isAttachedToWindow || row.parent !== rv || row.height <= 0) return stopGlide()
-        if (rv.isComputingLayout) { android.view.Choreographer.getInstance().postFrameCallback(frame); return }
-        val dt = if (frameAt == 0L) 1f / 60 else ((t - frameAt) / 1e9f).coerceIn(0.001f, 0.05f)
-        frameAt = t
+    /** moves up to [want] rows at once and says how many (0 = the end of the list) */
+    private fun step(rv: RecyclerView, want: Int): Int {
+        if (rv.isComputingLayout) return 0
+        val row = rv.focusedChild ?: return 0
+        val from = rv.getChildAdapterPosition(row)
+        if (from == RecyclerView.NO_POSITION || row.height <= 0) return 0
         val slot = alignedTop(rv.height - rv.paddingTop - rv.paddingBottom, row.height)
-        val away = (row.top - slot - rv.paddingTop).toFloat()
-        if (away == 0f) return stopGlide()
-        // the selected row never gets out of view: what is too far away is made up at once
-        val beside = if (away > 0) (rv.height - rv.paddingTop - rv.paddingBottom) / row.height - 1 - slot / row.height else slot / row.height
-        val most = (beside.coerceIn(1, 5) * row.height).toFloat()
-        val rest = away.coerceIn(-most, most)
-        // a spring without any overshoot
-        val time = if (kotlin.math.abs(away) > 4 * row.height) 0.08f else 0.11f
-        val w = 2f / time; val x = w * dt
-        val e = 1f / (1f + x + 0.48f * x * x + 0.235f * x * x * x)
-        val k = (speed + w * rest) * dt
-        speed = (speed - w * k) * e
-        carry += away - (rest + k) * e
-        var px = carry.toInt()
-        if (kotlin.math.abs(rest) < 2f) px = away.toInt()
-        // never past the goal
-        px = if (away > 0) px.coerceIn(0, away.toInt()) else px.coerceIn(away.toInt(), 0)
-        if (px != 0) {
-            carry -= px
-            val before = row.top
-            rv.scrollBy(0, px)
-            if (row.top == before) return stopGlide()       // the list's own end
-        }
-        android.view.Choreographer.getInstance().postFrameCallback(frame)
+        // the row that has the highlight must stay on screen until the next one has it
+        val n = minOf(want, (slot / row.height).coerceAtLeast(1))
+        val to = (from + dir * n).coerceIn(0, maxOf(0, (rv.adapter?.itemCount ?: 0) - 1))
+        if (to == from) return 0
+        val away = row.top + (to - from) * row.height - slot - rv.paddingTop
+        if (away * dir > 0) rv.scrollBy(0, away)
+        val next = rv.findViewHolderForAdapterPosition(to)?.itemView ?: return 0
+        snapUntil = maxOf(snapUntil, System.currentTimeMillis() + 60)
+        next.requestFocus()
+        return kotlin.math.abs(to - from)
     }
+
+    override fun onAttachedToWindow(view: RecyclerView) { super.onAttachedToWindow(view); list = view }
 
     override fun onDetachedFromWindow(view: RecyclerView, recycler: RecyclerView.Recycler) {
-        stopGlide()
+        rest(); list = null
         super.onDetachedFromWindow(view, recycler)
     }
 }

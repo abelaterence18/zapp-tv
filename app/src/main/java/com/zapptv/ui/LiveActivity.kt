@@ -176,7 +176,10 @@ class LiveActivity : BaseActivity() {
             chView.post { chView.getChildAt(0)?.requestFocus() }; true
         }
         catsView.setItemViewCacheSize(20); catsView.setHasFixedSize(true)
-        chView.layoutManager = CenterLayoutManager(this, steady = true)
+        chView.layoutManager = CenterLayoutManager(this, steady = true).apply {
+            // the programme panel is filled in where you stop, not for every channel that flies past
+            onRest = { if (mode == BROWSE) (chView.focusedChild?.getTag(R.id.name) as? LiveChannel)?.let { updateEpgPanel(it) } }
+        }
         // a row whose channel finishes loading is repainted in place (no swap that would drop the selection)
         (chView.itemAnimator as? androidx.recyclerview.widget.SimpleItemAnimator)?.supportsChangeAnimations = false
         // the list changes height when the menu's header appears / the mode changes: the selected channel (and the
@@ -1862,8 +1865,7 @@ class LiveActivity : BaseActivity() {
                 }
             }
             h.itemView.setOnKeyListener { _, k, e ->
-                val fast = holdStep(e, k)
-                if (fast != 0) { jumpTo(catsView, (h.bindingAdapterPosition + fast).coerceIn(0, maxOf(0, cats.size - 1))); true }
+                if ((catsView.layoutManager as CenterLayoutManager).held(e)) true
                 else if (e.action == KeyEvent.ACTION_DOWN && k == KeyEvent.KEYCODE_DPAD_UP && h.bindingAdapterPosition == 0 && mode == BROWSE) {
                     findViewById<View>(R.id.liveSearchBtn).requestFocus(); true
                 } else if (e.action == KeyEvent.ACTION_DOWN && k == KeyEvent.KEYCODE_DPAD_RIGHT) {
@@ -1874,29 +1876,6 @@ class LiveActivity : BaseActivity() {
                 } else false
             }
         }
-    }
-
-    /** Holding UP / DOWN: after 2 s the list moves 3 rows per step, after 4 s 8 rows – to reach the bottom folders quickly. */
-    private fun holdStep(e: KeyEvent, k: Int): Int {
-        if (e.action != KeyEvent.ACTION_DOWN || e.repeatCount == 0) return 0
-        val dir = when (k) { KeyEvent.KEYCODE_DPAD_DOWN -> 1; KeyEvent.KEYCODE_DPAD_UP -> -1; else -> return 0 }
-        val held = e.eventTime - e.downTime
-        return when { held > 4000 -> 8 * dir; held > 2000 -> 3 * dir; else -> 0 }
-    }
-
-    /** Moves the highlight several rows at once, but never past the rows already on screen,
-     *  so the selected row is never thrown away while you hold the button. */
-    private fun jumpTo(rv: RecyclerView, target: Int) {
-        val lm = rv.layoutManager as LinearLayoutManager
-        val cur = rv.focusedChild ?: return
-        val from = rv.getChildAdapterPosition(cur)
-        if (from == RecyclerView.NO_POSITION) return
-        (lm as? CenterLayoutManager)?.makeRoom(target > from)
-        val to = if (target > from) minOf(target, lm.findLastVisibleItemPosition()) else maxOf(target, lm.findFirstVisibleItemPosition())
-        if (to == RecyclerView.NO_POSITION || to == from) return
-        // 3 rows per step still glide; only the very fast steps (8 rows) jump
-        if (kotlin.math.abs(target - from) > 3) (lm as? CenterLayoutManager)?.snapUntil = System.currentTimeMillis() + 250
-        rv.findViewHolderForAdapterPosition(to)?.itemView?.requestFocus()
     }
 
     private fun firstVisible(): Int = (chView.layoutManager as LinearLayoutManager).findFirstVisibleItemPosition().coerceAtLeast(0)
@@ -1924,15 +1903,14 @@ class LiveActivity : BaseActivity() {
                 }
             }
             vh.itemView.setOnFocusChangeListener { _, has ->
-                if (has) (vh.itemView.getTag(R.id.name) as? LiveChannel)?.let { if (mode == BROWSE) updateEpgPanel(it) }
+                if (has) (vh.itemView.getTag(R.id.name) as? LiveChannel)?.let { if (mode == BROWSE && !(chView.layoutManager as CenterLayoutManager).holding) updateEpgPanel(it) }
             }
             vh.itemView.setOnLongClickListener { (vh.itemView.getTag(R.id.name) as? LiveChannel)?.let { favCard(it) }; true }
             vh.itemView.setOnKeyListener { _, k, e ->
+                if ((chView.layoutManager as CenterLayoutManager).held(e)) return@setOnKeyListener true
                 if (e.action != KeyEvent.ACTION_DOWN) return@setOnKeyListener false
                 val pos = vh.bindingAdapterPosition
-                val fast = holdStep(e, k)
                 when {
-                    fast != 0 -> { jumpTo(chView, (pos + fast).coerceIn(0, maxOf(0, (chView.adapter?.itemCount ?: 1) - 1))); true }
                     k == KeyEvent.KEYCODE_DPAD_LEFT && !searching -> { focusCurrentFolder(); true }
                     k == KeyEvent.KEYCODE_DPAD_UP && pos == 0 -> { if (mode == BROWSE && !searching) findViewById<View>(R.id.liveSearchBtn).requestFocus(); true }
                     k == KeyEvent.KEYCODE_DPAD_DOWN && pos == chAdapter.itemCount - 1 -> true

@@ -133,7 +133,8 @@ class CatListAdapter(
             if (has && c.catId != selected && System.currentTimeMillis() > suppressUntil) onFocusSelect?.invoke(c)
         }
         h.itemView.setOnKeyListener { _, k, e ->
-            if (e.action == KeyEvent.ACTION_DOWN && k == KeyEvent.KEYCODE_DPAD_RIGHT && onRight != null) { onRight.invoke(); true } else false
+            if (((h.itemView.parent as? RecyclerView)?.layoutManager as? CenterLayoutManager)?.held(e) == true) true
+            else if (e.action == KeyEvent.ACTION_DOWN && k == KeyEvent.KEYCODE_DPAD_RIGHT && onRight != null) { onRight.invoke(); true } else false
         }
     }
 }
