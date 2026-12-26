@@ -112,7 +112,7 @@ class LiveActivity : BaseActivity() {
         statusBox = findViewById(R.id.statusBox)
         statusText = findViewById(R.id.statusText)
 
-        catsView.layoutManager = CenterLayoutManager(this)
+        catsView.layoutManager = CenterLayoutManager(this, steady = true)
         catsView.adapter = catAdapter
         // the "selected folder" marker is hidden while you move through the folders (the focus shows where you are)
         window.decorView.viewTreeObserver.addOnGlobalFocusChangeListener { _, now ->
@@ -1891,9 +1891,11 @@ class LiveActivity : BaseActivity() {
         val cur = rv.focusedChild ?: return
         val from = rv.getChildAdapterPosition(cur)
         if (from == RecyclerView.NO_POSITION) return
+        if (rv === catsView) (lm as? CenterLayoutManager)?.makeRoom()
         val to = if (target > from) minOf(target, lm.findLastVisibleItemPosition()) else maxOf(target, lm.findFirstVisibleItemPosition())
         if (to == RecyclerView.NO_POSITION || to == from) return
-        (lm as? CenterLayoutManager)?.snapUntil = System.currentTimeMillis() + 250
+        // folders: 3 rows per step still glide; only the very fast steps (8 rows) jump
+        if (rv !== catsView || kotlin.math.abs(target - from) > 3) (lm as? CenterLayoutManager)?.snapUntil = System.currentTimeMillis() + 250
         rv.findViewHolderForAdapterPosition(to)?.itemView?.requestFocus()
     }
 
