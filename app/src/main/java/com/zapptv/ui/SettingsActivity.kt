@@ -681,7 +681,8 @@ class SettingsActivity : BaseActivity() {
             @Suppress("DEPRECATION") val d = windowManager.defaultDisplay
             if (android.os.Build.VERSION.SDK_INT >= 23) d.mode.let { "TV ${it.physicalWidth}×${it.physicalHeight} at ${Math.round(it.refreshRate)} Hz" } else ""
         } catch (_: Throwable) { "" }
-        return PlayerHub.pictureInfo.ifEmpty { "No channel played yet" } + "\n" + tv + "  ·  Android ${android.os.Build.VERSION.RELEASE}"
+        return PlayerHub.pictureInfo.ifEmpty { "No channel played yet" } + "\n" + tv + "  ·  Android ${android.os.Build.VERSION.RELEASE}" +
+            (if (PlayerHub.pictureTaken + PlayerHub.surfaceRenewed > 0) "\nPicture brought back: ${PlayerHub.pictureTaken} × taken, ${PlayerHub.surfaceRenewed} × new surface" else "")
     }
 
     private fun soundLine(): String = try {

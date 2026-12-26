@@ -94,8 +94,10 @@ class GuideTopUpWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker
         return try {
             // a job that was overdue starts together with the app: let the screen come up first, then decide
             kotlinx.coroutines.delay(8000)
-            if (!com.zapptv.sync.Updates.running && GuideTopUp.wanted())
+            if (!com.zapptv.sync.Updates.running && GuideTopUp.wanted()) {
+                Prefs.setSig(0, "why", "morning guide (06:45)")
                 com.zapptv.sync.Updates.run(applicationContext, 0L, true, follow = true)
+            }
             Result.success()
         } catch (e: Exception) {
             if (e is kotlinx.coroutines.CancellationException) throw e

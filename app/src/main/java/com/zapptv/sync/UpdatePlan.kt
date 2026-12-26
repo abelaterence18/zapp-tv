@@ -133,7 +133,7 @@ object UpdatePlan {
             val rep = buildString {
                 append("Total ").append(EpgImporter.secs(work))
                 if (asleep > 60_000) append(" (box asleep ").append(EpgImporter.secs(asleep)).append(", not counted)")
-                if (why.isNotEmpty()) append(" • Started on opening: ").append(why)
+                if (why.isNotEmpty()) append(" • Started by: ").append(why)
                 if (list.isNotEmpty()) append(" • Playlists ").append(EpgImporter.secs(tPl)).append(com.zapptv.data.Importer.report())
                 if (guide && EpgImporter.report.isNotEmpty()) append("\n").append(EpgImporter.report)
             }

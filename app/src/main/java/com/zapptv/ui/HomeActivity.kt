@@ -45,7 +45,7 @@ class HomeActivity : BaseActivity() {
     /** watches the card's picture: the moment it is heavy or stutters, it moves to the box's own video layer (fluid) */
     private val previewGuard = object : Runnable {
         override fun run() {
-            if (!lite && !surfacePreview && PlayerHub.current != null && (PlayerHub.heavyVideo || PlayerHub.struggling())) {
+            if (!leaving && !lite && !surfacePreview && PlayerHub.current != null && (PlayerHub.heavyVideo || PlayerHub.struggling())) {
                 // 4K: opened again on the new layer (behind the dimmed last picture); its running decoder would stand still there
                 val again = PlayerHub.ultraHd
                 val last = if (again) dimmedPicture() else null
@@ -175,10 +175,12 @@ class HomeActivity : BaseActivity() {
             // Everything that is owed is done in ONE update. (A stopped guide was finished first and the missed playlist update
             // came at the next opening, so Zapp seemed to update all over again.)
             if (Scheduler.isDue()) { Prefs.setSig(0, "why", "missed set time"); com.zapptv.sync.Updates.run(ctx, com.zapptv.sync.UpdatePlan.ALL, Prefs.updateEpgToo || Prefs.resumeEpg || noGuide, follow = true) }
-            else if (stopped) { Prefs.setSig(0, "why", "continued a stopped update"); com.zapptv.sync.Updates.resume(ctx) }
+            // updates at set times: a guide or playlist update that was cut short waits for the set time (every step it saved is
+            // complete). Opening Zapp only makes up for a set time that was missed, or a guide that is really running out
+            else if (stopped && Scheduler.times().isEmpty()) { Prefs.setSig(0, "why", "continued a stopped update"); com.zapptv.sync.Updates.resume(ctx) }
             else if (noGuide) { Prefs.setSig(0, "why", "no guide stored"); com.zapptv.sync.Updates.run(ctx, 0L, true, follow = true) }
             else if (Prefs.updateEpgToo && (Prefs.epgLastUpdated == 0L ||
-                    (if (Scheduler.times().isNotEmpty()) Prefs.epgLastUpdated < Scheduler.lastAt() else System.currentTimeMillis() - Prefs.epgLastUpdated > Scheduler.intervalMs()))) {
+                    (if (Scheduler.times().isNotEmpty()) System.currentTimeMillis() - Prefs.epgLastUpdated > 36 * 3600_000L else System.currentTimeMillis() - Prefs.epgLastUpdated > Scheduler.intervalMs()))) {
                 Prefs.setSig(0, "why", "missed guide update"); com.zapptv.sync.Updates.run(ctx, 0L, true, follow = true)
             }
             Football.refreshRights()
@@ -227,6 +229,7 @@ class HomeActivity : BaseActivity() {
 
     override fun onResume() {
         super.onResume()
+        leaving = false
         loadInfo()
         findViewById<View>(R.id.footballBtn).show(Prefs.showFootball)
         askAllowUpdates()
@@ -265,6 +268,9 @@ class HomeActivity : BaseActivity() {
 
     // ------------------------------------------------------------------ live preview inside the Live card
     private var launchingLive = false
+    /** another screen is opening on top: Home must not take the player's picture back from it any more */
+    private var leaving = false
+    override fun onPause() { super.onPause(); leaving = true }
     private var pendingAutoLive = false
     private var previewJob: kotlinx.coroutines.Job? = null
 
@@ -316,7 +322,7 @@ class HomeActivity : BaseActivity() {
         super.onStart()
         freshenCloudGuide()
         if (pendingAutoLive) return       // the app is reopening straight on the last channel
-        launchingLive = false
+        launchingLive = false; leaving = false
         // a heavy picture (4K, 50/60 fps) is shown through the box's own video layer, everything else on the rounded card
         surfacePreview = !lite && PlayerHub.current != null && PlayerHub.heavyVideo
         showPreviewView()
@@ -495,6 +501,9 @@ class HomeActivity : BaseActivity() {
             badge.show(true)
             if (Prefs.homePreview) {
                 icon.show(false)
+                // Live TV or a film was opened while this was still looking up the channel: the picture belongs to that screen
+                // (taking it back here left the full screen black with sound). Ends by itself once Home is out of view
+                while (leaving) kotlinx.coroutines.delay(150)
                 val url = Repo.liveUrl(p, ch)
                 val fresh = switched || PlayerHub.current == null
                 // a 4K or 50/60 fps channel starts on the box's own video layer, so it never has to move there while playing
@@ -515,6 +524,7 @@ class HomeActivity : BaseActivity() {
                     var tries = 0
                     while (tries++ < 40 && (pv.videoSurfaceView as? android.view.SurfaceView)?.let { it.width > 0 && it.holder.surface?.isValid == true } == false) kotlinx.coroutines.delay(30)
                 }
+                while (leaving) kotlinx.coroutines.delay(150)
                 if (!launchingLive) PlayerHub.playLive(url, ch.name, ch.logo)
             } else { icon.show(false); if (switched) findViewById<View>(R.id.homeCover).visibility = View.GONE }
             while (true) {

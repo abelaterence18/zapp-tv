@@ -284,6 +284,22 @@ object PlayerHub {
      * screen. Re-using the old one is what leaves some boxes with sound but a black picture once the channel returns.
      * (Live only – the movie player screen keeps its own listeners on the player.)
      */
+    /** the player's picture really goes to this view */
+    fun shownOn(view: androidx.media3.ui.PlayerView): Boolean = exo == null || (attached?.get() === view && view.player === exo)
+
+    /** times the full screen had to take its picture back / got a new video surface since Zapp started (Error Report) */
+    @Volatile var pictureTaken = 0
+    @Volatile var surfaceRenewed = 0
+        private set
+
+    /** a brand-new video surface and decoder for this screen – what leaving Live TV and coming back does, without leaving */
+    fun renewSurface(view: androidx.media3.ui.PlayerView) {
+        val sv = view.videoSurfaceView as? android.view.SurfaceView ?: run { attachFresh(view, fresh = true); return }
+        surfaceRenewed++
+        sv.visibility = android.view.View.GONE
+        handler.postDelayed({ sv.visibility = android.view.View.VISIBLE; if (attached?.get() === view && current != null) attachFresh(view, fresh = true) }, 80)
+    }
+
     private fun freshLive() {
         val old = exo ?: return
         val vol = old.volume
@@ -563,7 +579,8 @@ object PlayerHub {
                         // sound with a black full-screen picture: opened again on a new decoder, twice at most. Still black
                         // then: the copy cannot be trusted for this kind of picture and is never used for it again
                         if (++surfaceFixes > 2) { surfaceFixes = 0; Prefs.setSig(0, copyKey(), "x"); pixelCheckUntil = 0L; return@samplePicture }
-                        reopen(fresh = true)
+                        // the second time the video surface itself is made anew too
+                        if (surfaceFixes >= 2) renewSurface(v) else reopen(fresh = true)
                     } else if (blackFixes < 3) {
                         // 3 seconds of sound with a black picture: open the stream again on this screen (then on a new player)
                         blackFixes++

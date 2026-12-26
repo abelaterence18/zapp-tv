@@ -43,7 +43,7 @@ class TimerReceiver : BroadcastReceiver() {
         scope.launch {
             try {
                 if (topUp) {
-                    if (!com.zapptv.sync.Updates.running && GuideTopUp.wanted()) com.zapptv.sync.Updates.run(app, 0L, true, follow = true)
+                    if (!com.zapptv.sync.Updates.running && GuideTopUp.wanted()) { Prefs.setSig(0, "why", "morning guide (06:45)"); com.zapptv.sync.Updates.run(app, 0L, true, follow = true) }
                     return@launch
                 }
                 val list = Repo.db.playlists().all()

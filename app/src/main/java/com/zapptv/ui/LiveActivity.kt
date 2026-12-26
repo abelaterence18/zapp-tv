@@ -141,6 +141,10 @@ class LiveActivity : BaseActivity() {
             PlayerHub.player().addListener(l)
             iv.postDelayed({ PlayerHub.player().removeListener(l); hide.run() }, 4000)
         }
+        // sound without a picture: once a second, only a comparison (nothing is drawn or read back)
+        lifecycleScope.launch {
+            repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) { while (true) { delay(1000); keepPicture() } }
+        }
         // AI-SR sign (bottom right) while the box upscales a smaller picture
         lifecycleScope.launch {
             repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
@@ -489,6 +493,7 @@ class LiveActivity : BaseActivity() {
     private val curtain by lazy { ZapCurtain(playerView.overlayFrameLayout ?: root, Prefs.liteMode || !Prefs.animations) { dp(it) } }
     /** true from a switch until the new channel has played steadily for 3 s (or turned out to be radio) */
     private var zapWaiting = false
+    private var zapRetries = 0
     /** the new channel has shown a picture */
     private var zapSeen = false
     private var zapArmedAt = 0L
@@ -522,14 +527,15 @@ class LiveActivity : BaseActivity() {
             if (still > 5000 && now - zapRetryAt > 6000 && now - zapArmedAt > 4000) {
                 zapRetryAt = now
                 curtain.state("No picture · trying again", 0xFFFFCC80.toInt())
-                PlayerHub.reconnectFresh()
+                // a second time without a picture: a new video surface as well
+                if (++zapRetries >= 2 && playerView.isShown) PlayerHub.renewSurface(playerView) else PlayerHub.reconnectFresh()
             }
             root.postDelayed(this, 500)
         }
     }
 
     private fun armZap(ch: LiveChannel) {
-        zapWaiting = true; zapSeen = false
+        zapWaiting = true; zapSeen = false; zapRetries = 0
         curtain.begin(ch.name)
         root.removeCallbacks(zapMonitor); root.removeCallbacks(zapFirstLook)
         val now = System.currentTimeMillis()
@@ -896,6 +902,14 @@ class LiveActivity : BaseActivity() {
     }
 
     // ------------------------------------------------------------------ playback & zapping
+    /** the player must show its picture on this screen: if anything else took it, it is taken back */
+    private fun keepPicture() {
+        if (PlayerHub.current == null || PlayerHub.shownOn(playerView)) return
+        PlayerHub.pictureTaken++
+        PlayerHub.claim(this)
+        PlayerHub.attachFresh(playerView, fresh = true)
+    }
+
     private fun play(ch: LiveChannel, context: String) {
         stopTimeshiftUi()
         // a different channel: the last picture stays only for a moment (a normal zap), then the channel's own card
