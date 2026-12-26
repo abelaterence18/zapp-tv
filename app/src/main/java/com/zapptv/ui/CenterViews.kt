@@ -49,7 +49,7 @@ class CenterLayoutManager(ctx: Context, private val steady: Boolean = false) : L
         return true
     }
 
-    // ---- folder lists, key held down: boxes hand over a held key in bursts (two steps at once, then a pause of a tenth of
+    // ---- folder and channel lists, key held down: boxes hand over a held key in bursts (two steps at once, then a pause of a tenth of
     // a second). Moving step by step copies that rhythm and looks jerky. Here the list follows the selected row at a speed
     // that only changes gradually, worked out anew for every picture on screen, so bursts and pauses even out.
     private var gliding = false
@@ -68,14 +68,17 @@ class CenterLayoutManager(ctx: Context, private val steady: Boolean = false) : L
         android.view.Choreographer.getInstance().postFrameCallback(frame)
     }
 
-    /** before a step of several rows: the list catches up to 3 rows behind, so the whole step fits on screen (full speed) */
-    fun makeRoom() {
+    /** before a step of 3 rows: the list catches up just enough for the whole step to fit on screen (full speed) */
+    fun makeRoom(down: Boolean) {
         val rv = list ?: return
         val row = rv.focusedChild ?: return
         if (!gliding || rv.isComputingLayout || row.height <= 0) return
-        val away = row.top - alignedTop(rv.height - rv.paddingTop - rv.paddingBottom, row.height) - rv.paddingTop
-        val keep = 3 * row.height
-        if (away > keep) rv.scrollBy(0, away - keep) else if (away < -keep) rv.scrollBy(0, away + keep)
+        val high = rv.height - rv.paddingTop - rv.paddingBottom
+        val slot = alignedTop(high, row.height)
+        val away = row.top - slot - rv.paddingTop
+        // rows there are beside the selected row's place, less the 3 of the step
+        val keep = ((if (down) high / row.height - 1 - slot / row.height else slot / row.height) - 3).coerceAtLeast(0) * row.height
+        if (down && away > keep) rv.scrollBy(0, away - keep) else if (!down && away < -keep) rv.scrollBy(0, away + keep)
     }
 
     private fun stopGlide() {
@@ -96,7 +99,8 @@ class CenterLayoutManager(ctx: Context, private val steady: Boolean = false) : L
         val away = (row.top - slot - rv.paddingTop).toFloat()
         if (away == 0f) return stopGlide()
         // the selected row never gets out of view: what is too far away is made up at once
-        val most = (slot - row.height).coerceIn(row.height, 5 * row.height).toFloat()
+        val beside = if (away > 0) (rv.height - rv.paddingTop - rv.paddingBottom) / row.height - 1 - slot / row.height else slot / row.height
+        val most = (beside.coerceIn(1, 5) * row.height).toFloat()
         val rest = away.coerceIn(-most, most)
         // a spring without any overshoot
         val time = if (kotlin.math.abs(away) > 4 * row.height) 0.08f else 0.11f

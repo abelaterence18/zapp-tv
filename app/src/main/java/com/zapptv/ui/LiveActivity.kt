@@ -176,7 +176,7 @@ class LiveActivity : BaseActivity() {
             chView.post { chView.getChildAt(0)?.requestFocus() }; true
         }
         catsView.setItemViewCacheSize(20); catsView.setHasFixedSize(true)
-        chView.layoutManager = CenterLayoutManager(this)
+        chView.layoutManager = CenterLayoutManager(this, steady = true)
         // a row whose channel finishes loading is repainted in place (no swap that would drop the selection)
         (chView.itemAnimator as? androidx.recyclerview.widget.SimpleItemAnimator)?.supportsChangeAnimations = false
         // the list changes height when the menu's header appears / the mode changes: the selected channel (and the
@@ -1891,11 +1891,11 @@ class LiveActivity : BaseActivity() {
         val cur = rv.focusedChild ?: return
         val from = rv.getChildAdapterPosition(cur)
         if (from == RecyclerView.NO_POSITION) return
-        if (rv === catsView) (lm as? CenterLayoutManager)?.makeRoom()
+        (lm as? CenterLayoutManager)?.makeRoom(target > from)
         val to = if (target > from) minOf(target, lm.findLastVisibleItemPosition()) else maxOf(target, lm.findFirstVisibleItemPosition())
         if (to == RecyclerView.NO_POSITION || to == from) return
-        // folders: 3 rows per step still glide; only the very fast steps (8 rows) jump
-        if (rv !== catsView || kotlin.math.abs(target - from) > 3) (lm as? CenterLayoutManager)?.snapUntil = System.currentTimeMillis() + 250
+        // 3 rows per step still glide; only the very fast steps (8 rows) jump
+        if (kotlin.math.abs(target - from) > 3) (lm as? CenterLayoutManager)?.snapUntil = System.currentTimeMillis() + 250
         rv.findViewHolderForAdapterPosition(to)?.itemView?.requestFocus()
     }
 
