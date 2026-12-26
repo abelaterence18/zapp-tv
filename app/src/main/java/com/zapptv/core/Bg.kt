@@ -56,6 +56,26 @@ object Bg {
     val io = executor.asCoroutineDispatcher()
     /** Room writes (single serial lane is enough) */
     val dbWrites = Executors.newFixedThreadPool(1, factory("zapp-db"))
+    /**
+     * The app's database reads, beside the one lane for saves. (They used to share it: one save that had to wait for the
+     * background updater held up every screen behind it – even opening Zapp.) A read still comes after the saves asked for
+     * before it, so what you just watched or marked is always in the list; only a save that is held up is not waited for.
+     */
+    val dbReads: java.util.concurrent.Executor = object : java.util.concurrent.Executor {
+        private val pool = Executors.newFixedThreadPool(3) { r ->
+            Thread({ try { Process.setThreadPriority(4) } catch (_: Throwable) {}; r.run() }, "zapp-read-${n.incrementAndGet()}").apply { isDaemon = true }
+        }
+        @Volatile private var heldUp: java.util.concurrent.Future<*>? = null
+        override fun execute(r: Runnable) {
+            // booked at once, so it stands behind exactly the saves that were asked for before this read
+            val behind = if (heldUp?.isDone == false) null else dbWrites.submit {}
+            pool.execute {
+                if (behind != null && !behind.isDone && heldUp?.isDone != false)
+                    try { behind.get(400, java.util.concurrent.TimeUnit.MILLISECONDS) } catch (_: java.util.concurrent.TimeoutException) { heldUp = behind } catch (_: Exception) {}
+                r.run()
+            }
+        }
+    }
     /** the Cloud Guide save: one thread at normal priority for its whole run (a pool thread switches back to
      *  background priority after every saved step, and then gets only a sliver of the processor while Zapp is open) */
     val cloudLane = Executors.newFixedThreadPool(1) { r ->

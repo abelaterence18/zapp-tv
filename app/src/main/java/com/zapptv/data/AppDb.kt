@@ -102,6 +102,8 @@ abstract class AppDb : RoomDatabase() {
                 // the app and the background updater share this database: changes made by one appear at once in the other
                 .enableMultiInstanceInvalidation()
                 .setTransactionExecutor(com.zapptv.core.Bg.dbWrites)
+                // the updater keeps its single lane; in the app, screens never wait behind a save
+                .setQueryExecutor(if (com.zapptv.sync.SyncProc.isUpdater) com.zapptv.core.Bg.dbWrites else com.zapptv.core.Bg.dbReads)
                 // waits for the other process instead of failing while it opens the database
                 .openHelperFactory(PatientFactory())
                 .addMigrations(MIGRATION_1_3, MIGRATION_2_3)

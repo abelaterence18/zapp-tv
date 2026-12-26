@@ -527,7 +527,8 @@ class SettingsActivity : BaseActivity() {
                         "\n\n— Zapp Cloud Guide —\n" + com.zapptv.epg.CloudGuide.statusLine(this) +
                         "\n\n— Channel start —\n" + com.zapptv.player.ZapStats.line() +
                         "\n\n— Picture —\n" + pictureLine() +
-                        "\n\n— Sound —\n" + soundLine())
+                        "\n\n— Sound —\n" + soundLine() +
+                        SlowOpen.last(this).let { if (it.isNotEmpty()) "\n\n— Slow opening —\n$it" else "" })
                     .setPositiveButton("Close", null)
                 if (f.exists()) b.setNegativeButton("Clear") { _, _ -> f.delete(); refresh() }
                 b.show()
