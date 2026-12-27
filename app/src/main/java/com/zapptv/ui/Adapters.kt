@@ -64,8 +64,10 @@ class PosterAdapter<T : Any>(
             val it = if (pos != RecyclerView.NO_POSITION) getItem(pos) else null
             it != null && onLongPress?.invoke(it) == true
         }
-        vh.itemView.setOnKeyListener { _, k, e ->
-            if (e.action == KeyEvent.ACTION_DOWN && k == KeyEvent.KEYCODE_DPAD_LEFT && onLeftEdge != null) {
+        vh.itemView.setOnKeyListener { v, k, e ->
+            val rv = v.parent as? RecyclerView
+            if (rv != null && (rv.layoutManager as? PosterGridManager)?.move(rv, e) == true) true
+            else if (e.action == KeyEvent.ACTION_DOWN && k == KeyEvent.KEYCODE_DPAD_LEFT && onLeftEdge != null) {
                 val pos = vh.bindingAdapterPosition
                 if (pos >= 0 && pos % spanProvider() == 0) { onLeftEdge.invoke(); true } else false
             } else false

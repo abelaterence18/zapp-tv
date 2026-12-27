@@ -126,6 +126,46 @@ class CenterLayoutManager(ctx: Context, private val steady: Boolean = false) : L
     }
 }
 
+/**
+ * The poster pages of Movies and Series. UP / DOWN always go to the poster right above / below, and the page is there before
+ * the highlight moves. (Left to Android, a quick second press could take the highlighted poster off the page while it was
+ * still sliding, and the highlight ended up on the Search button.)
+ */
+class PosterGridManager(ctx: Context, span: Int) : androidx.recyclerview.widget.GridLayoutManager(ctx, span) {
+    private var movedAt = 0L
+
+    /** true = the key is dealt with */
+    fun move(rv: RecyclerView, e: android.view.KeyEvent): Boolean {
+        val d = when (e.keyCode) { android.view.KeyEvent.KEYCODE_DPAD_DOWN -> 1; android.view.KeyEvent.KEYCODE_DPAD_UP -> -1; else -> return false }
+        if (e.action != android.view.KeyEvent.ACTION_DOWN) return false
+        val row = rv.focusedChild ?: return false
+        val from = rv.getChildAdapterPosition(row)
+        val count = rv.adapter?.itemCount ?: 0
+        if (from == RecyclerView.NO_POSITION || count == 0 || rv.isComputingLayout) return true
+        val held = e.repeatCount > 0
+        // top row: a press goes up to the Search button as always, a held key stops here
+        if (d < 0 && from < spanCount) return held
+        if (d > 0 && from / spanCount >= (count - 1) / spanCount) return true
+        val now = android.os.SystemClock.uptimeMillis()
+        // held: an even pace the pictures can follow
+        if (held && now - movedAt < (if (com.zapptv.core.Prefs.liteMode) 140 else 95)) return true
+        val quick = held || now - movedAt < 350
+        movedAt = now
+        val to = minOf(from + d * spanCount, count - 1)
+        val next = rv.findViewHolderForAdapterPosition(to)?.itemView
+        // one calm press: the page slides as before
+        if (!quick && next != null) { next.requestFocus(); return true }
+        rv.stopScroll()
+        val m = row.layoutParams as android.view.ViewGroup.MarginLayoutParams
+        val top = row.top + d * (row.height + m.topMargin + m.bottomMargin)
+        val low = top + row.height - (rv.height - rv.paddingBottom)
+        val dy = if (top < rv.paddingTop) top - rv.paddingTop else if (low > 0) low else 0
+        if (dy != 0) rv.scrollBy(0, dy)
+        rv.findViewHolderForAdapterPosition(to)?.itemView?.requestFocus()
+        return true
+    }
+}
+
 /** Paints the four corners in [color] so a square video looks rounded (SurfaceView cannot be clipped cheaply). */
 class CornerMaskView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = null) : View(ctx, attrs) {
     var radius = 18f * ctx.resources.displayMetrics.density

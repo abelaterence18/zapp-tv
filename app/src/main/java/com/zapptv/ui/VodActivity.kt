@@ -163,6 +163,7 @@ class VodActivity : BaseActivity() {
         catsView.adapter = catAdapter
         window.decorView.viewTreeObserver.addOnGlobalFocusChangeListener { _, now ->
             catAdapter.focusInside = now != null && isInside(now, catsView)
+            keepPosters(now)
         }
         catsView.itemAnimator = null
         grid.itemAnimator = null
@@ -170,9 +171,29 @@ class VodActivity : BaseActivity() {
         grid.setItemViewCacheSize(18)
         grid.post {
             span = maxOf(4, (grid.width / dp(124)))
-            grid.layoutManager = GridLayoutManager(this, span)
+            grid.layoutManager = PosterGridManager(this, span)
             grid.adapter = if (kind == Kind.MOVIE) movieAdapter else seriesAdapter
             lifecycleScope.launch { load() }
+        }
+    }
+
+    /** the poster that has the highlight, -1 while it is anywhere else */
+    private var posterAt = -1
+
+    /** Search is only reached from the top row. If a poster vanishes under the highlight (the list was renewed), Android
+     *  hands it to the Search button: it goes back to the posters at once. */
+    private fun keepPosters(now: android.view.View?) {
+        if (now == null) return
+        if (isInside(now, grid)) { grid.findContainingItemView(now)?.let { v -> posterAt = grid.getChildAdapterPosition(v) }; return }
+        val at = posterAt
+        posterAt = -1
+        if (now.id != R.id.searchBtn || at < span) return
+        grid.post {
+            val to = minOf(at, (grid.adapter?.itemCount ?: 0) - 1)
+            if (to < 0 || !now.hasFocus()) return@post
+            val v = grid.findViewHolderForAdapterPosition(to)?.itemView
+            if (v != null) v.requestFocus()
+            else { grid.scrollToPosition(to); grid.post { if (now.hasFocus()) grid.findViewHolderForAdapterPosition(to)?.itemView?.requestFocus() } }
         }
     }
 
